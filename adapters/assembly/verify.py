@@ -240,6 +240,8 @@ def main() -> int:
     ap.add_argument("--plugin-root", default=str(ROOT), help="代码/安装根")
     ap.add_argument("--data-root", default="", help="数据根；缺省与根相同")
     ap.add_argument("--artifact", default="", help="发射物目录（agent_plugins 时必填）")
+    ap.add_argument("--host-config", default="",
+                    help="宿主 MCP 配置文件（如 DSH 的 cordis.patch.yml）；给了才做 V9")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
 
@@ -347,6 +349,29 @@ def main() -> int:
             v8_ok = not errs
             v8_detail = "发射物过标准校验" if v8_ok else "；".join(errs[:4])
         ck("V8", v8_ok, v8_detail)
+
+        # V9 宿主配置里连接器必须在位。
+        # 为什么需要：产品的 connector.json 只是**片段**，真正生效的是宿主自己的
+        # MCP 配置（DSH 是 profiles/<profile>/cordis.patch.yml）。实测事故：
+        # 该文件被覆盖后 flow-expert 条目整块丢失，DSH 拉不起服务，
+        # 而 V1..V8 全绿——因为那 8 条只验「服务本身好不好」，
+        # 从不看「宿主到底有没有把它登记进去」。
+        if a.host_config:
+            hc = Path(a.host_config)
+            v9_ok, v9_detail = False, ""
+            if not hc.exists():
+                v9_detail = "宿主配置不存在：%s" % hc
+            else:
+                txt = hc.read_text(encoding="utf-8", errors="replace")
+                if "flow-expert" not in txt:
+                    v9_detail = "宿主配置里没有 flow-expert 连接器条目"
+                elif "server.py" not in txt:
+                    v9_detail = "有 flow-expert 但没指向 server.py"
+                elif "PLUGIN_DATA" not in txt:
+                    v9_detail = "连接器缺 PLUGIN_DATA（数据会写回代码根）"
+                else:
+                    v9_ok, v9_detail = True, "宿主配置里连接器在位且含 PLUGIN_DATA"
+            ck("V9", v9_ok, v9_detail)
 
     except Exception as e:
         print(json.dumps({"ok": False, "error": "%s: %s" % (type(e).__name__, e)},

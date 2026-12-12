@@ -1226,6 +1226,42 @@ def p20():
     return True, "清理逻辑在位，现场 .bak 共 %d 个（受控）" % n
 
 
+def p21():
+    """P-21 宿主部署配置里连接器必须在位（V9）。
+
+    为什么需要：产品的 connector.json 只是**片段**，真正生效的是宿主自己的
+    MCP 配置（DSH 是 profiles/<profile>/cordis.patch.yml）。
+    实测事故：该文件被覆盖后 flow-expert 条目整块丢失，DSH 拉不起服务，
+    而 V1..V8 全绿——那 8 条只验「服务本身好不好」，从不看「宿主有没有登记它」。
+    当时我一度误判为「DSH 不支持这类 MCP」，实际是自己把配置弄丢了。
+
+    判据：若宿主配置存在，必须含 flow-expert、指向 server.py、带 PLUGIN_DATA。
+    找不到宿主配置时跳过（不是所有环境都装 DSH）。
+    """
+    import subprocess as _sp
+
+    cands = [
+        Path.home() / ".dsh" / "profiles" / "desktop" / "cordis.patch.yml",
+    ]
+    host = next((c for c in cands if c.exists()), None)
+    if host is None:
+        return True, "跳过（未找到宿主 MCP 配置）"
+
+    r = _sp.run([sys.executable, "-X", "utf8",
+                 str(ROOT / "adapters" / "assembly" / "verify.py"),
+                 "--platform", "connector", "--host-config", str(host)],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=900,
+                env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+                     "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)})
+    out = (r.stdout or "")
+    v9 = [ln for ln in out.splitlines() if "V9" in ln]
+    if not v9:
+        return False, "verify.py 没跑出 V9：%s" % (out[-160:] or (r.stderr or "")[-160:])
+    ok = v9[0].startswith("PASS")
+    return ok, v9[0].replace("PASS V9 | ", "").replace("FAIL V9 | ", "").strip()
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1247,6 +1283,7 @@ CHECKS = {
     "P-18": ("交付形态按渠道二选一", p18),
     "P-19": ("测试不污染生产", p19),
     "P-20": ("备份文件有上限", p20),
+    "P-21": ("宿主配置连接器在位", p21),
 }
 
 def main() -> int:

@@ -32,6 +32,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+# 数据根：默认在用户工作区下，可用 PLUGIN_DATA 覆盖
+DATA_ROOT = Path(os.environ.get("PLUGIN_DATA")
+                  or (Path.home() / ".dsh" / "im" / "process-expert-run"))
+
 ROOT = Path(os.environ.get("PLUGIN_ROOT") or os.environ.get("PROCESS_ROOT")
             or Path(__file__).resolve().parents[1])
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
@@ -238,6 +242,11 @@ def emit_connector(out: Path) -> dict:
                 "args": [str((ROOT / "common" / "mcp-server" / "server.py").resolve())],
                 "env": {
                     "PLUGIN_ROOT": str(ROOT.resolve()),
+                    # PLUGIN_DATA = 数据根。缺了它，服务会退化成把数据写回代码根，
+                    # 违反开发/部署分离。实际部署（DSH 的 cordis.patch.yml）里
+                    # 这一项是必须的，发射物却漏了——照着 connector.json 配出来
+                    # 的服务会和实跑的不一致。
+                    "PLUGIN_DATA": str(DATA_ROOT.resolve()),
                     "PYTHONUTF8": "1",
                     "PYTHONIOENCODING": "utf-8",
                     "MCP_TRANSPORT": "stdio",

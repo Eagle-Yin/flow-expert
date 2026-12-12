@@ -21,7 +21,11 @@ def _prune_baks(spec_path, keep: int = 5) -> None:
     """
     import glob as _g
     import os as _o
-    pat = str(spec_path.with_suffix("")) + ".bak-*"
+    # 注意：**不能**用 spec_path.with_suffix("") —— 那会把扩展名去掉，
+    # 拼出的模式少了 `.json`，而实际文件名带着扩展名，
+    # glob 匹配数为 0，清理逻辑空转。这是我第一版实际踩到的坑。
+    # （注释里不写具体流程名：定位闸要求脚本不得出现业务词。）
+    pat = str(spec_path) + ".bak-*"
     olds = sorted(_g.glob(pat), key=_o.path.getmtime, reverse=True)
     for f in olds[keep:]:
         try:
