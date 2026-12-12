@@ -1535,6 +1535,39 @@ def p25():
     return True, "%d 个参数全部有描述" % total
 
 
+def p26():
+    """P-26 每个工具的说明都必须写清「返回什么」。
+
+    为什么需要：P-24 保证了描述够长、P-25 保证了参数有描述，但**返回值**是
+    另一层。实测 17 个工具里 8 个没写返回形状 —— 而且恰好是最核心的出稿链路
+    （doc_build / doc_publish / figure_build / figure_audit / figure_status /
+    prepare_status / reply_render / capabilities）。
+
+    模型不知道返回哪些字段，就只能瞎猜：拿到 ok=false 却不知道看 issues 还是
+    detail，看到 pass 字段却不知道旁边还有 fail。
+
+    判据：每个工具 description 里都必须含「返回」段落。
+    """
+    import json as _j
+
+    mf = ROOT / "common" / "mcp-server" / "tools.json"
+    if not mf.exists():
+        return False, "缺 tools.json"
+    try:
+        d = _j.loads(mf.read_text(encoding="utf-8"))
+    except Exception as e:
+        return False, "tools.json 解析失败：%s" % str(e)[:60]
+
+    miss = []
+    for t in d.get("tools") or []:
+        desc = t.get("description") or ""
+        if ("返回" not in desc) and ("Returns" not in desc):
+            miss.append(t.get("name"))
+    if miss:
+        return False, "%d 个工具没写返回值：%s" % (len(miss), ", ".join(miss[:5]))
+    return True, "%d 个工具全部写明了返回值" % len(d.get("tools") or [])
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1561,6 +1594,7 @@ CHECKS = {
     "P-23": ("数据根 JSON 自洽", p23),
     "P-24": ("工具描述不得过短", p24),
     "P-25": ("工具参数有描述", p25),
+    "P-26": ("工具说明写明返回值", p26),
 }
 
 def main() -> int:

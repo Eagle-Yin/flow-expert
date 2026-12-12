@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "f5eadc3aacbbaad0c3f189300e108735a8622810bc4dadabf529a17e6a72c8b1",
+  "surface_sha256": "2a63af3b612c778c803acd0e1c3c5174414617cb40b9240e98d869ace5e39ae0",
   "tools": [
     {
       "name": "capabilities",
@@ -14,7 +14,7 @@
     },
     {
       "name": "doc_build",
-      "description": "按固定七段结构生成流程文件 docx。\n\n**能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。\n数据有问题时照常出稿，并把问题写进文档末尾「质量提示」章节，\n同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、\n可供修订的载体；拒绝出稿等于让人无法开展工作。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n",
+      "description": "按固定七段结构生成流程文件 docx。\n\n**能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。\n数据有问题时照常出稿，并把问题写进文档末尾「质量提示」章节，\n同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、\n可供修订的载体；拒绝出稿等于让人无法开展工作。\n\n返回：{ok, output, counts:{场景,角色,L5,KPI}, advisory_count, advisory[]}。\n  ok=true 一定已产出 docx；advisory 非空表示数据有问题但稿已出，按提示修数据。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n",
       "input_schema": {
         "properties": {
           "output": {
@@ -85,7 +85,7 @@
     },
     {
       "name": "figure_audit",
-      "description": "跑图形判据，返回 pass/fail 两整数与判据明细。\n\n判据条数以实跑为准（不写死数字，见 capabilities 返回值）。\n",
+      "description": "跑图形判据，返回 pass/fail 两整数与判据明细。\n\n返回：{ok, pass, fail, outdir, issues[]}。\n  ok=false 但带 pass/fail 字段 = 判据跑出了结论、且有不合格项，\n  按 issues 改 spec 或图，**不要**因为红就跳过出图。\n\n判据条数以实跑为准（不写死数字，见 capabilities 返回值）。\n",
       "input_schema": {
         "properties": {
           "outdir": {
@@ -103,7 +103,7 @@
     },
     {
       "name": "figure_build",
-      "description": "由流程 spec 生成泳道图与 routes/audit 中间件（flowgen）。\n\n出图后跑 figure_audit；审计 PASS 会把规范图 3.2-<L4>.png 绑到\napp/figures/ 并落库到 library/<L4>/figures/，出稿与文件库都认这个名。\n",
+      "description": "由流程 spec 生成泳道图与 routes/audit 中间件（flowgen）。\n\n返回：{ok, outdir, pass, fail, files[], bound}。\n  pass/fail 是随出图立刻跑的判据结果；bound=false 表示规范图未绑定\n  （常见原因是外部程序占用了 PNG 文件），重跑一次通常就好。\n\n出图后跑 figure_audit；审计 PASS 会把规范图 3.2-<L4>.png 绑到\napp/figures/ 并落库到 library/<L4>/figures/，出稿与文件库都认这个名。\n",
       "input_schema": {
         "properties": {
           "spec": {
@@ -127,7 +127,7 @@
     },
     {
       "name": "figure_status",
-      "description": "3.2 流程图插槽状态：当前流程的规范图是否就位。\n\n**按流程名精确匹配，不取「字典序第一张」。**\n历史缺陷：此函数曾对 figures/3.2*.png 排序取 [0]，同目录有多条流程的图时\n会拿到**别的流程**的图（实测：活动流程是「员工调动」，返回的却是\n「内部荣誉评选」），于是出稿插图错、图注错，判据全绿也拦不住。\n",
+      "description": "3.2 流程图插槽状态：当前流程的规范图是否就位。\n\n**按流程名精确匹配，不取「字典序第一张」。**\n历史缺陷：此函数曾对 figures/3.2*.png 排序取 [0]，同目录有多条流程的图时\n会拿到**别的流程**的图（实测：活动流程是「员工调动」，返回的却是\n「内部荣誉评选」），于是出稿插图错、图注错，判据全绿也拦不住。\n\n返回：{ok, flow, bound, file, files[], hint}。\n  bound=false 表示该流程的规范图还没就位，按 hint 先跑 figure_build。\n",
       "input_schema": {
         "properties": {
           "flow": {
@@ -218,7 +218,7 @@
     },
     {
       "name": "reply_render",
-      "description": "按四段模板程序化拼装交付回复 markdown（不重新发布）。\n\n返回 reply_md：模型把 reply_md **原文照发**，不增删改一个字。\n\n确定性契约（R-02）：\n  - 只读**已冻结**的事实（data/delivery_facts.json），**不现场重测**；\n  - 纯函数渲染，同一输入两次调用输出逐字节相同（附 reply_md_sha256）；\n  - 返回前跑 shape_check，形状不合格即 ok=false。\n",
+      "description": "按四段模板程序化拼装交付回复 markdown（不重新发布）。\n\n返回 reply_md：模型把 reply_md **原文照发**，不增删改一个字。\n\n确定性契约（R-02）：\n  - 只读**已冻结**的事实（data/delivery_facts.json），**不现场重测**；\n  - 纯函数渲染，同一输入两次调用输出逐字节相同（附 reply_md_sha256）；\n  - 返回前跑 shape_check，形状不合格即 ok=false。\n\n返回：{ok, flow, reply_md, reply_md_sha256, must_send_verbatim, shape_issues[], ran_at}。\n  shape_issues 为空数组才算形状合格；非空时按条目修模板或事实再渲染。\n",
       "input_schema": {
         "properties": {
           "flow": {
@@ -290,7 +290,7 @@
     },
     {
       "name": "set_reply_note",
-      "description": "把「本次完成／修改」与「待澄清／确认」结构化写入回复上下文。\n\ncompleted 每项 {\"chapter\": \"章节名\", \"content\": \"人话一句\"}；\npending 每项 {\"chapter\": \"章节名\", \"clarify\": \"需澄清内容\", \"confirm\": \"需确认内容\"}。\n写完后由 doc_publish 返回的 reply_md 四段确定性拼装，模型不拼装回复。\n",
+      "description": "把「本次完成／修改」与「待澄清／确认」结构化写入回复上下文。\n\ncompleted 每项 {\"chapter\": \"章节名\", \"content\": \"人话一句\"}；\npending 每项 {\"chapter\": \"章节名\", \"clarify\": \"需澄清内容\", \"confirm\": \"需确认内容\"}。\n写完后由 doc_publish 返回的 reply_md 四段确定性拼装，模型不拼装回复。\n\n返回：{ok, flow, completed, pending}（后两个是已写入的条数）。\n",
       "input_schema": {
         "properties": {
           "flow": {

@@ -374,6 +374,9 @@ def doc_build(
     同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、
     可供修订的载体；拒绝出稿等于让人无法开展工作。
 
+    返回：{ok, output, counts:{场景,角色,L5,KPI}, advisory_count, advisory[]}。
+      ok=true 一定已产出 docx；advisory 非空表示数据有问题但稿已出，按提示修数据。
+
     output 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。
     """
     out = output or str(DATA / "output" / ("%s流程文件.docx" % _flow_name("")))
@@ -454,6 +457,9 @@ def figure_status(
     历史缺陷：此函数曾对 figures/3.2*.png 排序取 [0]，同目录有多条流程的图时
     会拿到**别的流程**的图（实测：活动流程是「员工调动」，返回的却是
     「内部荣誉评选」），于是出稿插图错、图注错，判据全绿也拦不住。
+
+    返回：{ok, flow, bound, file, files[], hint}。
+      bound=false 表示该流程的规范图还没就位，按 hint 先跑 figure_build。
     """
     name = _flow_name(flow)
     figdir = DAPP / "figures"
@@ -584,6 +590,10 @@ def figure_build(
 ) -> dict:
     """由流程 spec 生成泳道图与 routes/audit 中间件（flowgen）。
 
+    返回：{ok, outdir, pass, fail, files[], bound}。
+      pass/fail 是随出图立刻跑的判据结果；bound=false 表示规范图未绑定
+      （常见原因是外部程序占用了 PNG 文件），重跑一次通常就好。
+
     出图后跑 figure_audit；审计 PASS 会把规范图 3.2-<L4>.png 绑到
     app/figures/ 并落库到 library/<L4>/figures/，出稿与文件库都认这个名。
     """
@@ -655,6 +665,10 @@ def figure_audit(
     outdir: Annotated[str, Field(description="图形目录（含 3.2*.png 与 routes/audit 中间件）")],
 ) -> dict:
     """跑图形判据，返回 pass/fail 两整数与判据明细。
+
+    返回：{ok, pass, fail, outdir, issues[]}。
+      ok=false 但带 pass/fail 字段 = 判据跑出了结论、且有不合格项，
+      按 issues 改 spec 或图，**不要**因为红就跳过出图。
 
     判据条数以实跑为准（不写死数字，见 capabilities 返回值）。
     """
@@ -821,6 +835,8 @@ def set_reply_note(
     completed 每项 {"chapter": "章节名", "content": "人话一句"}；
     pending 每项 {"chapter": "章节名", "clarify": "需澄清内容", "confirm": "需确认内容"}。
     写完后由 doc_publish 返回的 reply_md 四段确定性拼装，模型不拼装回复。
+
+    返回：{ok, flow, completed, pending}（后两个是已写入的条数）。
     """
     flow = _flow_name(flow)
     note = _load_reply_note()
@@ -859,6 +875,9 @@ def reply_render(
       - 只读**已冻结**的事实（data/delivery_facts.json），**不现场重测**；
       - 纯函数渲染，同一输入两次调用输出逐字节相同（附 reply_md_sha256）；
       - 返回前跑 shape_check，形状不合格即 ok=false。
+
+    返回：{ok, flow, reply_md, reply_md_sha256, must_send_verbatim, shape_issues[], ran_at}。
+      shape_issues 为空数组才算形状合格；非空时按条目修模板或事实再渲染。
     """
     flow = _flow_name(flow)
     try:
