@@ -1824,6 +1824,117 @@ def p29():
     return True, "%d 个工具的返回值都含 bool 型 ok 字段" % len(calls)
 
 
+def p30():
+    """P-30 说明里的恒真断言必须成立，字段名必须与实现一致。
+
+    为什么需要：只有「说明承诺了某字段」还不够，还要**名字对得上**。
+    实测 doc_build 的说明写 `返回：{ok, output, counts:{...}, ...}`，
+    而实际字段叫 `docx`（counts 在 data 里）。模型照说明去取 output，
+    会拿到 None，进而误判「没产出」—— 这正是本轮亲手撞到的坑。
+
+    另外说明里有恒真断言，也要能验：
+      prepare_status : ok 恒 true、ready 恒 true（能出就出，出稿永不阻断）
+      doc_build      : ok=true 时 docx 指向的文件必须真存在
+
+    判据：解析各工具说明里的「返回：{a, b, c}」，实调后**递归**确认每个字段
+    都出现在返回值里；再单独核 doc_build 的产物存在性与 prepare_status 的恒真。
+    """
+    import json as _j
+    import os as _os
+    import re as _re
+    import sys as _sys
+
+    mcpdir = ROOT / "common" / "mcp-server"
+    for p_ in (str(mcpdir), str(ROOT)):
+        if p_ not in _sys.path:
+            _sys.path.insert(0, p_)
+    _os.environ.setdefault("PLUGIN_ROOT", str(ROOT))
+    _os.environ.setdefault("PROCESS_ROOT", str(ROOT))
+    _os.environ.setdefault("PLUGIN_DATA", str(DEPLOY))
+    _os.environ.setdefault("DATA_ROOT", str(DEPLOY))
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+    except Exception as e:
+        return False, "载入 server 失败：%s" % str(e)[:80]
+
+    def _has(o, k, d=0) -> bool:
+        if d > 4:
+            return False
+        if isinstance(o, dict):
+            return k in o or any(_has(v, k, d + 1) for v in o.values())
+        if isinstance(o, list):
+            return any(_has(v, k, d + 1) for v in o)
+        return False
+
+    mf = ROOT / "common" / "mcp-server" / "tools.json"
+    try:
+        manifest = _j.loads(mf.read_text(encoding="utf-8"))
+    except Exception as e:
+        return False, "tools.json 解析失败：%s" % str(e)[:60]
+
+    CALLS = {
+        "doc_build": lambda: srv.doc_build(),
+        "figure_status": lambda: srv.figure_status(srv._flow_name("")),
+        "list_process_docs": lambda: srv.list_process_docs(),
+        "search_process_docs": lambda: srv.search_process_docs("流程"),
+        "capabilities": lambda: srv.capabilities(),
+        "prepare_status": lambda: srv.prepare_status(),
+        "doc_validate": lambda: srv.doc_validate(),
+        "link_check": lambda: srv.link_check(),
+    }
+
+    problems = []
+    checked = 0
+    for t in manifest.get("tools") or []:
+        name = t.get("name")
+        fn = CALLS.get(name)
+        if fn is None:
+            continue
+        m = _re.search(r"返回[：:]\s*\{([^}]*)\}", t.get("description") or "")
+        if not m:
+            continue
+        keys = []
+        for part in m.group(1).split(","):
+            k = part.strip().split(":")[0].strip(" []{}'\"")
+            if _re.match(r"^[a-z_][a-z0-9_]*$", k):
+                keys.append(k)
+        if not keys:
+            continue
+        try:
+            r = fn()
+        except Exception as e:
+            problems.append("%s 实调异常：%s" % (name, str(e)[:40]))
+            continue
+        checked += 1
+        miss = [k for k in keys if not _has(r, k)]
+        if miss:
+            problems.append("%s 说明承诺 %s 但实际没有" % (name, miss))
+
+    # 恒真断言：prepare_status 的 ok / ready 恒 true
+    for _ in range(2):
+        rr = srv.prepare_status()
+        if rr.get("ok") is not True:
+            problems.append("prepare_status 的 ok 不是恒 true")
+            break
+        if rr.get("ready") is not True:
+            problems.append("prepare_status 的 ready 不是恒 true（能出就出，永不阻断）")
+            break
+
+    # 恒真断言：doc_build 的 ok=true 时 docx 必须真存在
+    rb = srv.doc_build()
+    if rb.get("ok") is True:
+        dx = rb.get("docx")
+        if not dx:
+            problems.append("doc_build ok=true 却没有 docx 字段")
+        elif not _os.path.exists(dx):
+            problems.append("doc_build ok=true 但 docx 指向的文件不存在")
+
+    if problems:
+        return False, "；".join(problems[:4])
+    return True, "%d 个工具字段名与说明一致，恒真断言成立" % checked
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1854,6 +1965,7 @@ CHECKS = {
     "P-27": ("说明承诺的字段都返回", p27),
     "P-28": ("失败必给 stage/reason/hint", p28),
     "P-29": ("返回值都有 ok 字段", p29),
+    "P-30": ("说明断言与字段名属实", p30),
 }
 
 def main() -> int:

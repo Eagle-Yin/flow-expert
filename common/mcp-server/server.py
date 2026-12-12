@@ -421,8 +421,11 @@ def doc_build(
     同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、
     可供修订的载体；拒绝出稿等于让人无法开展工作。
 
-    返回：{ok, output, counts:{场景,角色,L5,KPI}, advisory_count, advisory[]}。
-      ok=true 一定已产出 docx；advisory 非空表示数据有问题但稿已出，按提示修数据。
+    返回：{ok, docx, data:{counts:{场景,角色,L5,KPI}}, advisory_count, advisory[], note}。
+      **产物路径字段是 `docx`，不是 output。**（说明曾写成 output，模型照说明去取
+      会取到 None，进而误判「没产出」——实测踩过一次。）
+      ok=true 一定已产出 docx，且 docx 指向的文件确实存在；
+      advisory 非空表示数据有问题但稿已出，按提示修数据。
 
     output 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。
     """
