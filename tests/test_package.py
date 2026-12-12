@@ -1386,6 +1386,82 @@ def p22():
     return True, "6 条关键判据（P-1/P-5/P-7/P-9/P-13/另见 P-17）注入缺陷后均正确判红"
 
 
+def p23():
+    """P-23 数据根里的 JSON 必须自洽：版本一致、时间格式统一。
+
+    为什么需要：目标要求「实测通过」，我按 8 项逐条取证时顺手核对了
+    两份注册表，发现 updated 格式不同：
+        feishu_docs.json   2026-12-13 01:03     （空格 + 无秒）
+        registry.json      2026-12-13T01:04:04  （ISO 带 T + 秒）
+    而 _recent_token 曾用 `at >= best_at` 字符串比较 ——
+    ' '(32) < 'T'(84)，同一日期下带空格的永远排前面。当时数据碰巧给出正确
+    顺序，但那是巧合。取证本身查出了问题。
+
+    判据：
+      links / doc_content / registry / feishu_docs 的 version 必须一致
+      各处 updated 必须是 ISO 8601（含 T），不允许空格分隔的旧格式
+    """
+    import json as _j
+    import re as _re
+
+    dd = DEPLOY / "data"
+    if not dd.exists():
+        return True, "跳过（无数据根）"
+
+    problems = []
+    vers = {}
+    for name, path_keys in (
+        ("links.json", [("doc_version",)]),
+        ("doc_content.json", [("doc_version",)]),
+        ("registry.json", [("flows", None, "version")]),
+        ("feishu_docs.json", [(None, None, "version")]),
+    ):
+        f = dd / name
+        if not f.exists():
+            continue
+        try:
+            d = _j.loads(f.read_text(encoding="utf-8"))
+        except Exception as e:
+            problems.append("%s 解析失败：%s" % (name, str(e)[:40]))
+            continue
+        for pk in path_keys:
+            cur = d
+            for k in pk:
+                if k is None:
+                    # 取第一个值（按流程名存的表）
+                    cur = next((v for v in (cur or {}).values() if isinstance(v, dict)), {}) \
+                        if isinstance(cur, dict) else {}
+                else:
+                    cur = (cur or {}).get(k) if isinstance(cur, dict) else None
+            if cur:
+                vers[name] = cur
+
+    uniq = set(str(v) for v in vers.values())
+    if len(uniq) > 1:
+        problems.append("版本不一致：%s" % vers)
+
+    # 时间格式：带时分的时间戳必须用 ISO（含 T）；只到日期的允许（那是
+    # 「登记日期」语义，如 links.json 的 updated = "2026-12-12"，本来就没有时分）。
+    iso = _re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+    date_only = _re.compile(r"^\d{4}-\d{2}-\d{2}$")
+    for f in dd.glob("*.json"):
+        try:
+            txt = f.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for m in _re.finditer(r'"(updated|ran_at)"\s*:\s*"([^"]+)"', txt):
+            val = m.group(2)
+            if date_only.match(val):
+                continue          # 只到日期，语义合法
+            if not iso.match(val):
+                problems.append("%s 的 %s 非 ISO：%r" % (f.name, m.group(1), val))
+
+    if problems:
+        return False, "；".join(sorted(set(problems))[:3])
+    return True, "版本一致（%s），时间格式均为 ISO" % (
+        ", ".join(sorted(uniq)) if uniq else "无版本字段")
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1409,6 +1485,7 @@ CHECKS = {
     "P-20": ("备份文件有上限", p20),
     "P-21": ("宿主配置连接器在位", p21),
     "P-22": ("关键判据能判负", p22),
+    "P-23": ("数据根 JSON 自洽", p23),
 }
 
 def main() -> int:
