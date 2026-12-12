@@ -336,17 +336,45 @@ def link_render(part: str = "7") -> dict:
 
 
 @mcp.tool()
-def figure_status() -> dict:
-    """3.2 流程图插槽状态：figures/3.2*.png 存在即已绑定。"""
-    figs = sorted(
-        p for p in (DAPP / "figures").glob("3.2*.png")
-        if p.is_file()
-    ) if (DAPP / "figures").exists() else []
-    # 只把「是文件不是目录」的算数，误建目录会被忽略并提示
-    return {"ok": True, "bound": bool(figs),
-            "file": str(figs[0]) if figs else "",
-            "files": [f.name for f in figs],
-            "hint": "未绑定图时输出占位提示；绑定后自动插入并加图注"}
+def figure_status(flow: str = "") -> dict:
+    """3.2 流程图插槽状态：当前流程的规范图是否就位。
+
+    **按流程名精确匹配，不取「字典序第一张」。**
+    历史缺陷：此函数曾对 figures/3.2*.png 排序取 [0]，同目录有多条流程的图时
+    会拿到**别的流程**的图（实测：活动流程是「员工调动」，返回的却是
+    「内部荣誉评选」），于是出稿插图错、图注错，判据全绿也拦不住。
+    """
+    name = _flow_name(flow)
+    figdir = DAPP / "figures"
+    files = []
+    if figdir.exists():
+        files = sorted(p for p in figdir.glob("3.2*.png") if p.is_file())
+
+    # 1) 规范名 3.2-<流程名>.png 优先
+    want = figdir / ("3.2-%s.png" % name) if name else None
+    chosen = want if (want is not None and want.is_file()) else None
+    # 2) 退一步：文件名里包含流程名的也算（容忍前缀/后缀差异），但必须唯一
+    if chosen is None and name:
+        cands = [p for p in files if name in p.stem]
+        if len(cands) == 1:
+            chosen = cands[0]
+        elif len(cands) > 1:
+            return {"ok": True, "bound": False, "file": "",
+                    "files": [p.name for p in files], "flow": name,
+                    "hint": ("有多张图的名字都含「%s」，无法确定用哪张：%s。"
+                             "请把规范名改成 3.2-%s.png"
+                             % (name, "、".join(p.name for p in cands), name))}
+
+    if chosen is None:
+        return {"ok": True, "bound": False, "file": "",
+                "files": [p.name for p in files], "flow": name,
+                "hint": ("当前流程「%s」还没有规范图 3.2-%s.png；"
+                         "先 figure_build 出图（audit PASS 会自动绑定规范名）"
+                         % (name, name))}
+
+    return {"ok": True, "bound": True, "file": str(chosen),
+            "files": [p.name for p in files], "flow": name,
+            "hint": "已绑定当前流程的规范图"}
 
 
 @mcp.tool()

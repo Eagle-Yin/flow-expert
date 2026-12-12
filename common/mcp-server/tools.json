@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "229d7fb8c24355b89e58d397f4d058e4a405e1f94712abd5c9474f0e66cabcc4",
+  "surface_sha256": "6d5d2a8a4852711ff274f6d2ff0fb9809e73cc2902f5b84e1f3cb2d06f69e221",
   "tools": [
     {
       "name": "capabilities",
@@ -117,9 +117,15 @@
     },
     {
       "name": "figure_status",
-      "description": "3.2 流程图插槽状态：figures/3.2*.png 存在即已绑定。",
+      "description": "3.2 流程图插槽状态：当前流程的规范图是否就位。\n\n**按流程名精确匹配，不取「字典序第一张」。**\n历史缺陷：此函数曾对 figures/3.2*.png 排序取 [0]，同目录有多条流程的图时\n会拿到**别的流程**的图（实测：活动流程是「员工调动」，返回的却是\n「内部荣誉评选」），于是出稿插图错、图注错，判据全绿也拦不住。\n",
       "input_schema": {
-        "properties": {},
+        "properties": {
+          "flow": {
+            "default": "",
+            "title": "Flow",
+            "type": "string"
+          }
+        },
         "title": "figure_statusArguments",
         "type": "object"
       }

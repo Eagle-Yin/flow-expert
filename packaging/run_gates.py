@@ -51,6 +51,8 @@ GATES = [
     ("M9", "交付确定性闸", ["packaging/check_delivery_determinism.py"], "DETERMINISM PASS", 300),
     ("M10", "标准一致性闸", ["packaging/check_spec_conformance.py",
                             "--artifact", str(ROOT / "dist" / "v3")], "CONFORMANCE PASS", 300),
+    ("M11", "开发/部署分离闸", ["packaging/check_dev_deploy_separation.py"],
+     "SEPARATION PASS", 300),
 ]
 
 # 反向自检（注入故障必须判红）
@@ -59,6 +61,8 @@ REVERSE = [
     ("R9", "M9 反向", ["tests/probes/reverse_delivery.py"], "REVERSE PASS", 300),
     ("R10", "M10 反向", ["packaging/check_spec_conformance.py",
                         "--artifact", str(ROOT / "dist" / "v3"), "--self-test"],
+     "SELF-TEST PASS", 300),
+    ("R11", "M11 反向", ["packaging/check_dev_deploy_separation.py", "--self-test"],
      "SELF-TEST PASS", 300),
 ]
 
