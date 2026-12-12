@@ -1,0 +1,405 @@
+# -*- coding: utf-8 -*-
+"""流程专家包验收：P-1…P-7（含反向验证，违规必须判红）。
+
+用法：
+    python tests/test_package.py          # 全跑，任一红退出码 1
+    python tests/test_package.py P-4      # 只跑某一条
+
+设计原则：正向样本必须过、反向变异必须红。测试只读写一个**每次运行独立**的临时根，
+不污染包内 app/ 与 engine/ 的唯一源；运行结束自动清理，失败也能容忍残留。
+"""
+from __future__ import annotations
+
+import atexit
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+PY = sys.executable
+ENV = {
+    **os.environ,
+    "PYTHONUTF8": "1",
+    "PYTHONIOENCODING": "utf-8",
+    "PYTHONPATH": str(ROOT),
+}
+
+
+def rmtree_retry(p: Path, retries: int = 5) -> None:
+    """Windows 上偶发文件占用：重试 + 解除只读；仍失败则改名搁置，绝不中断测试。
+
+    历史缺陷（错题集 D-5）：固定路径 .tmp_run + 直接 rmtree 遇 WinError 32 抛错，
+    留下半拷贝目录，导致后续脚本 FileNotFoundError，P-2/P-3 必红且无法复现。
+    """
+    p = Path(p)
+    for i in range(retries):
+        if not p.exists():
+            return
+        try:
+            shutil.rmtree(p)
+            return
+        except FileNotFoundError:
+            return
+        except (PermissionError, OSError):
+            time.sleep(0.2 * (i + 1))
+            for f in p.rglob("*"):
+                try:
+                    os.chmod(f, stat.S_IWRITE)
+                except OSError:
+                    pass
+    try:
+        p.rename(p.with_name(p.name + ".orphan-" + uuid.uuid4().hex[:8]))
+    except OSError:
+        pass
+
+
+# 每次运行独立临时根（不带前缀点，避免历史路径冲突；进程退出清理）
+TMP = Path(tempfile.mkdtemp(prefix="flowexpert-test-"))
+atexit.register(rmtree_retry, TMP)
+IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "output", "figures",
+                                "cache_*.xlsx", ".tmp_*", ".orphan-*")
+
+
+def run(args, cwd: Path, env: dict | None = None, timeout: int = 600):
+    e = dict(ENV)
+    if env:
+        e.update(env)
+    r = subprocess.run(
+        [PY, "-X", "utf8", *[str(a) for a in args]],
+        cwd=str(cwd), env=e, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout,
+    )
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def sha256(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def parse_pass_fail(text: str):
+    import re
+    m = re.search(r"PASS\s+(\d+)\s*/\s*FAIL\s+(\d+)", text)
+    return (int(m.group(1)), int(m.group(2))) if m else (None, None)
+
+
+# ---- P-1 锁与唯一源 ----------------------------------------------------------
+def p1() -> str:
+    lock = json.loads((ROOT / "packaging" / "engine.lock").read_text(encoding="utf-8"))
+    ver = (lock.get("engine") or {}).get("version")
+    rc, out = run([ROOT / "packaging" / "sync_from_source.py", "--check"], ROOT)
+    ok = rc == 0 and "LOCK PASS" in out and bool(ver) and ("engine %s" % ver) in out
+    return ok, out.strip().splitlines()[-1] if out.strip() else "no output"
+
+
+# ---- P-2 连接器预检（清单 = 运行时 = 真实握手） ------------------------------
+def p2() -> str:
+    manifest = json.loads((ROOT / "common" / "mcp-server" / "tools.json").read_text(encoding="utf-8"))
+    rc_m, out_m = run([ROOT / "packaging" / "gen_tools_manifest.py", "--check"], ROOT)
+    rc, out = run([ROOT / "common" / "mcp-server" / "selftest.py"], ROOT)
+    data = None
+    for line in reversed(out.splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                data = json.loads(line)
+                break
+            except Exception:
+                continue
+    ok = bool(
+        rc_m == 0 and "SURFACE PASS" in out_m
+        and rc == 0 and data is not None and data.get("ok") is True
+        and data.get("tool_count") == manifest.get("tool_count")
+        and data.get("engine_version") == manifest.get("engine_version")
+        and data.get("surface_sha256") == manifest.get("surface_sha256")
+        and int(data.get("probe_checks") or 0) >= 15
+        and data.get("control_file_count") == 0
+    )
+    return ok, "manifest=%s/%s probe=%s control=%s problems=%s" % (
+        manifest.get("tool_count"), str(manifest.get("surface_sha256"))[:12],
+        (data or {}).get("probe_checks"), (data or {}).get("control_file_count"),
+        (data or {}).get("problems"))
+
+
+# ---- P-3 四道现役门禁 --------------------------------------------------------
+def p3() -> str:
+    app = TMP / "app"
+    if app.exists():
+        shutil.rmtree(app)
+    shutil.copytree(ROOT / "common" / "app", app, ignore=IGNORE)
+
+    # 技能侧：装到临时 home，供同步闸真比对
+    home = TMP / "host"
+    profile = home / "profiles" / "pe" / "skills" / "process" / "flow-doc"
+    if profile.parent.exists():
+        shutil.rmtree(profile.parent)
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ROOT / "common" / "skill" / "process-expert", profile)
+
+    gates = [
+        ("sandbox", [app / "scripts" / "sandbox_test.py"], app, {}, "SANDBOX PASS"),
+        ("errata", [app / "scripts" / "errata_check.py"], app, {}, "ERRATA PASS"),
+        ("position", [app / "scripts" / "positioning_check.py"], app, {}, "POSITION PASS"),
+        ("skill", [app / "scripts" / "sync_skill_refs.py", "--check"], app,
+         {"SKILL_HOME": str(home)}, "SKILL PASS"),
+    ]
+    notes = []
+    ok_all = True
+    for name, cmd, cwd, env, mark in gates:
+        rc, out = run(cmd, cwd, env)
+        ok = rc == 0 and mark in out
+        ok_all = ok_all and ok
+        tail = next((ln for ln in out.splitlines() if mark in ln), out.strip()[-120:])
+        notes.append("%s:%s" % (name, "ok" if ok else "FAIL(rc=%s)" % rc))
+        if not ok:
+            notes.append(tail)
+    return ok_all, " ".join(notes)
+
+
+# ---- P-4 反向验证：合规过、变异红 -------------------------------------------
+def p4() -> str:
+    engine = ROOT / "common" / "engine" / "pelint-flow"
+    spec = json.loads((ROOT / "tests" / "probes" / "sample_flow.json").read_text(encoding="utf-8"))
+    mut = json.loads(json.dumps(spec))
+    for e in mut["edges"]:
+        if e.get("f") == "001" and e.get("t") == "002":
+            e["f"], e["t"] = "002", "001"
+            break
+    else:
+        return False, "变异点 001->002 没找到"
+    mut_p = TMP / "sample_mut.json"
+    mut_p.write_text(json.dumps(mut, ensure_ascii=False), encoding="utf-8")
+
+    def build_and_audit(src: Path, out: Path):
+        if out.exists():
+            shutil.rmtree(out)
+        rc, out_text = run([engine / "flowgen.py", src, out], engine, timeout=300)
+        if rc != 0:
+            return rc, None, "flowgen 失败: " + out_text[-200:]
+        rc2, text2 = run([engine / "flowaudit.py", out], engine, timeout=300)
+        return rc2, parse_pass_fail(text2), text2
+
+    rc_ok, pf_ok, _ = build_and_audit(ROOT / "tests" / "probes" / "sample_flow.json", TMP / "fig_ok")
+    rc_bad, pf_bad, _ = build_and_audit(mut_p, TMP / "fig_bad")
+
+    # 文档结构闸：合规过、删页签红
+    app_val = TMP / "app_val"
+    if app_val.exists():
+        shutil.rmtree(app_val)
+    shutil.copytree(ROOT / "common" / "app", app_val, ignore=IGNORE)
+    rc_v_ok, out_v_ok = run([app_val / "scripts" / "validate_structure.py"], app_val)
+    ok_v_ok = rc_v_ok == 0 and '"pass": true' in out_v_ok
+
+    from openpyxl import load_workbook
+    xlsx = app_val / "assets" / "流程文件模版.xlsx"
+    wb = load_workbook(xlsx)
+    if "流程绩效指标" in wb.sheetnames:
+        del wb["流程绩效指标"]
+        wb.save(xlsx)
+    rc_v_bad, out_v_bad = run([app_val / "scripts" / "validate_structure.py"], app_val)
+    ok_v_bad = rc_v_bad == 2 and '"pass": false' in out_v_bad
+
+    # 判据集一致：变的是结论，不是检查项数量；正向必须全过，反向必须部分红
+    consistent = bool(
+        pf_ok and pf_bad
+        and pf_ok[1] == 0
+        and pf_ok[0] > 0
+        and (pf_bad[0] + pf_bad[1]) == pf_ok[0]
+        and 0 < pf_bad[1] < pf_ok[0]
+    )
+    ok = rc_ok == 0 and consistent and rc_bad != 0 and ok_v_ok and ok_v_bad
+    return ok, "figure 正=%s(rc=%s) 反=%s(rc=%s) 集一致=%s | doc 正=%s 反=%s" % (
+        pf_ok, rc_ok, pf_bad, rc_bad, consistent, ok_v_ok, ok_v_bad)
+
+
+# ---- P-5 无宿主插件名 / 无 feishu 硬依赖 ------------------------------------
+HOST_TOKENS = ("pe-reply-filter", "flowdoc-reply-template")
+
+
+def p5() -> str:
+    hits = []
+    scan = [ROOT / "common" / "mcp-server", ROOT / "common" / "skill",
+            ROOT / "common" / "app" / "data", ROOT / "common" / "app" / "skill"]
+    for base in scan:
+        for p in base.rglob("*"):
+            if not p.is_file() or "__pycache__" in p.parts:
+                continue
+            if p.suffix.lower() not in (".py", ".md", ".json", ".txt", ".example", ".yml", ".yaml"):
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace").lower()
+            for tok in HOST_TOKENS:
+                if tok in text:
+                    hits.append("%s:%s" % (p.relative_to(ROOT), tok))
+    # feishu 只允许出现在适配器与其脚本里
+    allow = {ROOT / "adapters" / "delivery" / "feishu.py",
+             ROOT / "common" / "app" / "scripts" / "feishu_sync.py"}
+    for p in [*ROOT.joinpath("common").joinpath("mcp-server").rglob("*.py"),
+              *ROOT.joinpath("adapters").rglob("*.py")]:
+        if p in allow:
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        if ("import feishu" in text) or ("from feishu" in text) or ("feishu_sync" in text):
+            hits.append("%s:hard-import-feishu" % p.relative_to(ROOT))
+    # common/mcp-server 里不得出现飞书字眼（渠道只在 adapters）
+    for p in ROOT.joinpath("common").joinpath("mcp-server").rglob("*.py"):
+        if "feishu" in p.read_text(encoding="utf-8", errors="replace").lower():
+            hits.append("%s:feishu-in-mcp-server" % p.relative_to(ROOT))
+    ok = not hits
+    return ok, "命中 0" if ok else "命中 %d: %s" % (len(hits), hits[:5])
+
+
+# ---- P-6 二次发布就地更新，注册表仍 1 条 ------------------------------------
+def p6() -> str:
+    from adapters.delivery.localfs import LocalFS
+    from adapters.delivery import read_registry
+
+    root = TMP / "pub_root"
+    app = TMP / "app_pub"
+    for d in (root, app):
+        if d.exists():
+            shutil.rmtree(d)
+    (app / "data").mkdir(parents=True)
+    (root / "output").mkdir(parents=True)
+
+    src = TMP / "t.docx"
+    src.write_bytes(b"PK\x03\x04fake-docx")
+    be = LocalFS(root, app)
+    r1 = be.publish(str(src), "示例流程", "V1.0")
+    r2 = be.publish(str(src), "示例流程", "V1.1")
+
+    reg = read_registry(app)
+    target = root / "output" / "示例流程流程文件.docx"
+    ok = (
+        r1.get("ok") and r2.get("ok")
+        and r1.get("mode") == "created" and r2.get("mode") == "updated"
+        and r2.get("registry_count") == 1 and len(reg["flows"]) == 1
+        and target.exists()
+    )
+    return ok, "modes=%s/%s registry=%s file=%s" % (
+        r1.get("mode"), r2.get("mode"), len(reg["flows"]), target.exists())
+
+
+# ---- P-7 技能同步一致（包内副本 vs 唯一源） ---------------------------------
+def p7() -> str:
+    src = ROOT / "common" / "skill" / "process-expert"
+    dst = ROOT / "common" / "app" / "skill"
+    a = {str(p.relative_to(src)): sha256(p) for p in src.rglob("*") if p.is_file()}
+    b = {str(p.relative_to(dst)): sha256(p) for p in dst.rglob("*") if p.is_file()}
+    missing = sorted(set(a) - set(b))
+    extra = sorted(set(b) - set(a))
+    diff = sorted(k for k in set(a) & set(b) if a[k] != b[k])
+    ok = not (missing or extra or diff)
+    return ok, "src=%d dst=%d 缺失=%s 多余=%s 不一致=%s" % (
+        len(a), len(b), missing[:3], extra[:3], diff[:3])
+
+
+# ---- P-8 文档数字与清单/判据一致 -------------------------------------------
+DOC_FILES = (
+    "README.md", "CHANGELOG.md", "common/skill/process-expert/SKILL.md",
+    "deploy/豆包工作.md", "deploy/OpenCode.md",
+)
+VER_DOC_RE = re.compile(
+    r"(?:VERSION=|engine=|engine\s+|引擎\s*`?|包版本\s*\|\s*|process-expert-)"
+    r"(3\.\d+\.\d+)")
+
+
+def p8() -> str:
+    manifest = json.loads((ROOT / "common" / "mcp-server" / "tools.json").read_text(encoding="utf-8"))
+    want_tools = manifest.get("tool_count")
+    want_ver = manifest.get("engine_version")
+
+    engine = ROOT / "common" / "engine" / "pelint-flow"
+    out = TMP / "fig_doc"
+    if out.exists():
+        shutil.rmtree(out)
+    rc, text = run([engine / "flowgen.py", ROOT / "tests" / "probes" / "sample_flow.json", out],
+                   engine, timeout=300)
+    if rc != 0:
+        return False, "flowgen 失败: " + text[-160:]
+    rc, text = run([engine / "flowaudit.py", out], engine, timeout=300)
+    total, _ = parse_pass_fail(text)
+    if rc != 0 or total is None:
+        return False, "flowaudit 未给出 PASS/FAIL: " + text[-160:]
+
+    problems = []
+    for rel in DOC_FILES:
+        p = ROOT / rel
+        if not p.exists():
+            problems.append("缺 %s" % rel)
+            continue
+        body = p.read_text(encoding="utf-8", errors="replace")
+        # CHANGELOG 是追加式历史记录：只核对「当前版本」段（第二个 `## ` 版本标题之前的
+        # 头部），历史条目描述的是当时版本的真实数字（如 1.0.0 的「14 个工具」），不该被
+        # 当作当前漂移重写（重写＝伪造历史）。
+        if rel == "CHANGELOG.md":
+            heads = [m.start() for m in re.finditer(r"^## ", body, re.M)]
+            if len(heads) >= 2:
+                body = body[:heads[1]]
+        for m in re.finditer(r"(\d+)\s*个工具", body):
+            if "其余" in body[max(0, m.start() - 6):m.start()] or \
+                    "剩余" in body[max(0, m.start() - 6):m.start()]:
+                continue
+            if int(m.group(1)) != want_tools:
+                problems.append("%s 工具数=%s != %s" % (rel, m.group(1), want_tools))
+        for m in VER_DOC_RE.finditer(body):
+            if m.group(1) != want_ver:
+                problems.append("%s 版本=%s != %s" % (rel, m.group(1), want_ver))
+        for m in re.finditer(r"(\d+)\s*条(?:机械审图)?判据", body):
+            if int(m.group(1)) != total:
+                problems.append("%s 判据数=%s != %s" % (rel, m.group(1), total))
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"流程库\s*(\d+)\s*\+\s*流水线\s*(\d+)\s*\+\s*图引擎\s*(\d+)"
+                  r"\s*\+\s*元信息\s*(\d+)", readme)
+    if m:
+        s = sum(int(x) for x in m.groups())
+        if s != want_tools:
+            problems.append("README 工具分解和=%d != %s" % (s, want_tools))
+
+    ok = not problems
+    return ok, "清单 %s 工具/%s 判据/%s | %s" % (
+        want_tools, total, want_ver,
+        "一致" if ok else "漂移 %d: %s" % (len(problems), problems[:5]))
+
+
+CHECKS = {
+    "P-1": ("锁与唯一源一致", p1),
+    "P-2": ("连接器预检 清单=运行时=握手", p2),
+    "P-3": ("四道门禁全绿", p3),
+    "P-4": ("反向验证：正过反红", p4),
+    "P-5": ("无宿主插件名/无飞书硬依赖", p5),
+    "P-6": ("二次发布就地更新", p6),
+    "P-7": ("技能副本一致", p7),
+    "P-8": ("文档数字与清单/判据一致", p8),
+}
+
+
+def main() -> int:
+    only = [a for a in sys.argv[1:] if a.upper().startswith("P-")]
+    TMP.mkdir(parents=True, exist_ok=True)
+    fails = 0
+    print("FLOW-EXPERT TEST  root=%s" % ROOT)
+    for key, (title, fn) in CHECKS.items():
+        if only and key not in [x.upper() for x in only]:
+            continue
+        try:
+            ok, detail = fn()
+        except Exception as e:  # 测试自身异常也计红
+            ok, detail = False, "EXC %s: %s" % (type(e).__name__, e)
+        print("%s %s %s | %s" % (key, "PASS" if ok else "FAIL", title, detail))
+        fails += 0 if ok else 1
+    print("RESULT %s (%d 红)" % ("PASS" if fails == 0 else "FAIL", fails))
+    return 0 if fails == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

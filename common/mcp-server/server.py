@@ -1,0 +1,898 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""流程专家 MCP 服务（跨平台包）。
+
+职责边界：只做参数校验与调度，不承载流程方法论。
+方法论在 common/skill/process-expert，判据与生成器在 common/app/，图形引擎在 common/engine/pelint-flow。
+
+传输：
+    stdio（默认）       MCP_TRANSPORT=stdio
+    streamable-http     MCP_TRANSPORT=http，MCP_PORT（默认 8787）
+
+环境变量：
+    PROCESS_ROOT  代码/安装根目录（含 common/app common/engine common/skill），默认本文件上两级
+    DATA_ROOT     数据/产物根目录（含 library/ output/ figures/ 及数据目录），
+                  缺省等于 PROCESS_ROOT（向后兼容）；跨平台部署时由宿主单独
+                  指到平台工作区，实现「产品（代码）与生产（数据）分离」。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+# ---- MCP 双版本兼容：mcp>=2 叫 MCPServer，mcp<2 叫 FastMCP -------------------
+try:  # mcp 2.x
+    from mcp.server.mcpserver import MCPServer as _MCPServer
+    _MCP_MAJOR = 2
+except Exception:  # pragma: no cover - mcp 1.x
+    try:
+        from mcp.server.fastmcp import FastMCP as _MCPServer
+        _MCP_MAJOR = 1
+    except Exception as e:  # pragma: no cover
+        sys.stderr.write("缺少 MCP 依赖：pip install \"mcp>=2\"\n原始错误：%s\n" % e)
+        raise
+
+ROOT = Path(os.environ.get("PLUGIN_ROOT") or os.environ.get("PROCESS_ROOT")
+            or Path(__file__).resolve().parents[2])
+# 数据根：唯一事实源在 common/app/scripts/_paths.py（与底层脚本共用），缺省回退 ROOT。
+# DATA_ROOT 环境变量由宿主单独指到平台工作区，实现「产品（代码）与生产（数据）分离」。
+# 包级数据根（library/ output/ 所在层）：设了 DATA_ROOT 就指平台工作区，否则=仓库根 ROOT。
+# 数据根解析顺序（与 Agent Plugins 标准对齐）：
+#   1) PLUGIN_DATA —— 标准变量，客户端管理的持久可写目录，**跨插件更新保留**
+#   2) DATA_ROOT   —— 历史变量（向后兼容）
+#   3) 缺省 = 代码根（本地开发/单机部署）
+DATA = Path(os.environ.get("PLUGIN_DATA") or os.environ.get("DATA_ROOT")
+            or ROOT)
+sys.path.insert(0, str(ROOT / "common" / "app" / "scripts"))
+try:
+    from _paths import data_dir  # noqa: E402
+except Exception:  # pragma: no cover - 极端兜底：_paths.py 缺失时退回旧行为
+    def data_dir(name: str):  # type: ignore[no-redef]
+        return DATA / (name if name in ("library", "output") else Path("common") / "app" / name)
+APP = ROOT / "common" / "app"          # 代码目录（scripts/assets/docs/iron）
+DAPP = data_dir("data").parent   # 数据目录的父目录（未设 DATA_ROOT=common/app，设了=平台工作区）
+ENGINE = ROOT / "common" / "engine" / "pelint-flow"
+LIBRARY = DATA / "library"
+SKILL = ROOT / "common" / "skill" / "process-expert"
+PY = sys.executable
+SUBENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+
+sys.path.insert(0, str(ROOT))
+try:
+    from adapters.delivery import get_backend, read_registry
+except Exception:  # pragma: no cover
+    get_backend = None
+    read_registry = None
+
+mcp = _MCPServer(
+    "flow_expert",
+    instructions="流程专家：诊断、编写、审视流程文件；出稿/校验/出图/交付。",
+)
+
+# ---- 工具面：唯一事实源是 MCP 注册表，不手写第二份清单 ------------------------
+def _tool_manager():
+    return getattr(mcp, "_tool_manager", None)
+
+
+def _tool_names() -> list[str]:
+    tm = _tool_manager()
+    if tm is not None:
+        try:
+            return sorted(t.name for t in tm.list_tools())
+        except Exception:
+            pass
+    text = Path(__file__).read_text(encoding="utf-8", errors="replace")
+    return sorted(re.findall(r"@mcp\.tool\(\)\s*\n\s*def\s+([a-zA-Z_][\w]*)\s*\(", text))
+
+
+def tool_surface() -> dict:
+    """从注册表导出工具面（名称 + 描述 + 入参 schema）与内容指纹。"""
+    items = []
+    tm = _tool_manager()
+    if tm is not None:
+        for t in tm.list_tools():
+            # MCP 2.x 把入参 schema 放在 `parameters`，1.x 放在
+            # `input_schema`/`inputSchema`；三种属性名都要兜住，否则模型
+            # 看到的入参 schema 是空 {}，会退化成「脑补参数与回复」。
+            schema = getattr(t, "parameters", None)
+            if schema in (None, {}):
+                schema = getattr(t, "input_schema", None)
+            if schema in (None, {}):
+                schema = getattr(t, "inputSchema", None) or {}
+            # parameters 可能是 pydantic 模型对象或 dict，统一转 dict
+            if schema is not None and not isinstance(schema, dict):
+                try:
+                    schema = schema.model_json_schema() if hasattr(schema, "model_json_schema") else dict(schema)
+                except Exception:
+                    schema = dict(schema) if isinstance(schema, (dict,)) else {}
+            items.append({
+                "name": t.name,
+                "description": t.description or "",
+                "input_schema": schema,
+            })
+    else:  # pragma: no cover - 旧 SDK 兜底：只有名字
+        items = [{"name": n, "description": "", "input_schema": {}} for n in _tool_names()]
+    items.sort(key=lambda x: x["name"])
+    canon = "\n".join(
+        json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        for x in items
+    )
+    return {
+        "name": "flow_expert",
+        "tool_count": len(items),
+        "surface_sha256": hashlib.sha256(canon.encode("utf-8")).hexdigest(),
+        "tools": items,
+    }
+
+
+# ---- 公共工具 ---------------------------------------------------------------
+def _run(script: Path, args: list[str], cwd: Path, extra_env: dict | None = None) -> dict:
+    if not script.exists():
+        return {"ok": False, "error": "脚本不存在: %s" % script}
+    env = dict(SUBENV)
+    if extra_env:
+        env.update(extra_env)
+    r = subprocess.run(
+        [PY, "-X", "utf8", str(script), *args],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=str(cwd), env=env,
+    )
+    out = (r.stdout or "").strip()
+    parsed = None
+    for line in reversed(out.splitlines()):
+        line = line.strip()
+        if line.startswith("{") and line.endswith("}"):
+            try:
+                parsed = json.loads(line)
+                break
+            except Exception:
+                continue
+    res = {"ok": r.returncode == 0, "exit_code": r.returncode}
+    if parsed is not None:
+        res["data"] = parsed
+        # 退出码 0 不等于业务成功：脚本可以正常退出却在 JSON 里报 ok:false
+        # （典型：出稿被人工确认闸拦下、结构校验不通过）。必须把脚本自己的判决
+        # 带上来，否则上层只看 exit code 会把「被闸门拦住」当成「出稿成功」。
+        if isinstance(parsed, dict) and parsed.get("ok") is False:
+            res["ok"] = False
+            res["business_ok"] = False
+    if out and parsed is None:
+        res["stdout"] = out[-4000:]
+    if r.stderr:
+        res["stderr"] = (r.stderr or "")[-4000:]
+    return res
+
+
+def _app_script(name: str) -> Path:
+    return APP / "scripts" / name
+
+
+def _safe(base: Path, rel: str) -> Path:
+    base = base.resolve()
+    p = (base / (rel or ".")).resolve()
+    if p != base and base not in p.parents:
+        raise ValueError("路径越界: %s" % rel)
+    return p
+
+
+def _flow_name(flow: str) -> str:
+    if flow:
+        return flow
+    dc = DAPP / "data" / "doc_content.json"
+    if dc.exists():
+        try:
+            return json.loads(dc.read_text(encoding="utf-8")).get("l4_name") or "流程"
+        except Exception:
+            pass
+    return "流程"
+
+
+def _flow_version(version: str) -> str:
+    if version:
+        return version
+    dc = DAPP / "data" / "doc_content.json"
+    if dc.exists():
+        try:
+            return json.loads(dc.read_text(encoding="utf-8")).get("doc_version") or ""
+        except Exception:
+            pass
+    return ""
+
+
+def _engine_version() -> str:
+    try:
+        return (ENGINE / "VERSION").read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+
+
+# ---- 流程库（5 工具） --------------------------------------------------------
+@mcp.tool()
+def list_process_docs(subdir: str = "") -> dict:
+    """列出流程库文件（相对 library/ 的路径、大小、修改时间）。"""
+    LIBRARY.mkdir(parents=True, exist_ok=True)
+    try:
+        base = _safe(LIBRARY, subdir)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    items = []
+    for p in sorted(base.rglob("*")):
+        if p.is_file():
+            st = p.stat()
+            items.append({
+                "path": str(p.relative_to(LIBRARY)).replace("\\", "/"),
+                "size": st.st_size,
+                "mtime": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds"),
+            })
+    return {"ok": True, "root": str(LIBRARY), "count": len(items), "files": items}
+
+
+@mcp.tool()
+def search_process_docs(query: str, subdir: str = "", limit: int = 50) -> dict:
+    """在流程库文本文件里做子串检索，返回命中文件、行号与行内容。"""
+    LIBRARY.mkdir(parents=True, exist_ok=True)
+    if not query:
+        return {"ok": False, "error": "query 不能为空"}
+    try:
+        base = _safe(LIBRARY, subdir)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    q = query.lower()
+    hits = []
+    for p in sorted(base.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in (".md", ".txt", ".json", ".yaml", ".yml", ".csv"):
+            continue
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if q in line.lower():
+                hits.append({"path": str(p.relative_to(LIBRARY)).replace("\\", "/"),
+                             "line": i, "text": line[:300]})
+                if len(hits) >= max(1, min(limit, 500)):
+                    return {"ok": True, "count": len(hits), "hits": hits, "truncated": True}
+    return {"ok": True, "count": len(hits), "hits": hits, "truncated": False}
+
+
+@mcp.tool()
+def read_process_doc(path: str) -> dict:
+    """读取流程库中一个文本文件（最大 1 MiB）。"""
+    try:
+        p = _safe(LIBRARY, path)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    if not p.is_file():
+        return {"ok": False, "error": "文件不存在: %s" % path}
+    if p.stat().st_size > 1 << 20:
+        return {"ok": False, "error": "文件超过 1 MiB，请分片读取"}
+    return {"ok": True, "path": path,
+            "content": p.read_text(encoding="utf-8", errors="replace")}
+
+
+@mcp.tool()
+def write_process_doc(path: str, content: str, overwrite: bool = False) -> dict:
+    """写入流程库文本文件；已存在时默认拒绝，需 overwrite=true。"""
+    try:
+        p = _safe(LIBRARY, path)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
+    if p.exists() and not overwrite:
+        return {"ok": False, "error": "文件已存在（需 overwrite=true）: %s" % path}
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # newline="" 保证落盘字节与入参一致（不被 Windows 改成 CRLF），跨平台可复现
+    p.write_text(content, encoding="utf-8", newline="")
+    return {"ok": True, "path": path, "bytes": p.stat().st_size}
+
+
+@mcp.tool()
+def save_review_report(name: str, content: str) -> dict:
+    """保存审视报告到 library/reviews/<name>.md（同名覆盖）。"""
+    safe = re.sub(r"[\\/:*?\"<>|\x00-\x1f]", "_", name or "review").strip(" .") or "review"
+    p = LIBRARY / "reviews" / (safe if safe.endswith(".md") else safe + ".md")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding="utf-8", newline="")
+    return {"ok": True, "path": str(p.relative_to(LIBRARY)).replace("\\", "/"),
+            "bytes": p.stat().st_size}
+
+
+# ---- 出稿流水线（6 工具） ----------------------------------------------------
+@mcp.tool()
+def doc_build(output: str = "", doc_version: str = "") -> dict:
+    """按固定七段结构生成流程文件 docx；output 缺省写到 output/流程文件.docx。"""
+    out = output or str(DATA / "output" / "流程文件.docx")
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    res = _run(_app_script("render_docx.py"), ["-o", out], cwd=APP)
+    res["docx"] = out if res.get("ok") else ""
+    return res
+
+
+@mcp.tool()
+def doc_validate() -> dict:
+    """校验四张内容表与支撑文件的结构签名；不通过返回 issues。"""
+    return _run(_app_script("validate_structure.py"), [], cwd=APP)
+
+
+@mcp.tool()
+def link_check(support_xlsx: str = "") -> dict:
+    """校验 links.json 记录的版本与源表最新版本是否漂移。"""
+    args = ["check"]
+    if support_xlsx:
+        args += ["--xlsx", support_xlsx]
+    return _run(_app_script("support_links.py"), args, cwd=APP)
+
+
+@mcp.tool()
+def link_render(part: str = "7") -> dict:
+    """渲染正文引用段落：part=7（7.1 支撑文件）|3.1|all。"""
+    return _run(_app_script("support_links.py"), ["render", "--part", part], cwd=APP)
+
+
+@mcp.tool()
+def figure_status() -> dict:
+    """3.2 流程图插槽状态：figures/3.2*.png 存在即已绑定。"""
+    figs = sorted(
+        p for p in (DAPP / "figures").glob("3.2*.png")
+        if p.is_file()
+    ) if (DAPP / "figures").exists() else []
+    # 只把「是文件不是目录」的算数，误建目录会被忽略并提示
+    return {"ok": True, "bound": bool(figs),
+            "file": str(figs[0]) if figs else "",
+            "files": [f.name for f in figs],
+            "hint": "未绑定图时输出占位提示；绑定后自动插入并加图注"}
+
+
+@mcp.tool()
+def doc_publish(docx: str = "", flow: str = "", version: str = "",
+                backend: str = "", rebind: bool = False) -> dict:
+    """发交付：一条流程绑定一个渠道。docx 留空则现场出稿。
+
+    backend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。
+    同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。
+
+    **失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**
+    常见的 stage：
+      · hitl-gate  —— 人工确认闸：业务定稿人尚未确认第 3 步（定义+场景+图），
+                      引擎拒绝出稿。这不是权限问题，放行文件写入也解决不了；
+                      要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。
+      · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据
+      · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate
+    返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。
+
+    返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端
+    是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源
+    references/reply-template.md），模型把 reply_md 原文照发给用户即可，不增
+    删改一个字、不自编散文。
+    """
+    if get_backend is None:
+        return {"ok": False, "error": "交付层不可用（adapters 导入失败）"}
+    flow = _flow_name(flow)
+    version = _flow_version(version)
+
+    if not docx:
+        tmp = DATA / "output" / ".build" / ("%s流程文件.docx" % flow)
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        built = _run(_app_script("render_docx.py"), ["-o", str(tmp)], cwd=APP)
+        if not built.get("ok"):
+            # 出稿失败要**把上游闸门的原话带出来**（如人工确认闸、结构闸），
+            # 否则上层只能看到「出稿失败，未发布」，看不出到底卡在哪一关。
+            bd = built.get("data") or {}
+            reason = bd.get("msg") or bd.get("error") or built.get("stderr") or ""
+            stage = bd.get("stage") or ""
+            if stage == "hitl-gate":
+                hint = ("这是人工确认闸：需由业务定稿人把 data/hitl_state.json 的 "
+                        "step3_confirmed 置 true 并填全确认人/时间/范围后重跑。"
+                        "引擎不代签，属设计的防自欺卡点，不是缺陷。")
+            else:
+                hint = bd.get("hint") or "先按 build.data 里的 issues/msg 修正数据再重跑"
+            return {"ok": False, "error": "出稿失败，未发布",
+                    "stage": stage, "reason": str(reason)[:500],
+                    "hint": hint, "build": built}
+        docx = str(tmp)
+        if not Path(docx).exists():
+            return {"ok": False, "error": "出稿脚本返回成功但没有产出文件",
+                    "docx": docx, "build": built}
+
+    if not backend:
+        reg = read_registry(DAPP) if read_registry else {"flows": {}}
+        ent = (reg.get("flows") or {}).get(flow) or {}
+        backend = ent.get("backend") or "localfs"
+
+    try:
+        be = get_backend(backend, DATA, DAPP)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    res = be.publish(docx=docx, flow=flow, version=version, rebind=rebind)
+    res.setdefault("flow", flow)
+    res.setdefault("version", version)
+    # 交付成功后**冻结事实**（一次实跑，落库），再程序化拼装回复。
+    # 顺序不能反：先冻结后渲染，渲染期不再重测（R-02 ①）。
+    if res.get("ok"):
+        fr = freeze_facts(flow)
+        res["facts_frozen"] = bool(fr.get("ok"))
+        if not fr.get("ok"):
+            res["facts_error"] = fr.get("error")
+        try:
+            md, meta = _render_reply_md(flow)
+            res["reply_md"] = md
+            res["reply_md_sha256"] = hashlib.sha256(md.encode("utf-8")).hexdigest()
+            res["must_send_verbatim"] = True
+            if meta.get("shape_issues"):
+                res["shape_issues"] = meta["shape_issues"]
+        except Exception as e:
+            res["reply_md_error"] = str(e)
+    return res
+
+
+# ---- 图形引擎（2 工具） ------------------------------------------------------
+@mcp.tool()
+def figure_build(spec: str, outdir: str = "") -> dict:
+    """由流程 spec 生成泳道图与 routes/audit 中间件（flowgen）。
+
+    出图后跑 figure_audit；审计 PASS 会把规范图 3.2-<L4>.png 绑到
+    app/figures/ 并落库到 library/<L4>/figures/，出稿与文件库都认这个名。
+    """
+    spec_p = Path(spec)
+    if not spec_p.is_absolute():
+        try:
+            spec_p = _safe(LIBRARY, spec)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+    if not spec_p.exists():
+        return {"ok": False, "error": "spec 不存在: %s" % spec}
+    try:
+        _spec = json.loads(spec_p.read_text(encoding="utf-8"))
+    except Exception as e:
+        return {"ok": False, "error": "spec 无法解析: %s" % e}
+    l4 = ((_spec.get("meta") or {}).get("name") or "").strip()
+
+    out = Path(outdir) if outdir else (DATA / "output" / "figure")
+    out.mkdir(parents=True, exist_ok=True)
+    res = _run(ENGINE / "flowgen.py", [str(spec_p), str(out)], cwd=ENGINE)
+
+    canon = "3.2-%s.png" % (l4 or "")
+    canon_src = out / ("3.2-%s.png" % l4) if l4 else None
+    if not canon_src or not canon_src.exists():
+        canon_src = out / "preview.png"
+
+    # 审计 + 绑定
+    bound = ""
+    audited = {}
+    if res.get("ok") and canon_src and canon_src.exists():
+        aud = _run(ENGINE / "flowaudit.py", [str(out)], cwd=ENGINE)
+        audited = aud
+        text = (aud.get("stdout") or "") + "\n" + (aud.get("stderr") or "")
+        m = re.search(r"PASS\s+(\d+)\s*/\s*FAIL\s+(\d+)", text)
+        pass_n = int(m.group(1)) if m else -1
+        fail_n = int(m.group(2)) if m else -1
+        if fail_n == 0 and l4:
+            # 绑到 app/figures/（出稿插图锚点）
+            fig_dir = DAPP / "figures"
+            fig_dir.mkdir(parents=True, exist_ok=True)
+            dst = fig_dir / canon
+            try:
+                shutil.copy2(canon_src, dst)
+                bound = str(dst)
+            except Exception as e:
+                return {"ok": False, "error": "绑定规范图失败: %s" % e,
+                        "pass": pass_n, "fail": fail_n, "outdir": str(out)}
+            # 落库到 library/<L4>/figures/
+            lib_fig = LIBRARY / l4 / "figures"
+            lib_fig.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copy2(canon_src, lib_fig / canon)
+            except Exception as e:
+                pass  # 落库失败不阻断出图，仅告警
+        res["audit_pass"] = pass_n
+        res["audit_fail"] = fail_n
+
+    res["outdir"] = str(out)
+    res["files"] = sorted(p.name for p in out.glob("*") if p.is_file())
+    res["bound"] = bound
+    res["canonical_name"] = canon
+    res["l4"] = l4
+    res["ok"] = bool(res.get("ok")) and bool(bound)
+    return res
+
+
+@mcp.tool()
+def figure_audit(outdir: str) -> dict:
+    """跑图形判据，返回 pass/fail 两整数与判据明细。
+
+    判据条数以实跑为准（不写死数字，见 capabilities 与 packaging/check_magic_numbers.py）。
+    """
+    d = Path(outdir)
+    if not d.exists():
+        d = DATA / "output" / "figure"
+    if not d.exists():
+        return {"ok": False, "error": "outdir 不存在: %s" % outdir}
+    res = _run(ENGINE / "flowaudit.py", [str(d)], cwd=ENGINE)
+    text = (res.get("stdout") or "") + "\n" + (res.get("stderr") or "")
+    m = re.search(r"PASS\s+(\d+)\s*/\s*FAIL\s+(\d+)", text)
+    if m:
+        res["pass"] = int(m.group(1))
+        res["fail"] = int(m.group(2))
+        res["ok"] = res["fail"] == 0
+    res["lines"] = [ln for ln in text.splitlines() if ln.strip()][-60:]
+    return res
+
+
+# ---- 交付回复渲染（四段 md，唯一事实源 = references/reply-template.md） --------
+REPLY_NOTE = DAPP / "data" / "publish_note.json"
+
+
+def _load_reply_note() -> dict:
+    if REPLY_NOTE.exists():
+        try:
+            return json.loads(REPLY_NOTE.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _note_for(flow: str) -> dict:
+    note = _load_reply_note()
+    if isinstance(note, dict) and flow in note and isinstance(note[flow], dict):
+        return note[flow]
+    # 兼容旧版全局结构：summary/pending 直接挂顶层
+    if isinstance(note, dict) and ("summary" in note or "pending" in note):
+        return note
+    return {}
+
+
+def _note_texts(flow: str) -> list[str]:
+    """把回复上下文里的所有可见文本拍平成字符串列表（供 one_file_check 扫描）。"""
+    n = _note_for(flow)
+    out = []
+    for item in (n.get("completed") or n.get("summary") or []):
+        if isinstance(item, dict):
+            out.append("%s %s" % (item.get("chapter", ""), item.get("content", "")))
+        elif isinstance(item, str):
+            out.append(item)
+    for item in (n.get("pending") or []):
+        if isinstance(item, dict):
+            out.append("%s %s %s" % (item.get("chapter", ""),
+                                     item.get("clarify", ""), item.get("confirm", "")))
+        elif isinstance(item, str):
+            out.append(item)
+    return [s for s in out if s.strip()]
+
+
+FACTS = DAPP / "data" / "delivery_facts.json"
+
+
+def _measure_facts() -> dict:
+    """**执行一次**测量并返回事实（只在 publish/freeze 时调用，渲染时绝不调用）。"""
+    spec = {"ran": False, "total": 0, "passed": 0, "fails": []}
+    sc = _run(_app_script("spec_check.py"), [], cwd=APP)
+    sd = sc.get("data") or {}
+    if isinstance(sd, dict) and "total" in sd:
+        spec = {"ran": True, "total": int(sd.get("total") or 0),
+                "passed": int(sd.get("passed") or 0),
+                "fails": [f for f in (sd.get("fails") or []) if f]}
+    else:
+        spec["reason"] = str(sd.get("error") or sc.get("stderr") or "spec_check 未产出结论")[:200]
+
+    figure = {"ran": False, "pass": None, "fail": None}
+    figdir = DATA / "output" / "figure"
+    if figdir.exists():
+        fa = _run(ENGINE / "flowaudit.py", [str(figdir)], cwd=ENGINE)
+        text = (fa.get("stdout") or "") + "\n" + (fa.get("stderr") or "")
+        m = re.search(r"PASS\s+(\d+)\s*/\s*FAIL\s+(\d+)", text)
+        if m:
+            figure = {"ran": True, "pass": int(m.group(1)), "fail": int(m.group(2))}
+        else:
+            figure["reason"] = "flowaudit 未产出结论"
+    else:
+        figure["reason"] = "图形目录不存在"
+
+    return {"spec": spec, "figure": figure,
+            "sources": {"spec_check": "spec_check.py", "flowaudit": "flowaudit.py",
+                        "engine": _engine_version()}}
+
+
+def freeze_facts(flow: str) -> dict:
+    """把本次实跑事实冻结到 data/delivery_facts.json（R-02 ①）。"""
+    from datetime import datetime
+    measured = _measure_facts()
+    reg = read_registry(DAPP) if read_registry else {"flows": {}}
+    ent = (reg.get("flows") or {}).get(flow) or {}
+    facts = {
+        "flow": flow,
+        "ran_at": datetime.now().isoformat(timespec="seconds"),
+        **measured,
+        "registry": {"url": ent.get("url", ""), "version": ent.get("version", "")},
+    }
+    try:
+        FACTS.parent.mkdir(parents=True, exist_ok=True)
+        FACTS.write_text(json.dumps(facts, ensure_ascii=False, indent=2),
+                         encoding="utf-8", newline="")
+    except Exception as e:
+        return {"ok": False, "error": "冻结事实失败: %s" % e}
+    return {"ok": True, "facts": facts}
+
+
+def _load_facts(flow: str) -> dict | None:
+    """读冻结事实；不存在或不属于该流程则返回 None（**不许现场重测**）。"""
+    if not FACTS.exists():
+        return None
+    try:
+        d = json.loads(FACTS.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if d.get("flow") not in (None, "", flow):
+        return None
+    return d
+
+
+def _render_reply_md(flow: str) -> tuple[str, dict]:
+    """四段确定性拼装：读**冻结事实** + 回复笔记 + 注册表，调纯函数渲染。"""
+    import reply_render as RR
+    facts = _load_facts(flow)
+    if facts is None:
+        raise RuntimeError("事实未冻结：先跑 doc_publish（或 freeze_facts）再渲染，"
+                           "不允许现场重测（会破坏确定性并可能产出假数字）")
+    reg = read_registry(DAPP) if read_registry else {"flows": {}}
+    ent = (reg.get("flows") or {}).get(flow) or {}
+    md = RR.render(facts, _note_for(flow), ent, flow)
+    issues = RR.shape_check(md, facts)
+    return md, {"shape_issues": issues, "ran_at": facts.get("ran_at")}
+
+
+@mcp.tool()
+def set_reply_note(flow: str, completed: list = [], pending: list = []) -> dict:
+    """把「本次完成／修改」与「待澄清／确认」结构化写入回复上下文。
+
+    completed 每项 {"chapter": "章节名", "content": "人话一句"}；
+    pending 每项 {"chapter": "章节名", "clarify": "需澄清内容", "confirm": "需确认内容"}。
+    写完后由 doc_publish 返回的 reply_md 四段确定性拼装，模型不拼装回复。
+    """
+    flow = _flow_name(flow)
+    note = _load_reply_note()
+    if not isinstance(note, dict):
+        note = {}
+    # 迁移：旧全局结构（summary/pending 挂顶层）一次性迁到按 flow 分键，避免新旧并存
+    if "summary" in note or "pending" in note:
+        legacy_completed = [{"chapter": "", "content": s} for s in (note.pop("summary", None) or [])]
+        legacy_pending = [{"chapter": "", "clarify": s, "confirm": ""} for s in (note.pop("pending", None) or [])]
+        if legacy_completed or legacy_pending:
+            note[flow] = {"completed": legacy_completed, "pending": legacy_pending}
+    note[flow] = {
+        "completed": completed if isinstance(completed, list) else [],
+        "pending": pending if isinstance(pending, list) else [],
+    }
+    try:
+        REPLY_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        REPLY_NOTE.write_text(json.dumps(note, ensure_ascii=False, indent=2),
+                              encoding="utf-8", newline="")
+    except Exception as e:
+        return {"ok": False, "error": "写入回复上下文失败: %s" % e}
+    return {"ok": True, "flow": flow,
+            "completed": len(note[flow]["completed"]),
+            "pending": len(note[flow]["pending"])}
+
+
+@mcp.tool()
+def reply_render(flow: str = "") -> dict:
+    """按四段模板程序化拼装交付回复 markdown（不重新发布）。
+
+    返回 reply_md：模型把 reply_md **原文照发**，不增删改一个字。
+
+    确定性契约（R-02）：
+      - 只读**已冻结**的事实（data/delivery_facts.json），**不现场重测**；
+      - 纯函数渲染，同一输入两次调用输出逐字节相同（附 reply_md_sha256）；
+      - 返回前跑 shape_check，形状不合格即 ok=false。
+    """
+    flow = _flow_name(flow)
+    try:
+        md, meta = _render_reply_md(flow)
+    except Exception as e:
+        return {"ok": False, "error": "拼装回复失败: %s" % e}
+    res = {"ok": True, "flow": flow, "reply_md": md,
+           "reply_md_sha256": hashlib.sha256(md.encode("utf-8")).hexdigest(),
+           "must_send_verbatim": True,
+           "ran_at": meta.get("ran_at", ""),
+           "shape_issues": meta.get("shape_issues") or []}
+    if res["shape_issues"]:
+        res["ok"] = False
+        res["error"] = "回复形状不合格：" + "；".join(res["shape_issues"][:4])
+    return res
+
+
+# ---- 元信息 ------------------------------------------------------------------
+def _sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _library_fingerprint() -> tuple[int, str]:
+    """流程库指纹：文件名 + 字节数 + mtime_ns 的 sha256；空库也有稳定值。"""
+    LIBRARY.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for p in sorted(LIBRARY.rglob("*")):
+        if p.is_file():
+            st = p.stat()
+            rows.append("%s|%d|%d" % (
+                p.relative_to(LIBRARY).as_posix(), st.st_size, st.st_mtime_ns))
+    blob = "\n".join(rows)
+    return len(rows), hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+@mcp.tool()
+def prepare_status() -> dict:
+    """出稿前自检：现在能不能出稿、卡在哪一步、下一步该做什么。
+
+    为什么需要这个工具：
+        出稿与交付都有前置闸门（人工确认、数据一致性、图形对账）。闸门关着时，
+        `doc_build` / `doc_publish` 只会返回一句失败原因，模型容易据此**自行推测**
+        （例如误判成沙箱权限不足），进而去找「写源表」这类绕过路径。
+        本工具把「还差什么」一次性列清，给出可执行的下一步，**避免任何推测**。
+
+    返回字段：
+        ready        : true 表示现在可以直接 doc_build / doc_publish
+        stage        : 当前卡在哪个阶段（空 = 未卡）
+        blockers[]   : 每个阻塞项的 {step, what, affects, fix, owner}
+                       owner=human 表示必须由业务定稿人操作，模型代办无效
+        next_action  : 一句话的下一步
+        checks{}     : 各前置条件的实测结果
+    """
+    blockers: list[dict] = []
+    checks: dict = {}
+
+    # 1) 人工确认闸（step3 是关键路径，其余为留痕）
+    hp = DAPP / "data" / "hitl_state.json"
+    hitl: dict = {}
+    if hp.exists():
+        try:
+            hitl = json.loads(hp.read_text(encoding="utf-8"))
+        except Exception as e:
+            blockers.append({"step": "hitl", "what": "hitl_state.json 无法解析：%s" % e,
+                             "affects": "出稿", "fix": "修正该文件的 JSON 结构",
+                             "owner": "human"})
+    s3 = hitl.get("step3_confirmed")
+    s3_ok = bool(isinstance(s3, dict) and s3.get("confirmed") is True)
+    checks["step3_confirmed"] = s3_ok
+    if not s3_ok:
+        blockers.append({
+            "step": "第 3 步 定义+场景+图",
+            "what": "未经业务定稿人确认（step3_confirmed=false）",
+            "affects": "全部出稿与交付（引擎拒绝推导下游）",
+            "fix": ("由业务定稿人把 data/hitl_state.json 的 step3_confirmed 置 "
+                    "confirmed=true，并填 confirm_by / confirmed_at / scope"),
+            "owner": "human",
+        })
+
+    # 2) 四表结构签名
+    dv = _run(_app_script("validate_structure.py"), [], cwd=APP)
+    dv_ok = bool((dv.get("data") or {}).get("pass"))
+    checks["doc_validate"] = dv_ok
+    if not dv_ok:
+        issues = (dv.get("data") or {}).get("issues") or []
+        blockers.append({
+            "step": "四张内容表",
+            "what": "表头签名或主键不符（%d 项）" % len(issues),
+            "affects": "出稿",
+            "fix": "按 issues 修表；先看 doc_validate 返回的 issues 明细",
+            "owner": "model",
+        })
+
+    # 3) 图插槽
+    figs = sorted(p.name for p in (DAPP / "figures").glob("3.2*.png")
+                  if p.is_file()) if (DAPP / "figures").exists() else []
+    checks["figure_bound"] = bool(figs)
+    if not figs:
+        blockers.append({
+            "step": "3.2 流程图",
+            "what": "数据根 figures/ 下没有 3.2*.png",
+            "affects": "出稿插图（缺图会出占位）",
+            "fix": "先 figure_build 出图并 audit PASS，再把规范图放到 figures/",
+            "owner": "model",
+        })
+
+    # 4) 图判据（只看有没有跑过，不重新跑）
+    facts = _load_facts(_flow_name("")) or {}
+    fig = facts.get("figure") or {}
+    checks["figure_audited"] = bool(fig.get("ran"))
+    if figs and not fig.get("ran"):
+        blockers.append({
+            "step": "3.2 流程图审计",
+            "what": "图形判据未跑出结论（%s）" % (fig.get("reason") or "未执行"),
+            "affects": "交付时的规范自检数字（不会伪造，会如实报未执行）",
+            "fix": "跑 figure_build（内含 audit）后再交付",
+            "owner": "model",
+        })
+
+    ready = not any(b["owner"] == "human" for b in blockers)
+    human_blockers = [b for b in blockers if b["owner"] == "human"]
+    if human_blockers:
+        next_action = ("等你确认：%s。这一步只能由人签，模型代办无效；"
+                       "放行文件写入、重启进程都不会让它通过。"
+                       % human_blockers[0]["step"])
+        stage = "hitl-gate"
+    elif blockers:
+        next_action = "按 blockers 里的 fix 逐条处理后再出稿：" + blockers[0]["step"]
+        stage = blockers[0].get("step", "")
+    else:
+        next_action = "可以直接 doc_build / doc_publish"
+        stage = ""
+
+    return {"ready": ready, "stage": stage, "blockers": blockers,
+            "next_action": next_action, "checks": checks,
+            "note": ("禁止用 pwsh 直接跑产品脚本、禁止改写 assets/ 下的模板："
+                     "出稿只读模板 + 读数据根数据，写产物到数据根 output/。"
+                     "绕过工具会破坏注册表与版本一致性。")}
+
+
+@mcp.tool()
+def capabilities() -> dict:
+    """返回工具面指纹、版本、可用交付后端、库指纹与关键路径（探针用）。"""
+    adapters_dir = ROOT / "adapters" / "delivery"
+    backends = sorted(
+        p.stem for p in adapters_dir.glob("*.py")
+        if p.stem not in ("__init__",)
+    ) if adapters_dir.exists() else []
+    surf = tool_surface()
+    lib_count, lib_fp = _library_fingerprint()
+    server_py = Path(__file__)
+    skill_md = SKILL / "SKILL.md"
+    return {
+        "ok": True,
+        "name": "flow_expert",
+        "version": _engine_version() or "0",
+        "tools": [t["name"] for t in surf["tools"]],
+        "tool_count": surf["tool_count"],
+        "surface_sha256": surf["surface_sha256"],
+        "backends": backends,
+        "mcp_api": "MCPServer" if _MCP_MAJOR == 2 else "FastMCP",
+        "package": {
+            "root": str(ROOT),
+            "server_sha256": _sha256_file(server_py) if server_py.exists() else "",
+            "skill_sha256": _sha256_file(skill_md) if skill_md.exists() else "",
+        },
+        "library": {
+            "root": str(LIBRARY),
+            "file_count": lib_count,
+            "fingerprint": lib_fp,
+        },
+        "paths": {
+            "root": str(ROOT),
+            "data_root": str(DATA),
+            "app": str(APP),
+            "dapp": str(DAPP),
+            "engine": str(ENGINE),
+            "library": str(LIBRARY),
+            "skill": str(SKILL),
+        },
+    }
+
+
+def main() -> None:
+    transport = os.environ.get("MCP_TRANSPORT", "stdio").strip().lower()
+    if transport in ("http", "streamable-http", "streamable_http"):
+        host = os.environ.get("MCP_HOST", "127.0.0.1")
+        port = int(os.environ.get("MCP_PORT", "8787"))
+        path = os.environ.get("MCP_PATH", "/mcp")
+        if _MCP_MAJOR == 2:
+            mcp.run(transport="streamable-http", host=host, port=port,
+                    streamable_http_path=path)
+        else:  # pragma: no cover
+            mcp.settings.host = host
+            mcp.settings.port = port
+            mcp.settings.streamable_http_path = path
+            mcp.run(transport="streamable-http")
+    else:
+        mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

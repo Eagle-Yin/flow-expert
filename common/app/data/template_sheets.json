@@ -1,0 +1,24 @@
+{
+  "流程支撑文件": {
+    "token": "G32dsi5SahyFwbtpkt3ctCmvnng",
+    "url": "https://my.feishu.cn/sheets/G32dsi5SahyFwbtpkt3ctCmvnng",
+    "perm": 0,
+    "tabs": [
+      "文件说明",
+      "1、BI清单",
+      "2、L6清单",
+      "3、业务规则"
+    ],
+    "l5_rows": 15,
+    "filled": {
+      "filled": 4
+    }
+  },
+  "流程场景清单": {
+    "token": "AMOKsu6yShDS0YtXTsschROynZf",
+    "url": "https://my.feishu.cn/sheets/AMOKsu6yShDS0YtXTsschROynZf",
+    "perm": 0,
+    "cols": 19,
+    "merged_groups": 0
+  }
+}

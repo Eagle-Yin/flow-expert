@@ -1,0 +1,70 @@
+# 流程专家 · 版本库忽略规则
+#
+# 原则：**代码进库，数据不进库**。
+# 开发仓库只放「可复现出全部产物」的东西：源码、引擎、技能、模板、文档、测试。
+# 运行时数据、真实流程产物、凭证、缓存一律不进版本库——它们住在部署态 DATA_ROOT。
+
+# ============ 运行时数据与产物（开发 ≠ 部署） ============
+library/
+output/
+figures/
+rendered/
+data/doc_content.json
+data/links.json
+data/registry.json
+data/hitl_state.json
+data/publish_note.json
+data/delivery_facts.json
+data/spec_report.json
+data/feishu_docs.json
+data/template_sheets.json
+data/tables-*.txt
+
+# ============ 构建产物 ============
+dist/*.zip
+dist/v*/
+*.egg-info/
+build/
+
+# ============ Python ============
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.pytest_cache/
+
+# ============ 测试临时产物 ============
+tests/.tmp_*/
+tests/.tmp*
+**/.orphan-*
+.flowexpert-test-*/
+
+# ============ 本地配置与凭证（绝不可入库） ============
+.env
+.env.*
+!.env.example
+*.credentials.*
+common/mcp-server/连接器配置.json
+*secret*
+
+# ============ 备份与临时件 ============
+*.bak
+*.bak-*
+*.bak.*
+*.tmp
+*.old
+*.orig
+*~
+_*.py
+*.png
+*.docx
+*.xlsx
+*.svg
+!common/app/assets/*.xlsx
+!common/skill/**/assets/*.png
+
+# ============ 缓存 ============
+cache_*.xlsx
+*.log

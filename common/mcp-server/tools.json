@@ -1,0 +1,321 @@
+{
+  "name": "flow_expert",
+  "tool_count": 17,
+  "surface_sha256": "229d7fb8c24355b89e58d397f4d058e4a405e1f94712abd5c9474f0e66cabcc4",
+  "tools": [
+    {
+      "name": "capabilities",
+      "description": "返回工具面指纹、版本、可用交付后端、库指纹与关键路径（探针用）。",
+      "input_schema": {
+        "properties": {},
+        "title": "capabilitiesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "doc_build",
+      "description": "按固定七段结构生成流程文件 docx；output 缺省写到 output/流程文件.docx。",
+      "input_schema": {
+        "properties": {
+          "output": {
+            "default": "",
+            "title": "Output",
+            "type": "string"
+          },
+          "doc_version": {
+            "default": "",
+            "title": "Doc Version",
+            "type": "string"
+          }
+        },
+        "title": "doc_buildArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "doc_publish",
+      "description": "发交付：一条流程绑定一个渠道。docx 留空则现场出稿。\n\nbackend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。\n同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。\n\n**失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**\n常见的 stage：\n  · hitl-gate  —— 人工确认闸：业务定稿人尚未确认第 3 步（定义+场景+图），\n                  引擎拒绝出稿。这不是权限问题，放行文件写入也解决不了；\n                  要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。\n  · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据\n  · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate\n返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。\n\n返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端\n是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源\nreferences/reply-template.md），模型把 reply_md 原文照发给用户即可，不增\n删改一个字、不自编散文。\n",
+      "input_schema": {
+        "properties": {
+          "docx": {
+            "default": "",
+            "title": "Docx",
+            "type": "string"
+          },
+          "flow": {
+            "default": "",
+            "title": "Flow",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          },
+          "backend": {
+            "default": "",
+            "title": "Backend",
+            "type": "string"
+          },
+          "rebind": {
+            "default": false,
+            "title": "Rebind",
+            "type": "boolean"
+          }
+        },
+        "title": "doc_publishArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "doc_validate",
+      "description": "校验四张内容表与支撑文件的结构签名；不通过返回 issues。",
+      "input_schema": {
+        "properties": {},
+        "title": "doc_validateArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "figure_audit",
+      "description": "跑图形判据，返回 pass/fail 两整数与判据明细。\n\n判据条数以实跑为准（不写死数字，见 capabilities 与 packaging/check_magic_numbers.py）。\n",
+      "input_schema": {
+        "properties": {
+          "outdir": {
+            "title": "Outdir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outdir"
+        ],
+        "title": "figure_auditArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "figure_build",
+      "description": "由流程 spec 生成泳道图与 routes/audit 中间件（flowgen）。\n\n出图后跑 figure_audit；审计 PASS 会把规范图 3.2-<L4>.png 绑到\napp/figures/ 并落库到 library/<L4>/figures/，出稿与文件库都认这个名。\n",
+      "input_schema": {
+        "properties": {
+          "spec": {
+            "title": "Spec",
+            "type": "string"
+          },
+          "outdir": {
+            "default": "",
+            "title": "Outdir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "title": "figure_buildArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "figure_status",
+      "description": "3.2 流程图插槽状态：figures/3.2*.png 存在即已绑定。",
+      "input_schema": {
+        "properties": {},
+        "title": "figure_statusArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "link_check",
+      "description": "校验 links.json 记录的版本与源表最新版本是否漂移。",
+      "input_schema": {
+        "properties": {
+          "support_xlsx": {
+            "default": "",
+            "title": "Support Xlsx",
+            "type": "string"
+          }
+        },
+        "title": "link_checkArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "link_render",
+      "description": "渲染正文引用段落：part=7（7.1 支撑文件）|3.1|all。",
+      "input_schema": {
+        "properties": {
+          "part": {
+            "default": "7",
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "title": "link_renderArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_process_docs",
+      "description": "列出流程库文件（相对 library/ 的路径、大小、修改时间）。",
+      "input_schema": {
+        "properties": {
+          "subdir": {
+            "default": "",
+            "title": "Subdir",
+            "type": "string"
+          }
+        },
+        "title": "list_process_docsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "prepare_status",
+      "description": "出稿前自检：现在能不能出稿、卡在哪一步、下一步该做什么。\n\n为什么需要这个工具：\n    出稿与交付都有前置闸门（人工确认、数据一致性、图形对账）。闸门关着时，\n    `doc_build` / `doc_publish` 只会返回一句失败原因，模型容易据此**自行推测**\n    （例如误判成沙箱权限不足），进而去找「写源表」这类绕过路径。\n    本工具把「还差什么」一次性列清，给出可执行的下一步，**避免任何推测**。\n\n返回字段：\n    ready        : true 表示现在可以直接 doc_build / doc_publish\n    stage        : 当前卡在哪个阶段（空 = 未卡）\n    blockers[]   : 每个阻塞项的 {step, what, affects, fix, owner}\n                   owner=human 表示必须由业务定稿人操作，模型代办无效\n    next_action  : 一句话的下一步\n    checks{}     : 各前置条件的实测结果\n",
+      "input_schema": {
+        "properties": {},
+        "title": "prepare_statusArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "read_process_doc",
+      "description": "读取流程库中一个文本文件（最大 1 MiB）。",
+      "input_schema": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "read_process_docArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "reply_render",
+      "description": "按四段模板程序化拼装交付回复 markdown（不重新发布）。\n\n返回 reply_md：模型把 reply_md **原文照发**，不增删改一个字。\n\n确定性契约（R-02）：\n  - 只读**已冻结**的事实（data/delivery_facts.json），**不现场重测**；\n  - 纯函数渲染，同一输入两次调用输出逐字节相同（附 reply_md_sha256）；\n  - 返回前跑 shape_check，形状不合格即 ok=false。\n",
+      "input_schema": {
+        "properties": {
+          "flow": {
+            "default": "",
+            "title": "Flow",
+            "type": "string"
+          }
+        },
+        "title": "reply_renderArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "save_review_report",
+      "description": "保存审视报告到 library/reviews/<name>.md（同名覆盖）。",
+      "input_schema": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "save_review_reportArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "search_process_docs",
+      "description": "在流程库文本文件里做子串检索，返回命中文件、行号与行内容。",
+      "input_schema": {
+        "properties": {
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "subdir": {
+            "default": "",
+            "title": "Subdir",
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "search_process_docsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_reply_note",
+      "description": "把「本次完成／修改」与「待澄清／确认」结构化写入回复上下文。\n\ncompleted 每项 {\"chapter\": \"章节名\", \"content\": \"人话一句\"}；\npending 每项 {\"chapter\": \"章节名\", \"clarify\": \"需澄清内容\", \"confirm\": \"需确认内容\"}。\n写完后由 doc_publish 返回的 reply_md 四段确定性拼装，模型不拼装回复。\n",
+      "input_schema": {
+        "properties": {
+          "flow": {
+            "title": "Flow",
+            "type": "string"
+          },
+          "completed": {
+            "default": [],
+            "items": {},
+            "title": "Completed",
+            "type": "array"
+          },
+          "pending": {
+            "default": [],
+            "items": {},
+            "title": "Pending",
+            "type": "array"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "title": "set_reply_noteArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "write_process_doc",
+      "description": "写入流程库文本文件；已存在时默认拒绝，需 overwrite=true。",
+      "input_schema": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "overwrite": {
+            "default": false,
+            "title": "Overwrite",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ],
+        "title": "write_process_docArguments",
+        "type": "object"
+      }
+    }
+  ],
+  "engine_version": "3.2.0",
+  "_note": "由 packaging/gen_tools_manifest.py 从 common/mcp-server/server.py 生成，不手改"
+}

@@ -1,0 +1,18 @@
+{
+  "服务器名称": "流程专家 - 流程库",
+  "传输类型": "STDIO",
+  "命令": "<Python 解释器绝对路径>",
+  "参数": [
+    "<安装目录>/common/mcp-server/server.py"
+  ],
+  "环境变量": {
+    "PROCESS_ROOT": "<安装目录>",
+    "PYTHONIOENCODING": "utf-8",
+    "PYTHONUTF8": "1",
+    "MCP_TRANSPORT": "stdio"
+  },
+  "校验": {
+    "工具清单事实源": "server.py 里 @mcp.tool() 装饰的 def 名",
+    "说明": "common/mcp-server/selftest.py 按 server.py 解析工具数量与名单，不在此处硬编码"
+  }
+}

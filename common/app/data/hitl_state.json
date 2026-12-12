@@ -1,0 +1,39 @@
+{
+  "step3_confirmed": {
+    "confirmed": true,
+    "confirm_by": "殷兵",
+    "confirmed_at": "2026-12-10T08:53:10",
+    "scope": [
+      "第 3 步 定义 + 场景 + 图"
+    ],
+    "note": "用户已确认第 3 步（定义+场景+图），授权置位。"
+  },
+  "step4_confirmed": {
+    "confirmed": false,
+    "confirm_by": "",
+    "confirmed_at": "",
+    "scope": [],
+    "note": "角色职责（RACI）定稿留痕：step3 已过后可逐步定稿；confirmed=true 时须填全确认人/时间/范围。"
+  },
+  "step5_confirmed": {
+    "confirmed": false,
+    "confirm_by": "",
+    "confirmed_at": "",
+    "scope": [],
+    "note": "KCP 定稿留痕：confirmed=true 时须填全确认人/时间/范围。"
+  },
+  "step6_confirmed": {
+    "confirmed": false,
+    "confirm_by": "",
+    "confirmed_at": "",
+    "scope": [],
+    "note": "PPI 定稿留痕：confirmed=true 时须填全确认人/时间/范围。"
+  },
+  "step7_confirmed": {
+    "confirmed": false,
+    "confirm_by": "",
+    "confirmed_at": "",
+    "scope": [],
+    "note": "支撑文件（BI/L6/规则）定稿留痕：confirmed=true 时须填全确认人/时间/范围。"
+  }
+}

@@ -1,0 +1,24 @@
+# 只保留源码与文档
+__pycache__/
+*.py[cod]
+*.bak-*
+.dev-snapshots/
+
+# 产物：可从 flow_spec.json 重新生成，不入库
+out/
+
+# 本地环境
+.venv/
+venv/
+*.log
+selftest.out
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+
+# 内部回滚基准与开发期验证产物，不入开源仓库
+# （probe/ 下全是重构期的等价性快照，留着本地可回溯，公开仓库只需 README 里的验证方法）
+probe/
+_bak_*/

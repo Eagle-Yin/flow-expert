@@ -1,0 +1,16 @@
+# 豆包工作 / WorkBuddy 宿主适配清单
+#
+# 豆包工作与 WorkBuddy 是同一入口（DESIGN.md §2 已核实）：扩展形态为
+# 「上传技能 zip + 自定义 STDIO 连接器」两件套，无独立适配代码。
+# 本目录只放配置与微调版技能，供快速导入；完整步骤见 deploy/豆包工作.md。
+
+name: process-expert
+description: 流程诊断、流程梳理、写流程、SOP、流程文件、流程评审、KCP、PPI、L6、BI、泳道图、流程库。覆盖诊断、编写、审视三项能力与出稿/校验/出图/交付流水线。
+
+# 技能来源：优先用 packaging/build_skill_zip.py 打出的 dist/process-expert-<版本>.zip；
+# 本 skills/ 子目录为「微调版」占位，仅当豆包触发习惯需微调基准 SKILL 时填充。
+# 基准 SKILL 唯一事实源 = common/skill/process-expert/SKILL.md，微调不得改判据/方法。
+skill_source: dist/process-expert-latest.zip
+
+# 连接器：STDIO，命令/参数/环境变量见 mcp.json；校验走 capabilities 工具比对 surface_sha256。
+connector: mcp.json

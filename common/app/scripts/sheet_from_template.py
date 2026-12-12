@@ -1,0 +1,486 @@
+# -*- coding: utf-8 -*-
+"""按兵哥给的模板原样复制，生成一套流程配套在线表（场景清单 + 支撑文件）。
+
+模板 -> 复制（页签/页签名/列/列名/底色/下拉全部随复制保留）-> 清空数据区 -> 写本流程数据 -> 合并/列宽。
+数据源：assets/流程文件模版.xlsx（场景清单、L5 活动）；data/doc_content.json（L4 名与版本）。
+"""
+import os as _os_boot, sys as _sys_boot
+_d = _os_boot.path.dirname(_os_boot.path.abspath(__file__))
+if _d not in _sys_boot.path: _sys_boot.path.insert(0, _d)
+from host_paths import skill_home, env_candidates  # noqa: E402
+import time
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+from openpyxl import load_workbook
+
+from _paths import data_dir
+PKG = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PKG / "scripts"))
+import parse_workbook as pw  # noqa: E402
+
+BASE = "https://open.feishu.cn/open-apis"
+_cands = [p for p in env_candidates()] + [PKG.parents[1] / ".env"]
+# 只选**真实存在且含所需键**的候选；一个都没有时给 None，由调用方报明确错误，
+# 不要拿一个不存在的路径去 read_text（会抛 FileNotFoundError，掩盖真正原因）。
+ENV_FILE = next((c for c in _cands
+                 if c.exists() and "FEISHU_APP_ID" in c.read_text(encoding="utf-8", errors="ignore")),
+                None)
+TPL_SUPPORT = "XOjmsIxblhQuOetLFYscX7xXnuJ"      # wiki KPSBwU6vCiycVrkq9jGcjQIDnwK
+TPL_SCENE = "VdyNsq17Rh4nHjtk385cPYTSnAc"        # wiki KgH9wYUCnit2rykx1IpcD7TKnBb
+
+env = {}
+if ENV_FILE is None:
+    # 没有可用凭证文件时不要崩：后面按需报「缺凭证」的明确错误，
+    # 而不是在 import 期抛 FileNotFoundError（那条信息看不出真正原因）。
+    pass
+else:
+    for line in open(ENV_FILE, encoding="utf-8"):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            env[k] = v.strip()
+OWNER = env.get("FEISHU_OWNER_OPEN_ID", "")
+
+CFG = json.loads((data_dir("data") / "doc_content.json").read_text(encoding="utf-8"))
+LINKS = json.loads((data_dir("data") / "links.json").read_text(encoding="utf-8"))
+L4 = CFG["l4_name"]
+STREAM = L4[:-2] if L4.endswith("流程") else L4   # 表名前缀用流程名（不带“流程”二字）
+VER = CFG["doc_version"]
+WB = load_workbook(PKG / "assets" / "流程文件模版.xlsx", data_only=True)
+SCENE = pw.parse_scene(WB["流程场景清单"])
+ACTS = SCENE["activities_definition"]
+
+
+def api(path, data=None, token=None, method=None):
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(BASE + path, data=body, method=method or ("POST" if body else "GET"))
+    req.add_header("Content-Type", "application/json; charset=utf-8")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        return json.load(urllib.request.urlopen(req, timeout=90))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        try:
+            return json.loads(raw)
+        except Exception:
+            return {"code": -1, "msg": raw[:300]}
+
+
+_TOK = None
+_FOLDER = None
+
+
+def _require_env() -> None:
+    """缺凭证时给出**可操作的明确错误**，不要抛 KeyError 之类看不出原因的东西。"""
+    miss = [k for k in ("FEISHU_APP_ID", "FEISHU_APP_SECRET") if not env.get(k)]
+    if miss:
+        raise RuntimeError(
+            "缺少在线文档凭证 %s。请在宿主工作区放一个 .env（由 host_paths.env_candidates() "
+            "给出候选位置），或改用本地交付后端（backend=localfs）。" % ", ".join(miss))
+
+
+def tok() -> str:
+    """按需取 tenant_access_token。
+
+    不要写成模块级常量：导入期就发网络请求会让「只是 import 一下」的调用
+    （如门禁扫源码）因为缺凭证直接崩，掩盖真正原因。
+    """
+    global _TOK
+    if _TOK is None:
+        _require_env()
+        _TOK = api("/auth/v3/tenant_access_token/internal",
+                   {"app_id": env["FEISHU_APP_ID"],
+                    "app_secret": env["FEISHU_APP_SECRET"]})["tenant_access_token"]
+    return _TOK
+
+
+def folder() -> str:
+    global _FOLDER
+    if _FOLDER is None:
+        _FOLDER = api("/drive/explorer/v2/root_folder/meta", token=tok())["data"]["token"]
+    return _FOLDER
+
+
+def copy_tpl(tpl, name):
+    """同名已存在就复用，避免重复复制（应用无删除权限）。带版本后缀（…Vx.yy）的也算同名。"""
+    for f in (api("/drive/v1/files?folder_token=%s&page_size=200" % folder(), token=tok()).get("data") or {}).get("files", []):
+        if f["type"] == "sheet" and (f["name"] == name or f["name"].startswith(name + "V")):
+            return f["token"], "https://my.feishu.cn/sheets/" + f["token"]
+    r = api("/drive/v1/files/%s/copy" % tpl,
+            {"name": name, "folder_token": folder(), "type": "sheet"}, token=tok())
+    assert r.get("code") == 0, r
+    f = r["data"]["file"]
+    return f["token"], f.get("url") or "https://my.feishu.cn/sheets/" + f["token"]
+
+
+def tabs(token, tries=15, wait=2):
+    """刚复制出的表 ContentMeta 还在处理（601124041），需等待就绪。"""
+    q = {}
+    for _ in range(tries):
+        q = api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())
+        if q.get("code") == 0:
+            return {s["title"]: s for s in q["data"]["sheets"]}
+        if q.get("code") in (601124041, 1061045, 90224):
+            time.sleep(wait)
+            continue
+        break
+    assert q.get("code") == 0, q
+
+
+def put(token, ranges):
+    vr = [{"range": r, "values": v} for r, v in ranges]
+    w = api("/sheets/v2/spreadsheets/%s/values_batch_update" % token, {"valueRanges": vr}, token=tok())
+    assert w.get("code") == 0, w
+
+
+def _addr(rng):
+    """'sid!A2:L60' -> (col0, row0, col1, row1) 零基"""
+    body = rng.split("!")[1]
+    a, b = body.split(":")
+    def rc(x):
+        letters = "".join(c for c in x if c.isalpha())
+        col = 0
+        for ch in letters:
+            col = col * 26 + ord(ch) - 64
+        return col - 1, int("".join(c for c in x if c.isdigit())) - 1
+    return rc(a) + rc(b)
+
+
+def blank(token, ranges):
+    """把数据区写成空串：保留格式与下拉，只清内容。"""
+    vr = []
+    for r in ranges:
+        c0, r0, c1, r1 = _addr(r)
+        vr.append({"range": r, "values": [[""] * (c1 - c0 + 1) for _ in range(r1 - r0 + 1)]})
+    w = api("/sheets/v2/spreadsheets/%s/values_batch_update" % token, {"valueRanges": vr}, token=tok())
+    assert w.get("code") == 0, w
+
+
+def drop_tabs(token, keep_sid, keep_name):
+    """模板复制会带来别的页签：只留数据页，其余删掉，页签改回标准名。接口不对会静默 404，必须验返回码。"""
+    def batch(reqs):
+        r = api("/sheets/v2/spreadsheets/%s/sheets_batch_update" % token, {"requests": reqs}, token=tok(), method="POST")
+        assert r.get("code") == 0, r
+        return r
+
+    for meta in list(tabs(token).values()):
+        sid = meta.get("sheet_id")
+        if sid and sid != keep_sid:
+            batch([{"deleteSheet": {"sheetId": sid}}])
+    for meta in tabs(token).values():
+        if meta.get("sheet_id") == keep_sid and keep_name and meta.get("title") != keep_name:
+            batch([{"updateSheet": {"properties": {"sheetId": keep_sid, "title": keep_name}}}])
+
+
+def unfreeze(token, sheet_id):
+    """取消模板继承的冻结行列（兵哥 2026-12-08 定：场景清单表不冻结）。"""
+    r = api("/sheets/v2/spreadsheets/%s/sheets_batch_update" % token,
+            {"requests": [{"updateSheet": {"properties": {"sheetId": sheet_id,
+                                                         "frozenRowCount": 0, "frozenColCount": 0}}}]},
+            token=tok(), method="POST")
+    assert r.get("code") == 0, r
+
+
+def add_cols(token, sheet_id, n):
+    if n <= 0:
+        return
+    r = api("/sheets/v2/spreadsheets/%s/dimension_range" % token, {"dimension": {
+        "sheetId": sheet_id, "majorDimension": "COLUMNS", "length": n}}, token=tok())
+    assert r.get("code") == 0, r
+
+
+def unmerge_all(token, sheet_id):
+    """模板自带的合并格先拆掉：不拆就写值，落在合并区内的值会被吞掉并整体左移。"""
+    q = api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())
+    sh = [x for x in q["data"]["sheets"] if x["sheet_id"] == sheet_id][0]
+    from openpyxl.utils import get_column_letter as _gl
+    for m in sh.get("merges") or []:
+        rg = "%s!%s%d:%s%d" % (sheet_id, _gl(m["start_column_index"] + 1), m["start_row_index"] + 1,
+                               _gl(m["end_column_index"] + 1), m["end_row_index"] + 1)
+        # 正确入口是 POST /unmerge_cells（DELETE /merge_cells 是 404，旧写法等于没拆）
+        r = api("/sheets/v2/spreadsheets/%s/unmerge_cells" % token, {"range": rg}, token=tok())
+        assert r.get("code") in (0, 91402), ("unmerge 失败", rg, r)
+
+
+def merge(token, rg):
+    r = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
+            {"range": rg, "mergeType": "MERGE_ALL"}, token=tok())
+    if r.get("code") != 0:
+        print("merge %s -> %s %s" % (rg, r.get("code"), r.get("msg")), file=sys.stderr)
+
+
+def widths(token, sheet_id, px, groups=()):
+    """列宽按内容给：px 按列顺序，行高不动。
+
+    飞书 dimension_range 的 startIndex/endIndex 是 1-based 闭区间（0 会报 90202）。
+    被组头合并覆盖的列（如场景表 C1:D1）必须整段一次下发，单列 PUT 回 code 0 但宽度不变。
+    """
+    skip = set()
+    for a, b in groups:                      # 1-based 闭区间 [a, b]
+        w = int(max(px[a - 1:b]))
+        r = api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+                {"dimension": {"sheetId": sheet_id, "majorDimension": "COLUMNS",
+                               "startIndex": a, "endIndex": b},
+                 "dimensionProperties": {"visible": True, "pixelSize": w, "fixedSize": w}},
+                token=tok(), method="PUT")
+        assert r.get("code") == 0, (a, b, w, r)
+        skip.update(range(a, b + 1))
+    for i, w in enumerate(px):
+        if (i + 1) in skip:
+            continue
+        r = api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+                {"dimension": {"sheetId": sheet_id, "majorDimension": "COLUMNS",
+                               "startIndex": i + 1, "endIndex": i + 1},
+                 # 必须带 fixedSize，只给 pixelSize 时接口回 code 0 但宽度不变
+                 "dimensionProperties": {"visible": True, "pixelSize": int(w), "fixedSize": int(w)}},
+                token=tok(), method="PUT")
+        assert r.get("code") == 0, (i, w, r)
+
+
+def disp(s):
+    return sum(2 if ord(c) > 0x2E80 else 1 for c in str(s or ""))
+
+
+def auto_px(cols_values, min_px=60, max_px=420):
+    out = []
+    for col in cols_values:
+        m = max([disp(c) for c in col] + [3])
+        out.append(min(max_px, max(min_px, 15 * m + 18)))
+    return out
+
+
+def grant(token):
+    p = api("/drive/v1/permissions/%s/members?type=sheet" % token,
+            {"member_type": "openid", "member_id": OWNER, "perm": "full_access"}, token=tok())
+    return p.get("code")
+
+
+def fill_from_xlsx(token, t):
+    """把 assets/流程支撑文件.xlsx 的四个页签整表写进线上表。
+
+    内容一律来自源表（唯一事实源）；引擎只搬运，不拼内容——早先版本在这里手工拼「文件说明」
+    并把子表地址写进「当前版本」列，结果 BI 清单与业务规则整页是空的。
+    """
+    from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter as col
+    book = PKG / "assets" / "流程支撑文件.xlsx"
+    if not book.exists():
+        return {"filled": 0, "why": "源表不存在"}
+    wb = load_workbook(book, data_only=True)
+    vr = []
+    for n in ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则"):
+        rows = [["" if c is None else (c.strftime("%Y-%m-%d") if hasattr(c, "strftime") else str(c).strip())
+                 for c in r] for r in wb[n].iter_rows(values_only=True)]
+        while rows and not any(x for x in rows[-1]):
+            rows.pop()          # 只去尾部空行；中间空行是模板合并区的占位行，删掉会让整表上移错位
+        if not rows:
+            continue
+        nc = max(len(r) for r in rows)
+        vr.append({"range": "%s!A1:%s%d" % (t[n]["sheet_id"], col(nc), len(rows)), "values": rows})
+    api("/sheets/v2/spreadsheets/%s/values_batch_update" % token,
+        {"valueRanges": vr}, token=tok(), method="POST")
+    return {"filled": len(vr)}
+
+
+REG_ONE = str(data_dir("data") / "template_sheets.json")
+
+
+def guard_one(kind):
+    """一个流程一份文件：注册表里已有这张表就拒绝再复制一份。"""
+    if "--allow-new" in sys.argv:
+        return
+    try:
+        with open(REG_ONE, encoding="utf-8") as f:
+            ent = (json.load(f) or {}).get(kind) or {}
+    except Exception:
+        return
+    if ent.get("token"):
+        raise SystemExit("%s 已存在（%s）：一个流程只留一份。就地更新用 update_sheets.py 指向这个 token；"
+                         "确要另建一份加 --allow-new，并在注册表里换掉旧指针。" % (kind, ent.get("url")))
+
+
+def build_support():
+    guard_one("流程支撑文件")
+    token, url = copy_tpl(TPL_SUPPORT, "%s流程支撑文件" % STREAM)
+    t = tabs(token)
+    blank(token, ["%s!A3:G30" % t["文件说明"]["sheet_id"],
+                  "%s!A2:L60" % t["1、BI清单"]["sheet_id"],
+                  "%s!A2:L200" % t["2、L6清单"]["sheet_id"],
+                  "%s!A2:F60" % t["3、业务规则"]["sheet_id"]])
+    # 内容一律来自源表 assets/流程支撑文件.xlsx（唯一事实源）；列宽随 wiki 模板复制而来，引擎不再猜
+    filled = fill_from_xlsx(token, t)
+    return {"token": token, "url": url, "perm": grant(token), "tabs": list(t),
+            "l5_rows": len(ACTS), "filled": filled}
+
+
+
+def row_heights(token, sid, spec):
+    """按下发文本的行数定行高（飞书没有「自动行高」接口）。spec：{行号: 像素}。"""
+    for r, px in spec.items():
+        api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+            {"dimension": {"sheetId": sid, "majorDimension": "ROWS",
+                           "startIndex": r, "endIndex": r},
+             "dimensionProperties": {"visible": True, "pixelSize": px, "fixedSize": px}},
+            token=tok(), method="PUT")
+
+
+def style_cells(token, sid, rg, style):
+    """按 8 列切段下发：一次跨整行所有列的样式请求会被服务端静默截断，末尾几列拿不到样式。"""
+    import re
+    from openpyxl.utils import column_index_from_string as ci, get_column_letter as gl
+    m = re.match(r"([A-Z]+)(\d+):([A-Z]+)(\d+)$", rg)
+    if not m:
+        segs = [rg]
+    else:
+        c1, r1, c2, r2 = m.group(1), m.group(2), m.group(3), m.group(4)
+        segs = ["%s%s:%s%s" % (gl(a), r1, gl(min(a + 7, ci(c2))), r2)
+                for a in range(ci(c1), ci(c2) + 1, 8)]
+    for seg in segs:
+        r = api("/sheets/v2/spreadsheets/%s/style" % token,
+                {"appendStyle": {"range": "%s!%s" % (sid, seg), "style": style}},
+                token=tok(), method="PUT")
+        if r.get("code") not in (0, None):
+            print("style %s: %s" % (seg, r.get("msg")), file=sys.stderr)
+
+
+def style_scene(token, sid, last, nrow):
+    """照模板的底色与对齐：标题两行 DEE0E3 加粗居中、子表头行 F8F9FA 居中、数据居中折行，场景名称列加粗靠左。
+
+    一次请求跨行跨列会被服务端静默截断（回 code 0、部分单元格拿不到样式），
+    所以按「单行 × 最多 8 列」下发：行数 × 段数就是请求数，慢但每格都真拿到样式。
+    """
+    box = {"borderType": "FULL_BORDER", "borderColor": "#000000"}   # 模板每格四边细黑框
+    # bold 只能走 font 对象下发：扁平的 bold 字段接口回 code 0 但从不落盘（本轮实测），
+    # 之前「第 2 行活动名没加粗」就是它被判成成功、实际没生效。
+    head = dict(box, hAlign=1, vAlign=1, wrap=2, font={"bold": True})
+    sub = dict(box, hAlign=1, vAlign=1, wrap=2)
+    for r in range(1, nrow + 1):
+        if r <= 2:
+            st = dict(head, backColor="#DEE0E3")
+        elif r == 3:
+            st = dict(sub, backColor="#F8F9FA")
+        else:
+            st = sub
+        style_cells(token, sid, "A%d:%s%d" % (r, last, r), st)
+    if nrow > 3:
+        # 场景名称列整列加粗靠左（合并格的锚点也要带，否则合并后的长名称看着像未加粗）
+        style_cells(token, sid, "B4:B%d" % nrow, dict(box, hAlign=0, vAlign=1, wrap=2, font={"bold": True}))
+
+
+
+def build_scene(model=None, tpl=None, name=None, spec=True):
+    """通用场景清单生成器：只认 model（要素列、活动、场景、打勾），不认识任何具体流程。
+
+    model = {"element_labels": [...], "activities_definition": [{code,name,role}], "scenes": [{scene_id,scene_name,elements:[...],activities:{code:bool}}]}
+    """
+    if model is None and name is None:
+        guard_one("流程场景清单")
+    model = model or SCENE
+    ELEMS = model["element_labels"]
+    ACTS_ = model["activities_definition"]
+    scenes = model["scenes"]
+    token, url = copy_tpl(tpl or TPL_SCENE, name or ("%s流程场景清单" % STREAM))
+    t = tabs(token)
+    sid = sorted(t.values(), key=lambda x: x.get("index", 0))[0]["sheet_id"]   # 模板第一个页签，不认页签名
+    drop_tabs(token, sid, "流程场景清单")                                        # 多余页签不留：一个流程一份文件
+    unfreeze(token, sid)                                                          # 场景清单表不冻结
+    ncol = 2 + len(ELEMS) + len(ACTS_)
+    def grid_cols():
+        return [x for x in api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())["data"]["sheets"]
+                if x["sheet_id"] == sid][0]["grid_properties"]["column_count"]
+    cur = grid_cols()
+    if cur > ncol:                                  # 多次运行会残留空列，先削平
+        api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+            {"dimension": {"sheetId": sid, "majorDimension": "COLUMNS",
+                           "startIndex": ncol, "endIndex": cur}}, token=tok(), method="DELETE")
+    add_cols(token, sid, max(0, ncol - cur))
+    unmerge_all(token, sid)
+    def col(i):
+        return chr(64 + i) if i <= 26 else "A" + chr(64 + i - 26)
+    last = col(ncol)
+    blank(token, ["%s!A1:%s200" % (sid, last)])
+    cur = grid_cols()
+    if cur > ncol:                                  # clear 之后可能又长出空列，收掉
+        api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+            {"dimension": {"sheetId": sid, "majorDimension": "COLUMNS",
+                           "startIndex": ncol, "endIndex": cur}}, token=tok(), method="DELETE")
+    def cjk(x):                       # 汉字数（半角按 0.5 计）
+        return sum(2 if ord(ch) > 0x2E80 else 1 for ch in str(x or "")) / 2.0
+
+    def px2(text, pad=18, min_px=64):
+        """折行封顶 2 行所需的列宽：内容一分为二后最长那行的宽度 + 内边距。
+
+        宽了浪费版面、窄了折成 3 行；配合 wrap 开关让内容自动折成 2 行。
+        系数取 13（1 汉字 ≈ 13 px，线上实测），与判据 sheet_spec 的 CW=13/9 同口径；
+        早先取 9（1 列宽字 ≈ 9 px）把「列宽字」当「汉字」用，少算 1.44 倍导致折 3 行。
+        """
+        return max(min_px, int(-(-cjk(text) // 2)) * 13 + pad)
+
+    act_px = [max(px2(a["code"] + " " + a["name"]), px2(a["role"])) for a in ACTS_]
+    ne = len(ELEMS)
+    def clean(x):                  # 折行靠 wrap 自动，值里一律不插换行
+        return "".join(str(x or "").splitlines()).strip()
+    # 行布局照模板：第1行组头、第2行列名（序号/名称/要素名/活动名）、第3行角色；值里不插 \n，靠 wrap 自动折行
+    head = [["流程场景", ""] + ["流程场景要素"] + [""] * (ne - 1) + ["L5活动与责任角色"] + [""] * (len(ACTS_) - 1),
+            ["序号", "流程场景名称"] + [clean(l) for l in ELEMS] + [clean(a["code"]) + " " + clean(a["name"]) for a in ACTS_],
+            ["", ""] + [""] * ne + [clean(a["role"]) for a in ACTS_]]
+    # 列宽按「自动折行封顶 2 行」定：值里不插 \n，靠 wrap 开关＋列宽自然折成 2 行
+    w_name = px2(max([clean(s_["scene_name"]) for s_ in scenes] + ["流程场景名称"], key=cjk))
+    rows = [[s_["scene_id"], clean(s_["scene_name"])] +
+            [clean(v) for v in s_["elements"]] +
+            ["√" if s_["activities"].get(a["code"]) else "" for a in ACTS_] for s_ in scenes]
+    put(token, [("%s!A1:%s%d" % (sid, last, 3 + len(rows)), head + rows)])
+    elem_end = col(2 + ne)                    # 要素最后一列列号
+    act_start = col(3 + ne)                   # 活动第一列列号
+    # 合并结构照模板：三组组头各在第 1 行跨其列、序号/名称/要素列各跨 2-3 行、活动名第2行/角色第3行
+    merge(token, "%s!A1:B1" % sid)
+    merge(token, "%s!C1:%s1" % (sid, elem_end))
+    merge(token, "%s!%s1:%s1" % (sid, act_start, last))
+    merge(token, "%s!A2:A3" % sid)
+    merge(token, "%s!B2:B3" % sid)
+    for ei in range(ne):
+        ci = 3 + ei
+        merge(token, "%s!%s2:%s3" % (sid, col(ci), col(ci)))
+    # 要素同值的相邻场景纵向合并（任何要素列通用）
+    for ei in range(ne):
+        ci = 3 + ei
+        i = 0
+        while i < len(rows):
+            j = i
+            while j + 1 < len(rows) and rows[j + 1][ci - 1] == rows[i][ci - 1]:
+                j += 1
+            if j > i:
+                merge(token, "%s!%s%d:%s%d" % (sid, col(ci), 4 + i, col(ci), 4 + j))
+            i = j + 1
+    # 打勾集合相同的场景，场景名称合并成一格（核心口径：同编排合并）
+    from collections import defaultdict
+    groups = defaultdict(list)
+    for i, s_ in enumerate(scenes):
+        groups[tuple(sorted(k for k, v in s_["activities"].items() if v))].append(i)
+    for idx in groups.values():
+        if len(idx) > 1:
+            merge(token, "%s!B%d:B%d" % (sid, 4 + idx[0], 4 + idx[-1]))
+    style_scene(token, sid, last, 3 + len(rows))
+    # 活动列每列按自己的活动名与角色名定宽（各列不同），其余列宽按同一把尺子算好
+    elem_px = [px2(max([clean(lab)] + [clean(s_["elements"][ei]) for s_ in scenes], key=cjk)) for ei, lab in enumerate(ELEMS)]
+    px = [max(48, px2("序号")), w_name] + elem_px + act_px
+    widths(token, sid, px, groups=[(3, 2 + ne)])
+    row_heights(token, sid, {1: 28, 2: 46, 3: 64, **{4 + i: 40 for i in range(len(rows))}})
+    if spec:
+        import sheet_spec                # 格式判据与生成端同源，不通过即不出稿
+        fails = sheet_spec.check(token, model, tok())
+        assert not fails, fails
+    return {"token": token, "url": url, "perm": grant(token), "cols": ncol,
+            "merged_groups": sum(1 for v in groups.values() if len(v) > 1)}
+
+
+if __name__ == "__main__":
+    out = {"流程支撑文件": build_support(), "流程场景清单": build_scene()}
+    (data_dir("data") / "template_sheets.json").write_text(json.dumps(out, ensure_ascii=False, indent=2),
+                                                      encoding="utf-8")
+    print(json.dumps(out, ensure_ascii=False, indent=1))

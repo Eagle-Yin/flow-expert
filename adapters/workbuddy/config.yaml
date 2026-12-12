@@ -1,0 +1,8 @@
+# WorkBuddy 宿主适配（预留占位）
+#
+# 按 DESIGN.md §2 核实：豆包工作与 WorkBuddy 是同一入口，扩展形态相同
+# （技能 zip + STDIO 连接器）。WorkBuddy 若后续出现与豆包不同的安装细节，
+# 在此补齐差异；目前不实现独立适配，直接复用 adapters/doubao/。
+
+# 占位：待 WorkBuddy 实测后填充（如鉴权/环境变量差异）。
+# status: placeholder

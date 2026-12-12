@@ -1,0 +1,44 @@
+{
+ "meta": {
+  "name": "内部荣誉评选流程",
+  "doc": "流程文件 3.2 业务流程设计图 · 流程图技能生成",
+  "version": "V1.0"
+ },
+ "lanes": [
+  "文化COE/HRBP",
+  "员工/管理者",
+  "人资班子",
+  "战委会/秘书"
+ ],
+ "nodes": [
+  {"id": "S", "type": "term", "lane": "文化COE/HRBP", "label": "开始"},
+  {"id": "001", "type": "act", "lane": "文化COE/HRBP", "label": "编写并发布荣誉评选公告"},
+  {"id": "002", "type": "act", "lane": "员工/管理者", "label": "推荐提名"},
+  {"id": "003", "type": "act", "lane": "文化COE/HRBP", "label": "评选资格审查"},
+  {"id": "EVT1", "type": "evt", "lane": "文化COE/HRBP", "label": "资格审查结果"},
+  {"id": "004", "type": "act", "lane": "人资班子", "label": "合议荣誉评选结果"},
+  {"id": "005", "type": "act", "lane": "战委会/秘书", "label": "战委会决策荣誉评选结果"},
+  {"id": "EVT2", "type": "evt", "lane": "战委会/秘书", "label": "决策结果"},
+  {"id": "006", "type": "act", "lane": "文化COE/HRBP", "label": "发布荣誉评选结果"},
+  {"id": "007", "type": "act", "lane": "文化COE/HRBP", "label": "兑现荣誉"},
+  {"id": "E", "type": "term", "lane": "文化COE/HRBP", "label": "结束（荣誉兑现完成）"},
+  {"id": "U1", "type": "ext", "band": "up", "slot": 0, "label": "上游流程"},
+  {"id": "HXU", "type": "hex", "lane": "文化COE/HRBP", "label": "荣誉方案获批", "iface": "up"}
+ ],
+ "edges": [
+  {"f": "S", "t": "001", "label": "开始：荣誉方案获批"},
+  {"f": "001", "t": "002"},
+  {"f": "002", "t": "003"},
+  {"f": "003", "t": "EVT1"},
+  {"f": "EVT1", "t": "004", "label": "场景①：资格审查通过"},
+  {"f": "EVT1", "t": "002", "loop": true, "from_act": "003", "label": "场景②：资料不全 · 跳出重提"},
+  {"f": "004", "t": "005"},
+  {"f": "005", "t": "EVT2"},
+  {"f": "EVT2", "t": "006", "label": "场景①：决策通过，发布结果"},
+  {"f": "EVT2", "t": "004", "loop": true, "from_act": "005", "label": "场景②：决策未通过 · 跳出重议"},
+  {"f": "006", "t": "007"},
+  {"f": "007", "t": "E"},
+  {"f": "U1", "t": "HXU", "kind": "ext", "label": "触发：荣誉方案获批"},
+  {"f": "HXU", "t": "001", "up_evt": true}
+ ]
+}
