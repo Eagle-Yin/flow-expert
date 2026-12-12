@@ -320,9 +320,24 @@ def _refresh_figure():
     找不到引擎或渲染失败时不阻塞出稿，保留手工插槽兼容，错误写进 stderr。
     """
     import os as _os, subprocess as _sp, shutil as _sh
-    eng = (_os.environ.get("PELINT_SRC")
-           or (Path(skill_home())
-               / "tools" / "pelint-flow"))
+    # 引擎位置按**仓库布局**找：common/engine/pelint-flow。
+    # 历史缺陷：这里只找 skill_home()/tools/pelint-flow（迁移前布局），
+    # 迁移后那个目录不存在，于是每次出稿都打印「figure 刷新跳过」，
+    # 交付的一直是旧图——而这一步不阻塞出稿，所以没人发现。
+    # 2026-12-12 实测：部署态 spec 22:23 生成，图还停在 22:21，E99 报「交付旧图」。
+    _cands = []
+    if _os.environ.get("PELINT_SRC"):
+        _cands.append(_os.environ["PELINT_SRC"])
+    # 仓库根 = 自脚本目录向上找到第一个含 common/engine/pelint-flow 的目录。
+    # 不能依赖 _paths.code_root()：它在包内返回 common/app，不知道仓库根。
+    _here = Path(__file__).resolve().parent
+    for _up in [_here] + list(_here.parents):
+        _c = _up / "common" / "engine" / "pelint-flow"
+        if (_c / "flowgen.py").exists():
+            _cands.append(_c)
+            break
+    _cands.append(Path(skill_home()) / "tools" / "pelint-flow")   # 迁移前布局（兜底）
+    eng = next((c for c in _cands if (Path(c) / "flowgen.py").exists()), _cands[0])
     gen = Path(eng) / "flowgen.py"
     if not gen.exists():
         print("figure 刷新跳过：引擎不在 %s" % eng, file=sys.stderr)

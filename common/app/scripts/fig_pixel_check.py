@@ -39,7 +39,20 @@ for _s in (sys.stdout, sys.stderr):
 from _paths import data_dir
 PKG = Path(__file__).resolve().parents[1]
 HOME = Path(skill_home())
-ENG = HOME / "tools" / "pelint-flow"
+# 引擎位置：仓库布局 common/engine/pelint-flow 为准（自脚本向上搜），
+# 迁移前布局 tools/pelint-flow 作兜底。
+# 历史缺陷：只写 HOME/"tools"/"pelint-flow"，迁移后不存在，
+# 于是本脚本永远报「读不到引擎颜色常量」，而它不在任何验收判据里。
+def _find_engine():
+    here = Path(__file__).resolve().parent
+    for up in [here] + list(here.parents):
+        c = up / "common" / "engine" / "pelint-flow"
+        if (c / "fg_common.py").exists():
+            return c
+    return HOME / "tools" / "pelint-flow"
+
+
+ENG = _find_engine()
 
 
 def _load_colors():

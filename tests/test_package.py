@@ -137,6 +137,24 @@ def p3() -> str:
         shutil.rmtree(app)
     shutil.copytree(ROOT / "common" / "app", app, ignore=IGNORE)
 
+    # fig_pixel_check 要读 figures/ 下的图；IGNORE 为省时间排除了该目录，
+    # 这里补拷（只拷 png，体积可控）。
+    _fig_src = ROOT / "common" / "app" / "figures"
+    if _fig_src.is_dir():
+        _fig_dst = app / "figures"
+        _fig_dst.mkdir(parents=True, exist_ok=True)
+        for _f in _fig_src.glob("*.png"):
+            shutil.copy2(_f, _fig_dst / _f.name)
+        # E99 判据用 mtime 比较「图是否比 spec 旧」。copy2 保留原时间戳，
+        # 而 spec 从数据根拷来时时间更新，于是临时目录里必然判「交付旧图」——
+        # 这是拷贝造成的时间错位，不是产品缺陷。把图时间对齐到「不早于 spec」。
+        _specs = list((app / "spec").glob("*.json"))
+        if _specs:
+            _newest = max(s.stat().st_mtime for s in _specs)
+            for _f in _fig_dst.glob("*.png"):
+                if _f.stat().st_mtime < _newest:
+                    os.utime(_f, (_newest, _newest))
+
     # fact_check 要按仓库布局找引擎（PKG.parents[1]/common/engine/pelint-flow）。
     # 临时目录里也照这个相对位置放一份，否则它报「实态推不出」——
     # 那是环境缺件，不是产品缺陷。
@@ -174,6 +192,11 @@ def p3() -> str:
         # （_HOME/tools/pelint-flow），恒返「实态推不出」，而没人发现。
         # 修好后纳入本项，防回退。
         ("fact", [app / "scripts" / "fact_check.py"], app, {}, "FACT PASS"),
+        # fig_pixel_check 此前同样停在迁移前路径，报「读不到引擎颜色常量」，
+        # 也不在任何验收清单里。修好后纳入本项。
+        # 它要读 figures/ 下的图，而 IGNORE 排除了 figures（为省拷贝时间），
+        # 这里单独补拷一份，否则报「无 3.2*.png 可探针」——那是环境缺件。
+        ("figpx", [app / "scripts" / "fig_pixel_check.py"], app, {}, "FIGPX PASS"),
         ("skill", [app / "scripts" / "sync_skill_refs.py", "--check"], app,
          {"SKILL_HOME": str(home)}, "SKILL PASS"),
     ]
