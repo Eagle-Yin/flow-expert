@@ -165,7 +165,7 @@ def run() -> tuple[list[dict], dict]:
 
         for name, call in [
             ("doc_validate", lambda: srv.doc_validate()),
-            ("doc_publish", lambda: srv.doc_publish(flow=srv._flow_name(""), backend="localfs")),
+            ("doc_publish", lambda: srv.doc_publish(flow=srv._flow_name(""), backend="localfs", rebind=True)),
         ]:
             try:
                 r = call()

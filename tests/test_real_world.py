@@ -455,7 +455,7 @@ def r9_reply_shape() -> tuple[bool, str]:
     try:
         import importlib
         srv = importlib.import_module("server")
-        r = srv.doc_publish(flow=srv._flow_name(""), backend="localfs")
+        r = srv.doc_publish(flow=srv._flow_name(""), backend="localfs", rebind=True)
     except Exception as e:
         return False, "调 doc_publish 失败：%s" % str(e)[:140]
     if not r.get("ok"):

@@ -446,7 +446,10 @@ def doc_publish(docx: str = "", flow: str = "", version: str = "",
         backend = ent.get("backend") or "localfs"
 
     try:
-        be = get_backend(backend, DATA, DAPP)
+        # 第 1 参数是**代码根**（后端要在这里找自己的脚本），第 2 是**数据根**。
+        # 历史缺陷：曾传 (DATA, DAPP) —— 两个都是数据根，
+        # 于是后端拼出 <数据根>/common/app/scripts/xxx_sync.py，永远找不到。
+        be = get_backend(backend, ROOT, DAPP)
     except Exception as e:
         return {"ok": False, "error": str(e)}
     res = be.publish(docx=docx, flow=flow, version=version, rebind=rebind)
