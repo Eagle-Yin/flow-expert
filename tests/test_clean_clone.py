@@ -133,6 +133,43 @@ def run(keep: bool = False) -> tuple[list[dict], str]:
         tail = [ln for ln in (r.stdout or "").splitlines() if ln.startswith("P-") and "FAIL" in ln]
         ck("C-5", "产品自检 0 红", p_ok,
            "PASS" if p_ok else "；".join(tail[:3])[:160])
+
+        # C-6 只用「库里的东西」能不能真的出稿。
+        # 为什么单列：C-5 测的是内部一致性，仍可能依赖工作区里的运行时数据。
+        # 这一项只拷贝 git 追踪文件 + packaging/examples 补数据，跑完整出稿链路。
+        # 实测抓到过：示例数据的 figure 字段是 {file,caption}，
+        # 与产品期望的 {type,path,placeholder} 完全不符，照示例跑直接 KeyError。
+        repo2 = tmp / "gitonly"
+        try:
+            if repo2.exists():
+                shutil.rmtree(repo2, ignore_errors=True)
+            rc2, ls = _git("ls-files", cwd=top)
+            for f in (ls or "").splitlines():
+                if not f.strip():
+                    continue
+                s = top / f.replace("/", os.sep)
+                d2 = repo2 / f.replace("/", os.sep)
+                if s.exists():
+                    d2.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(s, d2)
+            data = repo2 / "common" / "app" / "data"
+            data.mkdir(parents=True, exist_ok=True)
+            for f in (repo2 / "packaging" / "examples").glob("*.example.json"):
+                shutil.copy2(f, data / f.name.replace(".example.json", ".json"))
+            env2 = {**env, "PLUGIN_ROOT": str(repo2), "PROCESS_ROOT": str(repo2),
+                    "DATA_ROOT": str(repo2 / "common" / "app")}
+            env2.pop("PLUGIN_DATA", None)
+            outp = repo2 / "probe.docx"
+            r3 = subprocess.run(
+                [PY, "-X", "utf8", str(repo2 / "common" / "app" / "scripts" / "render_docx.py"),
+                 "-o", str(outp)],
+                cwd=str(repo2 / "common" / "app"), env=env2, capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=900)
+            ck("C-6", "只用库内容能出稿", outp.exists(),
+               "%d 字节" % outp.stat().st_size if outp.exists()
+               else ((r3.stdout or "") + (r3.stderr or ""))[-150:])
+        finally:
+            shutil.rmtree(repo2, ignore_errors=True)
     finally:
         if keep:
             print("（保留克隆目录：%s）" % dest)
