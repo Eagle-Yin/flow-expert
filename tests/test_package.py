@@ -2187,6 +2187,49 @@ def p33():
         len(txt31), len(txt71))
 
 
+def p34():
+    """P-34 「单流程工作区」这个定位必须写进对客文档，且与实现一致。
+
+    为什么需要：SKILL.md 的定位卡写着「任何一条没见过的流程都能一次跑通」，
+    那说的是**引擎通用性**。但实测发现产品实际是**单流程工作区**：
+    assets/流程文件模版.xlsx 的四张表是某一条流程的具体内容，拿另一条流程的
+    spec 去渲染会产出「图是甲、表是乙」的稿。
+
+    两者混为一谈会让用户以为「一个工作区能同时管多条流程」，这是错的定位。
+    本轮已把边界写进 README / DESIGN / SKILL 三处，并加了渲染期告警。
+
+    判据：
+      三份文档都必须写明「单流程」或「工作区」字样
+      render_docx 里必须有模板匹配校验（_TMPL_TAGS 与告警）
+    """
+    problems = []
+    for name, path in (
+        ("README.md", ROOT / "README.md"),
+        ("DESIGN.md", ROOT / "DESIGN.md"),
+        ("SKILL.md", ROOT / "common" / "skill" / "process-expert" / "SKILL.md"),
+    ):
+        if not path.exists():
+            problems.append("缺 %s" % name)
+            continue
+        txt = path.read_text(encoding="utf-8", errors="replace")
+        if "单流程" not in txt and "工作区" not in txt:
+            problems.append("%s 没写明单流程工作区定位" % name)
+
+    rd = ROOT / "common" / "app" / "scripts" / "render_docx.py"
+    if not rd.exists():
+        problems.append("缺 render_docx.py")
+    else:
+        src = rd.read_text(encoding="utf-8", errors="replace")
+        if "_TMPL_TAGS" not in src:
+            problems.append("render_docx 缺模板匹配校验（_TMPL_TAGS）")
+        if "模板与流程告警" not in src:
+            problems.append("render_docx 缺模板与流程告警")
+
+    if problems:
+        return False, "；".join(problems[:4])
+    return True, "三份文档写明单流程边界，render_docx 有模板匹配校验"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2221,6 +2264,7 @@ CHECKS = {
     "P-31": ("参数承诺的取值属实", p31),
     "P-32": ("产物七章每章有内容", p32),
     "P-33": ("引用链接必须带说明", p33),
+    "P-34": ("单流程定位写进文档", p34),
 }
 
 def main() -> int:
