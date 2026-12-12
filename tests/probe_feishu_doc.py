@@ -26,6 +26,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -78,6 +79,17 @@ def _get(tok: str, path: str) -> dict:
         return {"http": e.code, "body": e.read()[:300].decode("utf-8", "replace")}
     except Exception as e:
         return {"err": str(e)[:150]}
+
+
+def _getraw(tok: str, path: str) -> bytes:
+    """取原始字节（用于下载线上图片做内容比对）。"""
+    req = urllib.request.Request("https://open.feishu.cn/open-apis" + path,
+                                 headers={"Authorization": "Bearer " + tok})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read()
+    except Exception:
+        return b""
 
 
 def _recent_token() -> str | None:
@@ -163,6 +175,86 @@ def main() -> int:
         if first_text:
             break
     ck("D-6", "正文有内容", len(first_text) > 10, first_text[:40] or "(空)")
+
+    # D-7 流程图必须在线上文档里。
+    # 为什么单列：前六项只查标题/表格/正文，**完全不看图片**。
+    # 而流程图是本产品的核心交付物之一——线上没图、或图是旧的，
+    # 前六项照样全绿。实测线上文档有 1 个 image 块（14918x6380），
+    # 但这一点此前没有任何判据在看。
+    imgs = [i for i in items if i.get("block_type") == 27]
+    img_info = ""
+    if imgs:
+        _im = imgs[0].get("image") or {}
+        img_info = "%d 张图，首张 %sx%s" % (
+            len(imgs), _im.get("width"), _im.get("height"))
+    ck("D-7", "含流程图", len(imgs) > 0, img_info or "线上文档无图片块")
+
+    # D-8 线上那张图必须与本地 figures 里的**同一张**（内容哈希相等）。
+    # 为什么单列：D-7 只验「有没有图」。图是旧的、是别的流程的、被压过，
+    # D-7 照样绿。实测下载线上媒体与本地 PNG 对比 sha256 完全一致（a07b6538…），
+    # 这一层验证此前也没有。
+    # D-9 表格内容必须在线（不只是「有表格块」）。
+    # 为什么单列：D-5 只数 table/table_cell 块，**不看格子里的字**。
+    # 实测：单元格本身是容器，文字在它的子 block 里；直接读单元格得到全空，
+    # 得递归取 children 才拿得到内容。此前没有任何判据覆盖这一层。
+    # 比对口径：与本地 docx 的单元格集合比对，允许换行符差异
+    # （飞书把单元格内换行渲染成连续文本，实测相似度 0.993+）。
+    byid = {i.get("block_id"): i for i in items}
+
+    def _text_of(bid: str, depth: int = 0) -> str:
+        b = byid.get(bid)
+        if not b or depth > 3:
+            return ""
+        out = []
+        for k, v in b.items():
+            if k.startswith("text") and isinstance(v, dict):
+                for el in (v.get("elements") or []):
+                    tr = el.get("text_run") or {}
+                    if tr.get("content"):
+                        out.append(tr["content"])
+        for kid in (b.get("children") or []):
+            out.append(_text_of(kid, depth + 1))
+        return "".join(out)
+
+    _cells = [i for i in items if i.get("block_type") == 32]
+    _vals = [_text_of(c["block_id"]) for c in _cells]
+    _nonempty = [v.strip() for v in _vals if v and v.strip()]
+    _local_docx = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    if not _local_docx.exists():
+        ck("D-9", "表格内容在线", bool(_nonempty),
+           "%d 个非空单元格（本地 docx 缺，只验非空）" % len(_nonempty))
+    else:
+        try:
+            from docx import Document as _Doc
+            _d = _Doc(str(_local_docx))
+            _local = set()
+            for _tb in _d.tables:
+                for _row in _tb.rows:
+                    for _c in _row.cells:
+                        _s = _c.text.strip()
+                        if _s:
+                            _local.add(_s)
+            _norm = lambda s: s.replace("\n", "").replace("\r", "")
+            _lnorm = {_norm(x) for x in _local}
+            _hit = sum(1 for v in _nonempty if _norm(v) in _lnorm)
+            ck("D-9", "表格内容在线", _nonempty and _hit >= len(_nonempty) * 0.95,
+               "线上 %d 个非空，%d 个与本地一致" % (len(_nonempty), _hit))
+        except Exception as _e:
+            ck("D-9", "表格内容在线", False, "比对失败：%s" % str(_e)[:60])
+
+    if imgs:
+        _tk = (imgs[0].get("image") or {}).get("token")
+        _blob = _getraw(tok, "/drive/v1/medias/%s/download" % _tk)
+        _local = DEPLOY / "figures" / "3.2-员工调动流程.png"
+        if not _blob:
+            ck("D-8", "线上图与本地一致", False, "线上媒体下载失败")
+        elif not _local.exists():
+            ck("D-8", "线上图与本地一致", False, "本地图不存在：%s" % _local.name)
+        else:
+            _a = hashlib.sha256(_blob).hexdigest()[:16]
+            _b = hashlib.sha256(_local.read_bytes()).hexdigest()[:16]
+            ck("D-8", "线上图与本地一致", _a == _b,
+               "线上 %s / 本地 %s" % (_a, _b))
 
     failed = [c for c in checks if not c["ok"]]
     if a.json:
