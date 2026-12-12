@@ -370,7 +370,11 @@ if fig and fig.exists():
     doc.add_picture(str(fig), width=Cm(26.0))
     doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
 else:
-    para(doc, CFG["figure"]["placeholder"], size=9, align=WD_ALIGN_PARAGRAPH.CENTER)
+    # 缺 placeholder 时给默认文案，不要 KeyError——
+    # 示例数据/新流程数据可能没写这个键，出稿不应因此崩。
+    _ph = ((CFG.get("figure") or {}).get("placeholder")
+           or "【3.2 流程图：先跑 figure_build 出图并放到 figures/3.2-<流程名>.png，重出即自动插入】")
+    para(doc, _ph, size=9, align=WD_ALIGN_PARAGRAPH.CENTER)
 
 # 4
 heading(doc, "4、流程角色职责")

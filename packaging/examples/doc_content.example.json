@@ -15,8 +15,9 @@
     }
   ],
   "figure": {
-    "file": "figures/3.2-示例流程.png",
-    "caption": "示例流程图"
+    "type": "external_plugin",
+    "path": "figures/3.2-示例流程.png",
+    "placeholder": "【3.2 流程图：先跑 figure_build 出图并放到 figures/3.2-<流程名>.png，重出即自动插入】"
   },
   "institution_files": []
 }

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T20:23:04",
+  "generated_at": "2026-12-12T21:03:24",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -53,7 +53,7 @@
       "scripts/parse_support.py": "dc46e664e5a54fd611f26a36299c8a5d96ec5d166e11947ec98aec0b617eceff",
       "scripts/parse_workbook.py": "dc34d5a2b9bc17e419c244fca77ae60abd5500776a08b2e2f90785bd7a25219a",
       "scripts/positioning_check.py": "71d7b2a8001066bdd2adc30469eaa84f3fe98069f366d02046c6c7bfc42f9d37",
-      "scripts/render_docx.py": "1cefb9a943fd2a6d43abd3696377db1065abc5dca5ec4a8dbce19ab1da343f54",
+      "scripts/render_docx.py": "19f092600586c54cd91736db7363b2528af2d464972f478cc3965232d8e6099f",
       "scripts/sandbox_test.py": "0bd7c996fd7372dc47072a7d526c82c1aeb94b339d95c2d25b130beb8f59c3e8",
       "scripts/sheet_from_template.py": "1966ec384c4679736125faf4eab8bf1248a9bc628b677266f539898cf536295d",
       "scripts/sheet_spec.py": "bddb45cb2a768db1d0ab2845d2df43f2ce18c3a4281add3d4e8382ebe796537d",
