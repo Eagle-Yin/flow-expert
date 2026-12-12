@@ -818,16 +818,27 @@ def p14():
     """
     import subprocess as _sp
 
-    scr = ROOT / "common" / "app" / "scripts"
-    files = sorted(f.name for f in scr.glob("*.py"))
+    # 覆盖**全部三类产品脚本**，不只 app/scripts：
+    # 引擎（11）与连接器（4）此前不在射程内，它们的 import 副作用一样会伤人。
+    # 判据的覆盖面比准确性更容易被忽略——范围窄了，查得再准也挡不住范围外腐烂。
+    DIRS = [
+        ROOT / "common" / "app" / "scripts",
+        ROOT / "common" / "engine" / "pelint-flow",
+        ROOT / "common" / "mcp-server",
+    ]
+    _paths = [str(d) for d in DIRS] + [str(ROOT)]
+    files = []
+    for d in DIRS:
+        if d.is_dir():
+            files += sorted(f for f in d.glob("*.py"))
     if not files:
         return False, "找不到任何脚本"
 
     bad = []
-    for f in files:
-        name = f[:-3]
-        code = ("import sys;sys.path.insert(0,%r);import %s;print('__OK__')"
-                % (str(scr), name))
+    for fp in files:
+        name = fp.name[:-3]
+        code = ("import sys;sys.path[:0]=%r;import %s;print('__OK__')"
+                % (_paths, name))
         r = _sp.run([sys.executable, "-X", "utf8", "-c", code],
                     capture_output=True, text=True, encoding="utf-8",
                     errors="replace", timeout=180,
@@ -840,7 +851,31 @@ def p14():
             bad.append("%s: %s" % (name, tail[-1][:70] if tail else "rc=%d" % r.returncode))
     if bad:
         return False, "%d 个脚本 import 有副作用：%s" % (len(bad), "；".join(bad[:3]))
-    return True, "%d 个脚本均可安全 import" % len(files)
+    # adapters 是**包**（内部用相对 import），必须按包名导入；
+    # 直接 import 子模块名会报 "attempted relative import with no known parent"，
+    # 那是调用方式不对，不是缺陷。
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    _pkgs = ["adapters", "adapters.delivery", "adapters.delivery.localfs",
+             "adapters.delivery.feishu", "adapters.assembly.verify"]
+    _pkg_bad = []
+    for mod in _pkgs:
+        code = ("import sys;sys.path.insert(0,%r);import %s;print('__OK__')"
+                % (str(ROOT), mod))
+        r = _sp.run([sys.executable, "-X", "utf8", "-c", code],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=180, env=env)
+        if r.returncode != 0 or "__OK__" not in (r.stdout or "") or (r.stderr or "").strip():
+            tail = ((r.stderr or "") + (r.stdout or "")).strip().splitlines()
+            _pkg_bad.append("%s: %s" % (mod, tail[-1][:60] if tail else "rc=%d" % r.returncode))
+    if _pkg_bad:
+        return False, "adapters 包导入有副作用：%s" % "；".join(_pkg_bad[:3])
+
+    return True, "%d 个脚本（app %d / 引擎 %d / 连接器 %d）+ %d 个 adapters 包均可安全 import" % (
+        len(files),
+        len(list((ROOT / "common" / "app" / "scripts").glob("*.py"))),
+        len(list((ROOT / "common" / "engine" / "pelint-flow").glob("*.py"))),
+        len(list((ROOT / "common" / "mcp-server").glob("*.py"))),
+        len(_pkgs))
 
 
 def p15():
