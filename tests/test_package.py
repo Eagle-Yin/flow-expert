@@ -27,6 +27,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 PY = sys.executable
+# 部署数据根：真实运行时的数据落点（P-18 两条链路对比要用它取现场数据）
+DEPLOY = Path(os.environ.get("PLUGIN_DATA")
+              or (Path.home() / ".dsh" / "im" / "process-expert-run"))
 ENV = {
     **os.environ,
     "PYTHONUTF8": "1",
@@ -1063,6 +1066,91 @@ def p17():
     return True, "CHANGELOG %d 个近期版本全部有 tag（共 %d 个）" % (len(modern), len(tags))
 
 
+def p18():
+    """P-18 两条交付链路产出的回复必须一致（除链接外）。
+
+    为什么需要：实测同一份数据分别走 localfs 与 feishu，reply_md 的
+    「规范自检」段不同：
+        localfs → 未执行（图形判据 未跑）
+        feishu  → 未执行（规范自检、图形判据 未跑）
+    同一份数据、同一个产品，两条链路自检结论不同，用户看到的是矛盾信息。
+
+    根因：doc_publish 出稿先写 `output/.build/`，只有 localfs 后端会再复制到
+    `output/`；而 spec_check 只扫 `rendered/` 与 `output/` 根，不看 `.build/`。
+    于是 feishu 链路自检找不到 docx，报「未执行」。
+
+    判据：两条链路各在独立临时根里跑一次 doc_publish，reply_md 分段后
+    逐段比对（链接部分不参与，因为一个指向本地文件、一个指向在线文档）。
+    """
+    import json as _j
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    def _publish(backend: str) -> dict:
+        tmp = Path(_tf.mkdtemp(prefix="p18-"))
+        try:
+            for sub in ("assets", "docs", "scripts", "iron"):
+                s = ROOT / "common" / "app" / sub
+                if s.is_dir():
+                    _sh.copytree(s, tmp / sub, dirs_exist_ok=True)
+            for sub in ("data", "spec", "figures", "rendered", "output", "library"):
+                (tmp / sub).mkdir(parents=True, exist_ok=True)
+            if DEPLOY.exists():
+                for f in (DEPLOY / "data").glob("*.json"):
+                    if ".bak" not in f.name:
+                        _sh.copy2(f, tmp / "data" / f.name)
+                for f in (DEPLOY / "spec").glob("*.json"):
+                    if ".bak" not in f.name:
+                        _sh.copy2(f, tmp / "spec" / f.name)
+                for f in (DEPLOY / "figures").glob("*.png"):
+                    _sh.copy2(f, tmp / "figures" / f.name)
+                if (DEPLOY / ".env").exists():
+                    _sh.copy2(DEPLOY / ".env", tmp / ".env")
+            code = ("import sys,json;sys.path.insert(0,%r);sys.path.insert(0,%r);"
+                    "import server as s;"
+                    "r=s.doc_publish(flow=s._flow_name(''),backend=%r,rebind=True);"
+                    "print(json.dumps({'ok':r.get('ok'),'md':r.get('reply_md') or '',"
+                    "'err':r.get('error')},ensure_ascii=False))"
+                    % (str(ROOT / "common" / "mcp-server"), str(ROOT), backend))
+            env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+                   "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+                   "PLUGIN_DATA": str(tmp), "DATA_ROOT": str(tmp)}
+            r = _sp.run([sys.executable, "-X", "utf8", "-c", code],
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", timeout=900, env=env)
+            for ln in reversed((r.stdout or "").strip().splitlines()):
+                if ln.startswith("{"):
+                    return _j.loads(ln)
+            return {"ok": False, "err": ((r.stdout or "") + (r.stderr or ""))[-160:]}
+        finally:
+            _sh.rmtree(tmp, ignore_errors=True)
+
+    a = _publish("localfs")
+    if not a.get("ok"):
+        return False, "localfs 链路失败：%s" % str(a.get("err"))[:100]
+    b = _publish("feishu")
+    if not b.get("ok"):
+        # 飞书链路需要真实凭证，临时根里带着 .env；没有就如实报，不假装通过
+        return False, "feishu 链路失败：%s" % str(b.get("err"))[:100]
+
+    def _norm(md: str) -> list:
+        out = []
+        for seg in (md or "").split("\n\n"):
+            # 去掉 markdown 链接目标（本地 file:// 与在线 https:// 必然不同）
+            out.append(seg.split("](")[0] if "](" in seg else seg)
+        return out
+
+    na, nb = _norm(a.get("md")), _norm(b.get("md"))
+    if len(na) != len(nb):
+        return False, "两链路段数不同：%d vs %d" % (len(na), len(nb))
+    diff = [(i, x[:40], y[:40]) for i, (x, y) in enumerate(zip(na, nb)) if x != y]
+    if diff:
+        i, x, y = diff[0]
+        return False, "第 %d 段不一致：localfs=%r / feishu=%r" % (i, x, y)
+    return True, "两链路 %d 段内容一致（仅链接不同）" % len(na)
+
+
 CHECKS = {
 
 
@@ -1083,6 +1171,7 @@ CHECKS = {
     "P-15": ("四表勾连校验真生效", p15),
     "P-16": ("无旧布局残留引用", p16),
     "P-17": ("版本历史完整有 tag", p17),
+    "P-18": ("两条交付链路结论一致", p18),
 }
 
 

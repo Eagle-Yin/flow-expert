@@ -298,6 +298,12 @@ if __name__ == "__main__":
         _cands = []
         for _sub in ("rendered", "output"):
             _cands += glob.glob(str(data_dir(_sub) / "*.docx"))
+        # doc_publish 出稿先写 output/.build/，只有 localfs 后端会再复制到 output/。
+        # feishu 后端不复制，于是跨链路自检结果不一致：
+        #   localfs → spec_check 找到 output/xxx.docx → 能自检
+        #   feishu  → 只能找到 output/.build/xxx.docx（不在 glob 里）→ 报「未执行」
+        # 同一份数据两条链路结论不同，这是缺陷。把 .build 也纳入扫描。
+        _cands += glob.glob(str(data_dir("output") / ".build" / "*.docx"))
         cands = sorted(_cands, key=os.path.getmtime)
         if not cands:
             # 统一错误契约（D-3）：前置条件不满足时给出结构化、可机读的否定结论，
