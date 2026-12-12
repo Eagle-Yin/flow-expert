@@ -53,6 +53,8 @@ GATES = [
                             "--artifact", str(ROOT / "dist" / "v3")], "CONFORMANCE PASS", 300),
     ("M11", "开发/部署分离闸", ["packaging/check_dev_deploy_separation.py"],
      "SEPARATION PASS", 300),
+    ("M12", "自建流程通用性闸", ["packaging/check_synthetic_flow.py"],
+     "SYNTHETIC PASS", 600),
 ]
 
 # 反向自检（注入故障必须判红）
