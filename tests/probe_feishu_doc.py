@@ -205,6 +205,31 @@ def main() -> int:
            "一致" if _ok else "实得 %s" % _got[:4])
     ck("D-5", "含表格块", n_tab > 0, "%d 个表格块" % n_tab)
 
+    # D-11 表格**数量与尺寸**必须与本地 docx 一致。
+    # 为什么单列：D-5 只数「大于 0 个」，D-9 只比对单元格文字。
+    # 少一张表、某张表少几行、列数被压，D-5/D-9 都可能照样绿
+    # （D-9 是「线上的非空格子能在本地找到」的单向检查，
+    #  线上少一张表它检测不到）。
+    _tabs = [i for i in items if i.get("block_type") == 31]
+    _online_dims = []
+    for _t in _tabs:
+        _prop = (_t.get("table") or {}).get("property") or {}
+        _online_dims.append((_prop.get("row_size"), _prop.get("column_size")))
+    _local_docx2 = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    if not _local_docx2.exists():
+        ck("D-11", "表格数量尺寸一致", False, "本地 docx 不存在")
+    else:
+        try:
+            from docx import Document as _Doc2
+            _dd = _Doc2(str(_local_docx2))
+            _local_dims = [(len(x.rows), len(x.columns)) for x in _dd.tables]
+            ck("D-11", "表格数量尺寸一致", _online_dims == _local_dims,
+               "线上 %d 张 / 本地 %d 张%s" % (
+                   len(_online_dims), len(_local_dims),
+                   "" if _online_dims == _local_dims else "，尺寸不符"))
+        except Exception as _e2:
+            ck("D-11", "表格数量尺寸一致", False, "比对失败：%s" % str(_e2)[:60])
+
     # D-6 首个文字块非空
     first_text = ""
     for it in items:
