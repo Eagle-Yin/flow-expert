@@ -95,6 +95,7 @@ ROLES = pw.parse_simple(WB["流程角色职责"], pw.SIG_ROLE,
                         ["seq","role_name","duties","position","authorization"], "流程角色职责")
 L5 = pw.parse_simple(WB["L5活动说明"], pw.SIG_L5,
                      ["code","name","description","role","input","output"], "L5活动说明")
+
 _spec5 = importlib.util.spec_from_file_location("l5s", PKG / "scripts" / "l5_spec.py")
 l5s = importlib.util.module_from_spec(_spec5); _spec5.loader.exec_module(l5s)
 _l5_fails = l5s.check(L5, flow_name=CFG["l4_name"])
@@ -441,6 +442,19 @@ def _refresh_figure():
 import __main__ as _om
 if getattr(_om, "__file__", "") == __file__:
     _refresh_figure()
+
+    # 模板与流程匹配校验：assets/流程文件模版.xlsx 的四张表是**一条流程一份**的数据。
+    # 实测：模板里硬编码某条流程的 18 个 L5 活动；拿另一条流程的 spec 去渲染，
+    # 会产出「图是 A、表格是 B」的稿，并报出二十多条「图与活动说明对账」提示。
+    # 本产品当前是**单流程工作区**：一份模板 + 一套数据 = 一条流程。
+    _TMPL_L5 = L5 or []
+    _TMPL_TAGS = " ".join(
+        (str(x.get("name") or "") + " " + str(x.get("description") or "")[:80])
+        for x in _TMPL_L5)
+    _stem_t = _L4[:-2] if _L4.endswith("流程") else _L4
+    _core_t = [w for w in (_stem_t[:4], _stem_t[:3], _stem_t[:2]) if len(w) >= 2]
+    if _TMPL_TAGS and _core_t and not any(w in _TMPL_TAGS for w in _core_t):
+        print("模板与流程告警：模板里的活动与流程名 %r 不像同一条流程" % _L4, file=sys.stderr)
 
 FIG_DIR = data_dir("figures")
 # 图名必须从「当前流程的 spec meta.name」精确对位，不能用 glob 排序取第一张——
