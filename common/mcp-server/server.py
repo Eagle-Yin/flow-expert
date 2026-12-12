@@ -306,8 +306,14 @@ def save_review_report(name: str, content: str) -> dict:
 # ---- 出稿流水线（6 工具） ----------------------------------------------------
 @mcp.tool()
 def doc_build(output: str = "", doc_version: str = "") -> dict:
-    """按固定七段结构生成流程文件 docx；output 缺省写到 output/流程文件.docx。"""
-    out = output or str(DATA / "output" / "流程文件.docx")
+    """按固定七段结构生成流程文件 docx。
+
+    output 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。
+    历史缺陷：缺省名是固定 `流程文件.docx`，库里有第二条流程时会互相覆盖。
+    """
+    # 默认输出名带当前流程名（_flow_name 无参时读 doc_content.json 的 l4_name），
+    # 避免多条流程共用固定文件名而互相覆盖。
+    out = output or str(DATA / "output" / ("%s流程文件.docx" % _flow_name("")))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     res = _run(_app_script("render_docx.py"), ["-o", out], cwd=APP)
     res["docx"] = out if res.get("ok") else ""

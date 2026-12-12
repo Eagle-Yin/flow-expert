@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "6d5d2a8a4852711ff274f6d2ff0fb9809e73cc2902f5b84e1f3cb2d06f69e221",
+  "surface_sha256": "4638c0b1ac2d6e73902a3d8c9f7b2253512b2c0406c20723f498c1bdcfdc3d50",
   "tools": [
     {
       "name": "capabilities",
@@ -14,7 +14,7 @@
     },
     {
       "name": "doc_build",
-      "description": "按固定七段结构生成流程文件 docx；output 缺省写到 output/流程文件.docx。",
+      "description": "按固定七段结构生成流程文件 docx。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n历史缺陷：缺省名是固定 `流程文件.docx`，库里有第二条流程时会互相覆盖。\n",
       "input_schema": {
         "properties": {
           "output": {

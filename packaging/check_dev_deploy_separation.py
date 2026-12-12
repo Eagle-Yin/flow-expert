@@ -105,12 +105,16 @@ def diff_snapshots(root: Path, before: str) -> tuple[str, list[str]]:
 
 # ---------------------------------------------------------------- 动态
 def run_pipeline() -> tuple[bool, str]:
-    """跑一遍真实链路（只做只读与出稿，不交付），用于触发一切可能的写代码根。
+    """跑一遍真实链路（出稿 + 结构校验 + 规范自检），判定「链路是否真的跑到了写入路径」。
 
-    关键：数据根必须是**独立于代码根**的临时目录。
-    早期版本把 DATA_ROOT 设成 `ROOT/common/app`（代码根内部），于是
-    `data_dir("spec")` 指回代码根——「代码根零变化」成了假通过，
-    测的是测试自己配错的数据根，不是产品。
+    为什么要判「触达」：如果链路根本没跑起来（脚本报错、产物没生成），
+    「代码根零变化」就成了空转——不写代码根是因为什么都没做，不是因为产品合规。
+    历史上正是这个漏洞让闸门在「三步全挂」时照样报 PASS。
+
+    三条判据缺一不可：
+      ① render_docx 必须 rc=0（要么出稿，要么停在业务闸）
+      ② validate / spec_check 必须真的运行过（rc ∈ {0, 2}，不许缺项、不许 rc=1）
+      ③ 临时数据根里必须**真的产出过文件**（记录字节数）
     """
     import shutil
     import subprocess
@@ -120,44 +124,38 @@ def run_pipeline() -> tuple[bool, str]:
     tmp = Path(tempfile.mkdtemp(prefix="devsep-"))
     data_root = tmp / "data_root"
     log: list[str] = []
+    out = data_root / "rendered" / "probe.docx"   # spec_check 只读 rendered/
+    rc_map: dict[str, int] = {}
+    doc_bytes = 0
+
     try:
-        # 1) 只读资产：模板 / 文档 / 程序层脚本
         for sub in ("assets", "docs", "scripts", "iron"):
             src = code_app / sub
             if src.is_dir():
                 shutil.copytree(src, data_root / sub, dirs_exist_ok=True)
-        # 2) 可写目录先建空
         for sub in ("data", "spec", "figures", "rendered", "output", "library"):
             (data_root / sub).mkdir(parents=True, exist_ok=True)
-        # 3) 输入数据（已有数据，不是本次要写的）
         copied = 0
-        src_data = code_app / "data"
-        if src_data.is_dir():
-            for jf in src_data.glob("*.json"):
+        if (code_app / "data").is_dir():
+            for jf in (code_app / "data").glob("*.json"):
                 if ".bak" in jf.name:
                     continue
                 shutil.copy2(jf, data_root / "data" / jf.name)
                 copied += 1
         log.append("data复制=%d" % copied)
-        # 4) spec 样本
-        src_spec = code_app / "spec"
-        if src_spec.is_dir():
+        if (code_app / "spec").is_dir():
             n = 0
-            for sp in src_spec.glob("*.json"):
+            for sp in (code_app / "spec").glob("*.json"):
                 if ".bak" in sp.name:
                     continue
                 shutil.copy2(sp, data_root / "spec" / sp.name)
                 n += 1
             log.append("spec复制=%d" % n)
 
-        out = data_root / "output" / "probe.docx"
         env = {**os.environ,
                "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                "DATA_ROOT": str(data_root), "PLUGIN_DATA": str(data_root),
                "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)}
-        # 注意：cmd 首元素必须是可执行程序。早期版本把 .py 路径直接当命令，
-        # Windows 报 WinError 193「不是有效的 Win32 应用程序」，整条链路静默没跑，
-        # 于是「代码根零变化」变成假通过。必须显式带解释器。
         steps = [
             ("render_docx", [PY, "-X", "utf8",
                              str(code_app / "scripts" / "render_docx.py"), "-o", str(out)]),
@@ -171,26 +169,26 @@ def run_pipeline() -> tuple[bool, str]:
                 r = subprocess.run(cmd, cwd=str(data_root), env=env,
                                    capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=600)
+                rc_map[name] = r.returncode
                 log.append("%s rc=%d" % (name, r.returncode))
             except Exception as e:
-                log.append("%s EXC %s: %s" % (name, type(e).__name__, str(e)[:160]))
+                log.append("%s EXC %s: %s" % (name, type(e).__name__, str(e)[:120]))
+        if out.exists():
+            doc_bytes = out.stat().st_size
+            log.append("出稿字节=%d" % doc_bytes)
     except Exception as e:
-        log.append("setup EXC %s: %s" % (type(e).__name__, e))
+        log.append("setup EXC %s: %s" % (type(e).__name__, str(e)[:120]))
     finally:
         try:
             shutil.rmtree(tmp, ignore_errors=True)
         except Exception:
             pass
-    # 触达判定：render_docx 必须以 rc=0 结束（要么出稿，要么停在业务闸），
-    # 且临时数据根里出现过写入痕迹（说明真的跑到了读写路径）。
-    first_ok = any(x.startswith("render_docx rc=0") for x in log)
-    wrote = False
-    try:
-        wrote = False  # 临时根已删，用日志里的复制数间接判断
-        wrote = any(x.startswith("data复制=") for x in log)
-    except Exception:
-        pass
-    return (first_ok and wrote), "; ".join(log)
+
+    render_ok = rc_map.get("render_docx") == 0
+    verify_ran = all(rc_map.get(s) in (0, 2) for s in ("validate", "spec_check"))
+    wrote_doc = doc_bytes > 0
+    reached = render_ok and verify_ran and wrote_doc
+    return reached, "; ".join(log)
 
 
 def check_dynamic() -> tuple[list[str], dict]:
