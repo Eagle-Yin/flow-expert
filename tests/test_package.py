@@ -2115,6 +2115,78 @@ def p32():
     return True, "七章均有内容：%s…" % summary
 
 
+def p33():
+    """P-33 正文里的引用链接必须带说明，不能只有光秃秃一个链接。
+
+    为什么需要：实测 docx 的 3.1 与 7.1 两节，正文各只有一行
+        「• <流程名>场景清单」 / 「• <流程名>支撑文件」
+    而同一份数据经 link_render 渲染出来是
+        「本流程共 4 个场景，按 L5 活动逐项标注是否涉及，明细见 <链接>：<备注>」
+        「<链接>：含文件说明、BI清单、L6清单、业务规则四个子表」
+        「> 版本以「文件说明」页登记为准。」
+    两条产出口径不一致：评审人拿到的 docx 里看不出有几个场景、
+    表里有哪些子表、该以哪一页的版本为准。**已两处补齐。**
+
+    判据：3.1 与 7.1 的正文段落里，除链接文字外必须还有说明文字
+    （3.1 要含「场景」与数量提示；7.1 要含子表说明与版本提示）。
+    """
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.text.paragraph import Paragraph
+    import re as _re
+
+    docx_path = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    if not docx_path.exists():
+        return True, "跳过（无产出 docx）"
+    try:
+        d = Document(str(docx_path))
+    except Exception as e:
+        return False, "docx 打开失败：%s" % str(e)[:60]
+
+    body = d.element.body
+    cur = None
+    buckets = {}
+    for child in body.iterchildren():
+        if child.tag == qn("w:p"):
+            para = Paragraph(child, d)
+            st = para.style.name or ""
+            txt = para.text.strip()
+            if "Heading" in st and txt:
+                cur = txt
+                buckets.setdefault(cur, [])
+                continue
+            if cur and txt:
+                buckets[cur].append(txt)
+
+    problems = []
+    sec31 = buckets.get("3.1 流程场景清单") or []
+    sec71 = buckets.get("7.1 流程支撑文件") or []
+    txt31 = " ".join(sec31)
+    txt71 = " ".join(sec71)
+
+    if not sec31:
+        problems.append("3.1 节没有任何段落")
+    else:
+        # 链接文字本身形如「<流程名>场景清单」，只靠它是不够的
+        if not _re.search(r"\d+\s*个场景", txt31):
+            problems.append("3.1 没写「共 N 个场景」")
+        if "逐项标注" not in txt31:
+            problems.append("3.1 没说明场景表的用法")
+
+    if not sec71:
+        problems.append("7.1 节没有任何段落")
+    else:
+        if len(txt71) < 30:
+            problems.append("7.1 说明过短（只有链接文字？）")
+        if "版本以" not in txt71 and "登记为准" not in txt71:
+            problems.append("7.1 没写版本以哪一页为准")
+
+    if problems:
+        return False, "；".join(problems[:4])
+    return True, "3.1 与 7.1 的链接都带说明（3.1 %d 字 / 7.1 %d 字）" % (
+        len(txt31), len(txt71))
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2148,6 +2220,7 @@ CHECKS = {
     "P-30": ("说明断言与字段名属实", p30),
     "P-31": ("参数承诺的取值属实", p31),
     "P-32": ("产物七章每章有内容", p32),
+    "P-33": ("引用链接必须带说明", p33),
 }
 
 def main() -> int:

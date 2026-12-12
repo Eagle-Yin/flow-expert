@@ -490,7 +490,27 @@ _sf = LINKS["files"]["流程支撑文件"]
 _p71 = doc.add_paragraph()
 _p71.paragraph_format.left_indent = Pt(12)
 _r = _p71.add_run("• "); set_run(_r, 10)
+# 说明 + 链接 + 版本提示，**三者都要**。
+# 历史缺陷（与 3.1 同一类）：这里只写了一个超链接（"• <流程名>支撑文件"），
+# 而 support_links.render(part="7") 输出的是
+#   「<链接>：含文件说明、BI清单、L6清单、业务规则四个子表」
+#   「> 版本以「文件说明」页登记为准。」
+# 两条产出口径不一致：评审人拿到 docx 只看到一个链接，
+# 不知道表里有哪些子表、也不知道该以哪一页的版本为准。
+if _sf.get("note"):
+    _pre7 = _p71.add_run("明细见 ")
+    set_run(_pre7, 10)
 hyperlink(_p71, _sf["url"], "%s流程支撑文件" % STREAM, size=10)
+if _sf.get("note"):
+    _post7 = _p71.add_run("：%s。" % str(_sf["note"]).rstrip("。"))
+    set_run(_post7, 10)
+else:
+    _post7 = _p71.add_run("。")
+    set_run(_post7, 10)
+_p71n = doc.add_paragraph()
+_p71n.paragraph_format.left_indent = Pt(12)
+_rn = _p71n.add_run("版本以「文件说明」页登记为准。")
+set_run(_rn, 9)
 heading(doc, "7.2 制度支撑文件", level=2)
 for n in CFG.get("institution_files") or []:      # 按兵哥口径留空：暂时不列制度文件
     para(doc, f"· {n}", size=10)
