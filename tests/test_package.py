@@ -268,7 +268,6 @@ def p6() -> str:
         if d.exists():
             shutil.rmtree(d)
     (app / "data").mkdir(parents=True)
-    (root / "output").mkdir(parents=True)
 
     src = TMP / "t.docx"
     src.write_bytes(b"PK\x03\x04fake-docx")
@@ -277,7 +276,9 @@ def p6() -> str:
     r2 = be.publish(str(src), "示例流程", "V1.1")
 
     reg = read_registry(app)
-    target = root / "output" / "示例流程流程文件.docx"
+    # 产物落**数据根**（app/output），不是代码根（root/output）。
+    # localfs 曾用 self.root/output，导致产物落进开发仓库；已修为 self.app/output。
+    target = app / "output" / "示例流程流程文件.docx"
     ok = (
         r1.get("ok") and r2.get("ok")
         and r1.get("mode") == "created" and r2.get("mode") == "updated"

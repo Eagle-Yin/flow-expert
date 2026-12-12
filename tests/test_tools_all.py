@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
 DEPLOY = Path(os.environ.get("PLUGIN_DATA")
               or (Path.home() / ".dsh" / "im" / "process-expert-run"))
+PY = sys.executable
 
 # 17 个工具及其最小验证判据
 EXPECT = {
@@ -128,6 +129,57 @@ def _check_backends() -> list[dict]:
     return out
 
 
+def _doc_publish_isolated(srv_mod) -> dict:
+    """在独立子进程里跑 doc_publish，用临时数据根。
+
+    为什么不直接调：doc_publish 用的 DATA/DAPP 是 server.py 的模块级常量，
+    import 时按环境变量锁定。测试进程里直接调会把**生产注册表**
+    写成测试环境的 URL（真实踩过：生产 registry 的 url 变成 <代码根>/output/）。
+    """
+    import subprocess as _sp
+    import tempfile as _tf
+    import shutil as _sh
+    tmp = Path(_tf.mkdtemp(prefix="dp-"))
+    try:
+        for sub in ("assets", "docs", "scripts", "iron"):
+            s = ROOT / "common" / "app" / sub
+            if s.is_dir():
+                _sh.copytree(s, tmp / sub, dirs_exist_ok=True)
+        for sub in ("data", "spec", "figures", "rendered", "output", "library"):
+            (tmp / sub).mkdir(parents=True, exist_ok=True)
+        if DEPLOY.exists():
+            for f in (DEPLOY / "data").glob("*.json"):
+                if ".bak" not in f.name:
+                    _sh.copy2(f, tmp / "data" / f.name)
+            for f in (DEPLOY / "spec").glob("*.json"):
+                if ".bak" not in f.name:
+                    _sh.copy2(f, tmp / "spec" / f.name)
+            for f in (DEPLOY / "figures").glob("*.png"):
+                _sh.copy2(f, tmp / "figures" / f.name)
+            # 凭证也要带上：注册表可能绑的是在线后端，它会按 skill_home() 找 .env。
+            # 不带的话在线后端会因缺凭证失败，看起来像工具坏了。
+            envf = DEPLOY / ".env"
+            if envf.exists():
+                _sh.copy2(envf, tmp / ".env")
+        code = ("import sys,json;"
+                "sys.path.insert(0,%r);sys.path.insert(0,%r);"
+                "import server as s;"
+                "r=s.doc_publish(flow=s._flow_name(''),backend='localfs',rebind=True);"
+                "print(json.dumps(r,ensure_ascii=False,default=str))"
+                % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+               "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+               "PLUGIN_DATA": str(tmp), "DATA_ROOT": str(tmp)}
+        r = _sp.run([PY, "-X", "utf8", "-c", code], capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=900, env=env)
+        for ln in reversed((r.stdout or "").strip().splitlines()):
+            if ln.startswith("{"):
+                return json.loads(ln)
+        return {"ok": False, "error": ((r.stdout or "") + (r.stderr or ""))[-160:]}
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
+
+
 def run() -> tuple[list[dict], dict]:
     results: list[dict] = []
     ctx: dict = {}
@@ -165,7 +217,7 @@ def run() -> tuple[list[dict], dict]:
 
         for name, call in [
             ("doc_validate", lambda: srv.doc_validate()),
-            ("doc_publish", lambda: srv.doc_publish(flow=srv._flow_name(""), backend="localfs", rebind=True)),
+            ("doc_publish", lambda: _doc_publish_isolated(srv)),
         ]:
             try:
                 r = call()

@@ -26,7 +26,10 @@ class LocalFS:
         src = Path(docx)
         if not src.exists():
             return {"ok": False, "error": "docx 不存在: %s" % src}
-        outdir = self.root / "output"
+        # 产物落**数据根**（self.app），不是代码根（self.root）。
+        # 历史缺陷：曾用 self.root/output，而 root 是代码根，
+        # 于是产物和注册表 URL 都指到了开发仓库里。
+        outdir = self.app / "output"
         outdir.mkdir(parents=True, exist_ok=True)
         target = outdir / ("%s流程文件.docx" % flow)
         if src.resolve() != target.resolve():
