@@ -359,7 +359,14 @@ def r6_parity() -> tuple[bool, str]:
         bt = [p.text.strip() for p in B.paragraphs if p.text.strip()]
         nt = [p.text.strip() for p in N.paragraphs if p.text.strip()]
         extra = [x for x in nt if x not in bt]
-        bad_extra = [x for x in extra if "质量提示" not in x and "引擎在出稿时检出" not in x]
+        # 除质量提示附录外，还允许**3.1 场景清单的说明段**。
+        # 为什么：基准的 3.1 只有一个光秃秃的超链接（"• <流程名>场景清单"），
+        # 评审人看不出有几个场景、表里有什么。新版补了「本流程共 N 个场景，
+        # 按 L5 活动逐项标注是否涉及，明细见 <链接>：<备注>」，与
+        # support_links.render(part="3.1") 的口径一致 —— 这是**修正**，不是偏离。
+        # 不拿有缺陷的基准压正确实现（同 R-6 对图片的处理原则）。
+        _ALLOW = ("质量提示", "引擎在出稿时检出", "本流程共", "按 L5 活动逐项标注")
+        bad_extra = [x for x in extra if not any(k in x for k in _ALLOW)]
         if bad_extra:
             return False, "新版多出非附录段落：%s" % bad_extra[:2]
 

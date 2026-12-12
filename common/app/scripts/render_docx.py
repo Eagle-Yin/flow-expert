@@ -307,10 +307,28 @@ _sc = LINKS["files"]["流程场景清单"]
 _p31 = doc.add_paragraph(); _p31.paragraph_format.space_after = Pt(4)
 _p31.paragraph_format.left_indent = Pt(12)
 _r = _p31.add_run("• "); set_run(_r, 10)
+# 说明文字 + 链接，**两者都要**。
+# 历史缺陷：这里只写了一个超链接（形如 "• <流程名>场景清单"），
+# 而 support_links.render(part="3.1") 输出的是
+#   「本流程共 N 个场景，按 L5 活动逐项标注是否涉及，明细见 <链接>：<备注>」
+# 两条产出口径不一致：在线/回复里看得到说明，docx 正文里看不到 ——
+# 评审人拿到 docx 只看到一个光秃秃的链接，不知道有几个场景、表里有什么。
+if _sc.get("count"):
+    _pre = _p31.add_run("本流程共 %s 个场景，按 L5 活动逐项标注是否涉及，明细见 " % _sc["count"])
+    set_run(_pre, 10)
 hyperlink(_p31, _sc["url"], "%s流程场景清单" % STREAM, size=10)
+if _sc.get("note"):
+    _post = _p31.add_run("：%s。" % str(_sc["note"]).rstrip("。"))
+    set_run(_post, 10)
+else:
+    _post = _p31.add_run("。")
+    set_run(_post, 10)
 
 new_section(doc, landscape=True)
 heading(doc, "3.2 业务流程设计图", level=2)
+
+# 当前流程的 canonical 名（= spec meta.name），用于精确对位 spec 与图。
+_spec_name = ((_fspec.get("meta") or {}).get("name") or STREAM)
 
 def _refresh_figure():
     """出稿前用引擎把现行 spec 重渲一遍并刷新 figures 插槽（防旧图漂移）。
@@ -343,7 +361,33 @@ def _refresh_figure():
         print("figure 刷新跳过：引擎不在 %s" % eng, file=sys.stderr)
         return
     _spec_dir = data_dir("spec")
-    for spec_in in sorted(_spec_dir.glob("*.json")):
+    # **只刷新当前流程的 spec**，不遍历整个 spec 目录。
+    # 历史缺陷：这里 for 了一圈所有 *.json，于是出 A 流程的稿时，
+    # 日志里却在刷 B 流程的图。后果有两个：
+    #   1 多余工作（每次出稿把所有流程的图都重渲一遍）
+    #   2 日志误导——刷新日志里出现别的流程的图名，会让人误以为当前流程串了，
+    #     实际嵌图的取图逻辑（见下方 _fig_name）是对的。
+    # 规范 spec 名 = "3.2-<canonical_name>.json"；取不到就退回原来的全遍历，
+    # 保证新流程/命名不规范时仍能刷新（不阻塞出稿）。
+    # spec 文件名与 meta.name **不一定一致**：实测某流程 meta.name 带「流程」后缀，
+    # 而 spec 文件名不带（少了那两字）。
+    # 所以候选名要列全：原名、去"流程"后缀名，再逐个试。
+    _cand_names = []
+    for _n in (_spec_name,
+               _spec_name[:-2] if _spec_name.endswith("流程") else _spec_name,
+               STREAM,
+               STREAM[:-2] if STREAM.endswith("流程") else STREAM):
+        if _n and _n not in _cand_names:
+            _cand_names.append(_n)
+    _want = None
+    for _n in _cand_names:
+        _c = _spec_dir / ("3.2-%s.json" % _n)
+        if _c.exists():
+            _want = _c
+            break
+    _spec_list = ([_want] if _want is not None
+                  else sorted(_spec_dir.glob("*.json")))
+    for spec_in in _spec_list:
         if ".bak" in spec_in.name or spec_in.name.startswith("sandbox_") or spec_in.name.startswith("_"):
             continue
         out_tmp = data_dir("figures") / ("_refresh_" + spec_in.stem)
