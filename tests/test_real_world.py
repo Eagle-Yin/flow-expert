@@ -237,11 +237,18 @@ def r4_bad_kcp() -> tuple[bool, str]:
         if not out.exists():
             return False, "数据有问题时没出稿（rc=%d）：%s" % (rc, log[-260:])
         st = _structure(out)
-        # 必须有「质量提示」章节把问题写出来
-        adv_head = [h for h in st["heads"] if "质量提示" in h]
-        if not adv_head:
-            return False, "出稿了但没把问题写进文档（缺「质量提示」章节）"
-        return True, "已出稿 %d 字节，含质量提示章节，表 %d" % (st["bytes"], st["tables"])
+        # 必须有「质量提示」段落把问题写出来。
+        # 注意：它现在用**加粗正文**而非 Heading（避免占用一级标题、破坏七段结构），
+        # 所以要在全部段落文本里找，不能只在标题列表里找。
+        from docx import Document as _D
+        _doc = _D(str(out))
+        alltext = "\n".join(p.text for p in _doc.paragraphs)
+        if "质量提示" not in alltext:
+            return False, "出稿了但没把问题写进文档（缺「质量提示」段落）"
+        # 还要确认问题本身被写出来了（不是只有标题）
+        if "999" not in alltext and "L5" not in alltext:
+            return False, "有质量提示段落但没写出具体问题"
+        return True, "已出稿 %d 字节，含质量提示段落，表 %d" % (st["bytes"], st["tables"])
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

@@ -293,14 +293,19 @@ if __name__ == "__main__":
     a = ap.parse_args()
     path = a.docx
     if not path:
-        cands = sorted(glob.glob(str(data_dir("rendered") / "*.docx")), key=os.path.getmtime)
+        # 出稿产物可能落在 rendered/ 也可能落在 output/（doc_build 默认写 output/）。
+        # 只认 rendered/ 会造出「明明出了稿却说 rendered 下没有 docx」的假失败。
+        _cands = []
+        for _sub in ("rendered", "output"):
+            _cands += glob.glob(str(data_dir(_sub) / "*.docx"))
+        cands = sorted(_cands, key=os.path.getmtime)
         if not cands:
             # 统一错误契约（D-3）：前置条件不满足时给出结构化、可机读的否定结论，
             # 不能只丢一个 error 字符串——否则上层无法区分「没产物」与「检查失败」，
             # 会退化成「0/0 通过（100%）」这类假数字。
             print(json.dumps({"ok": False, "ran": False,
-                              "reason": "前置条件不满足：rendered/ 下没有 docx",
-                              "hint": "先出稿（render_docx.py -o rendered/xxx.docx）再自检"},
+                              "reason": "前置条件不满足：rendered/ 与 output/ 下都没有 docx",
+                              "hint": "先出稿（doc_build 或 render_docx.py -o <路径>.docx）再自检"},
                              ensure_ascii=False))
             sys.exit(2)
         path = cands[-1]

@@ -620,9 +620,23 @@ def _measure_facts() -> dict:
     else:
         spec["reason"] = str(sd.get("error") or sc.get("stderr") or "spec_check 未产出结论")[:200]
 
+    # 图形审计：优先读 figures/ 下已落库的 audit.json，没有再跑引擎。
+    # 历史缺陷：这里曾写死 DATA/output/figure，而 figure_build 实际输出到
+    # DATA/figures —— 路径不一致导致「明明跑过 51/51 却报图形目录不存在」。
     figure = {"ran": False, "pass": None, "fail": None}
-    figdir = DATA / "output" / "figure"
-    if figdir.exists():
+    figdir = DAPP / "figures"
+    if not figdir.exists():
+        figdir = DATA / "figures"
+    audit_json = figdir / "audit.json" if figdir.exists() else None
+
+    if audit_json is not None and audit_json.exists():
+        try:
+            aj = json.loads(audit_json.read_text(encoding="utf-8"))
+            figure = {"ran": True, "pass": int(aj.get("pass") or 0),
+                      "fail": int(aj.get("fail") or 0)}
+        except Exception as e:
+            figure["reason"] = "audit.json 解析失败：%s" % str(e)[:80]
+    elif figdir is not None and figdir.exists():
         fa = _run(ENGINE / "flowaudit.py", [str(figdir)], cwd=ENGINE)
         text = (fa.get("stdout") or "") + "\n" + (fa.get("stderr") or "")
         m = re.search(r"PASS\s+(\d+)\s*/\s*FAIL\s+(\d+)", text)

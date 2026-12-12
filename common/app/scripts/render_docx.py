@@ -433,7 +433,13 @@ for n in CFG.get("institution_files") or []:      # 按兵哥口径留空：暂�
 # 位置放在正文最后，不干扰七段结构的定稿要求。
 if ADVISORY:
     new_section(doc)
-    heading(doc, "附：质量提示（不影响本稿可用性）")
+    # 用**加粗正文**而非一级标题：七段结构是定稿要求，
+    # 附录若占用一级标题会让「一级标题应为 7 个」的判据失败。
+    _ah = doc.add_paragraph()
+    _ar = _ah.add_run("附：质量提示（不影响本稿可用性）")
+    set_run(_ar, 12, bold=True)
+    _ah.paragraph_format.space_before = Pt(6)
+    _ah.paragraph_format.space_after = Pt(6)
     para(doc, "以下问题由引擎在出稿时检出。本稿已按现有数据完整产出，可直接评审；"
               "建议按提示逐条调整数据后重出一次。", indent=True)
     _rows = [["环节", "问题"]]
