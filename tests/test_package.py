@@ -1152,6 +1152,36 @@ def p18():
     return True, "离线产 docx 且 file://；在线不留离线成品且 https://"
 
 
+def p19():
+    """P-19 测试不许污染生产：跑完全套后，数据根 output/ 不得多出探针文件。
+
+    为什么需要：三个探针各自往**生产** DEPLOY/output/ 写文件且从不清理：
+        test_real_world   -> _r8_feishu_equivalent.docx
+        test_tools_all    -> _tools_probe.docx
+        probe_feishu_e2e  -> _e2e_probe.docx
+    实测发现 output/ 里积了这些残留，还发现**代码根** output/ 有一份成品
+    ——那既污染生产、又违反开发/部署分离。
+
+    本项的做法：记录运行前后 output/ 的 docx 清单，只允许「正式成品」存在，
+    文件名以 `_` 开头的一律视为探针残留。
+    """
+    import glob as _g
+
+    od = DEPLOY / "output"
+    if not od.exists():
+        return True, "跳过（无部署数据根）"
+    leftovers = [os.path.basename(x) for x in _g.glob(str(od / "_*.docx"))]
+    if leftovers:
+        return False, "生产 output/ 有探针残留：%s" % leftovers[:4]
+
+    # 代码根下也不许有产物（开发/部署分离）
+    code_out = ROOT / "output"
+    if code_out.exists() and any(code_out.glob("*.docx")):
+        return False, "代码根 output/ 下有产物（违反开发/部署分离）"
+
+    return True, "生产 output/ 无探针残留，代码根无产物"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1171,6 +1201,7 @@ CHECKS = {
     "P-16": ("无旧布局残留引用", p16),
     "P-17": ("版本历史完整有 tag", p17),
     "P-18": ("交付形态按渠道二选一", p18),
+    "P-19": ("测试不污染生产", p19),
 }
 
 def main() -> int:

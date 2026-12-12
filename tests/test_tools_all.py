@@ -206,7 +206,10 @@ def run() -> tuple[list[dict], dict]:
             results.append({"tool": name, "ok": ok, "note": note})
 
         # ---- 出稿链 ----
-        out = DEPLOY / "output" / "_tools_probe.docx" if DEPLOY.exists() else tmp_lib / "p.docx"
+        # 一律写临时目录：探针产物**不该落在生产数据根**。
+        # 历史缺陷：这里写 DEPLOY/output/_tools_probe.docx 且从不清理，
+        # 每跑一次测试就在生产 output/ 里多一个残留文件。
+        out = tmp_lib / "_tools_probe.docx"
         out.parent.mkdir(parents=True, exist_ok=True)
         try:
             r = srv.doc_build(output=str(out))

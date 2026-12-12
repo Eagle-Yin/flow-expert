@@ -414,29 +414,39 @@ def r8_feishu_equivalent() -> tuple[bool, str]:
     im = Path.home() / ".dsh" / "im"
     if not im.exists() or not DEPLOY.exists():
         return True, "跳过（无 im 工作区或部署根）"
+    # 必须真的写到**部署数据根**（这才是飞书环境下的可写位置），
+    # 但探针文件用完要删——历史上它一直留在生产 output/ 里没人清，
+    # 每跑一次测试就多一个 _r8_feishu_equivalent.docx。
     out = DEPLOY / "output" / "_r8_feishu_equivalent.docx"
-    env = {**os.environ,
-           "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
-           "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
-           "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)}
-    r = subprocess.run(
-        [PY, "-X", "utf8", str(APP / "scripts" / "render_docx.py"), "-o", str(out)],
-        cwd=str(im), env=env, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=900)
-    err = (r.stderr or "") + (r.stdout or "")
-    if not out.exists():
-        return False, "飞书等效环境下未出稿（rc=%d）：%s" % (r.returncode, err[-260:])
-    st = _structure(out)
-    cbad = _content_ok(out)
-    if cbad:
-        return False, "内容不合规：%s" % "；".join(cbad[:3])
-    # 不许出现权限类报错
-    bad = [k for k in ("Permission denied", "PermissionError", "只读", "Access is denied")
-           if k in err]
-    if bad:
-        return False, "出现权限类错误：%s" % bad
-    return True, "cwd=im 出稿 %d 字节，章节 %d，表 %d" % (
-        st["bytes"], len(st["heads"]), st["tables"])
+    try:
+        env = {**os.environ,
+               "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+               "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+               "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)}
+        r = subprocess.run(
+            [PY, "-X", "utf8", str(APP / "scripts" / "render_docx.py"), "-o", str(out)],
+            cwd=str(im), env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=900)
+        err = (r.stderr or "") + (r.stdout or "")
+        if not out.exists():
+            return False, "飞书等效环境下未出稿（rc=%d）：%s" % (r.returncode, err[-260:])
+        st = _structure(out)
+        cbad = _content_ok(out)
+        if cbad:
+            return False, "内容不合规：%s" % "；".join(cbad[:3])
+        # 不许出现权限类报错
+        bad = [k for k in ("Permission denied", "PermissionError", "只读", "Access is denied")
+               if k in err]
+        if bad:
+            return False, "出现权限类错误：%s" % bad
+        return True, "cwd=im 出稿 %d 字节，章节 %d，表 %d" % (
+            st["bytes"], len(st["heads"]), st["tables"])
+    finally:
+        try:
+            if out.exists():
+                out.unlink()
+        except OSError:
+            pass
 
 
 def r9_reply_shape() -> tuple[bool, str]:

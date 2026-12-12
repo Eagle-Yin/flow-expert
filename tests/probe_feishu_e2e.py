@@ -108,7 +108,11 @@ def f2_render(tok, do_send: bool) -> list[dict]:
     code = ("import sys,json;"
             "sys.path.insert(0,%r);sys.path.insert(0,%r);"
             "import server;"
-            "r=server.doc_publish(flow=server._flow_name(''),backend='localfs');"
+            # 必须带 rebind=True：注册表可能已绑在线后端，换后端要显式声明。
+            # 历史缺陷：不带 rebind 时 doc_publish 直接失败（ok=false），
+            # reply_md 为空，于是 F-2a/F-2b 报「0 字符 / 非 bullet」，
+            # 看起来像产品坏了，实为调用方式不对。
+            "r=server.doc_publish(flow=server._flow_name(''),backend='localfs',rebind=True);"
             "print(json.dumps({'ok':r.get('ok'),'md':r.get('reply_md') or '',"
             "'sha':r.get('reply_md_sha256') or ''},ensure_ascii=False))"
             % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
@@ -208,23 +212,31 @@ def f4_deliverable() -> list[dict]:
         out.append({"id": "F-4", "name": "飞书等效环境出稿", "ok": False, "note": "环境缺失"})
         return out
     o = DEPLOY / "output" / "_e2e_probe.docx"
-    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
-           "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
-           "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)}
-    r = subprocess.run([PY, "-X", "utf8", str(APP / "scripts" / "render_docx.py"),
-                        "-o", str(o)], cwd=str(im), env=env, capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=900)
-    err = (r.stderr or "") + (r.stdout or "")
-    if not o.exists():
-        out.append({"id": "F-4", "name": "飞书等效环境出稿", "ok": False,
-                    "note": "未出稿：" + err[-160:]})
+    try:
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+               "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+               "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)}
+        r = subprocess.run([PY, "-X", "utf8", str(APP / "scripts" / "render_docx.py"),
+                            "-o", str(o)], cwd=str(im), env=env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=900)
+        err = (r.stderr or "") + (r.stdout or "")
+        if not o.exists():
+            out.append({"id": "F-4", "name": "飞书等效环境出稿", "ok": False,
+                        "note": "未出稿：" + err[-160:]})
+            return out
+        perms = [k for k in ("Permission denied", "PermissionError", "只读") if k in err]
+        out.append({"id": "F-4", "name": "飞书等效环境出稿",
+                    "ok": not perms,
+                    "note": "%d 字节%s" % (o.stat().st_size,
+                                          "；有权限错误：" + str(perms) if perms else "；无权限错误")})
         return out
-    perms = [k for k in ("Permission denied", "PermissionError", "只读") if k in err]
-    out.append({"id": "F-4", "name": "飞书等效环境出稿",
-                "ok": not perms,
-                "note": "%d 字节%s" % (o.stat().st_size,
-                                      "；有权限错误：" + str(perms) if perms else "；无权限错误")})
-    return out
+    finally:
+        # 探针文件用完即删，不在生产 output/ 留残留。
+        try:
+            if o.exists():
+                o.unlink()
+        except OSError:
+            pass
 
 
 def main() -> int:
