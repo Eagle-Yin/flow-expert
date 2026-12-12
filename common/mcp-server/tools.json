@@ -1,11 +1,11 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "86b7dbdaf77e3bb460fc2204fb045a1fc3864bc3a19bc9d7f2f1b576e0dc780b",
+  "surface_sha256": "d3c4a0111f72e82ceb78501b9703ef0c50a66bfa077729ac3d257cb1813a8770",
   "tools": [
     {
       "name": "capabilities",
-      "description": "返回工具面指纹、版本、可用交付后端、库指纹与关键路径（探针用）。",
+      "description": "返回工具面指纹、版本、可用交付后端、库指纹与关键路径。\n\n什么时候用：\n  · 装配完成后的验收 —— 核对 tool_count 与 surface_sha256 是否与\n    common/mcp-server/tools.json 一致\n  · 排查「工具面不对」「数据根指错」「库是空的」这类装配问题\n  · 用户问「你有哪些工具」时，**调本工具拿真实列表**，不要背名单\n\n返回关键字段：\n  tool_count     工具个数（应与 tools.json 一致）\n  surface_sha256 工具面指纹（本版为 86b7dbda…）\n  backends       可用交付后端名（在线渠道后端 / 本地文件后端）\n  library        流程库根与文件数（file_count=0 表示库为空）\n  paths          代码根 / 数据根 / 应用 / 引擎 / 技能各在哪\n                 数据根指错是最常见的装配问题，先看这一项。",
       "input_schema": {
         "properties": {},
         "title": "capabilitiesArguments",
@@ -69,7 +69,7 @@
     },
     {
       "name": "doc_validate",
-      "description": "校验四张内容表与支撑文件的结构签名；不通过返回 issues。",
+      "description": "校验四张内容表与支撑文件的结构签名与跨表勾连。\n\n什么时候用：改完源表数据、或 `doc_build` 报结构类问题后，先跑本工具定位，\n不要直接改 docx —— 产物是渲染出来的，改产物下次重出就没了。\n\n查什么：\n  四张表（场景清单 / 角色职责 / L5 活动说明 / 绩效指标）的表头签名\n  跨表勾连：3.1 列头活动编号 与 5 章 L5 编号双向齐全；\n            6 章 KPI 的责任角色必须出现在 4 章角色表\n\n返回：{ok, exit_code, data:{pass, issues[]}}。\n  **pass=false 只代表数据有问题，不代表工具坏了** —— 按 issues 改数据再重跑。\n  判据报红先分三类：脚本跑不起来（先看退出码与 stderr）、口径冲突（登记后\n  统一）、真不合格（按 issues 修）。不要为了刷绿去放宽判据。",
       "input_schema": {
         "properties": {},
         "title": "doc_validateArguments",
@@ -132,7 +132,7 @@
     },
     {
       "name": "link_check",
-      "description": "校验 links.json 记录的版本与源表最新版本是否漂移。",
+      "description": "校验 links.json 记录的版本 与 源表（支撑 xlsx）最新版本是否漂移。\n\n什么时候用：出稿前、或怀疑「正文引用的表格版本和实际表格对不上」时。\n典型症状：文档里写的 V1.4，而表格已经改到 V1.5 —— 用户看到的是旧口径。\n\n返回：{ok, data:{pass, drift[], l4{}, excel_latest{}}}。\n  pass=false 表示确有漂移，按 drift 里的条目更新 links.json 或重跑同步；\n  不是权限问题，也不要归因为「文件只读」。",
       "input_schema": {
         "properties": {
           "support_xlsx": {
@@ -147,7 +147,7 @@
     },
     {
       "name": "link_render",
-      "description": "渲染正文引用段落：part=7（7.1 支撑文件）|3.1|all。",
+      "description": "渲染正文里的「引用段落」markdown（带超链接）。\n\n什么时候用：需要把流程支撑文件 / 场景清单的链接放进正文或回复时。\n这些链接来自 links.json，不要在正文里手写 URL —— 手写会与登记脱节。\n\npart 取值：\n  3.1  → 3.1 流程场景清单 那一段\n  7    → 7.1 流程支撑文件 那一段\n  all  → 两段都渲染\n\n返回：{ok, stdout}，stdout 就是可直接插入正文的 markdown。",
       "input_schema": {
         "properties": {
           "part": {
@@ -162,7 +162,7 @@
     },
     {
       "name": "list_process_docs",
-      "description": "列出流程库文件（相对 library/ 的路径、大小、修改时间）。",
+      "description": "列出流程库（library/）下的文件。\n\n什么时候用：用户问「流程库里有哪些东西」「上次审视报告在哪」，\n或需要确认某个文件是否已落库时。**不要凭记忆回答库里的内容。**\n\nsubdir 可选，默认整个库；给 \"reviews\" 只看审视报告。\n\n返回：{ok, root, count, files:[{path, size, mtime}]}。\n  count=0 表示库是空的（不是出错）——如实说「库里还没有文件」，\n  不要编造内容。",
       "input_schema": {
         "properties": {
           "subdir": {
@@ -186,7 +186,7 @@
     },
     {
       "name": "read_process_doc",
-      "description": "读取流程库中一个文本文件（最大 1 MiB）。",
+      "description": "读取流程库（library/）里的一个文本文件。\n\n什么时候用：拿到 `list_process_docs` 或 `search_process_docs` 给出的路径后，\n取全文。**先列/搜、再读**，不要猜路径。\n\npath 是相对 library/ 的路径（如 \"员工调动流程/README.md\"）。\n返回：{ok, path, content}。content 为空字符串表示文件是空文件，\n与「文件不存在」（ok=false）是两回事，别混为一谈。",
       "input_schema": {
         "properties": {
           "path": {
@@ -218,7 +218,7 @@
     },
     {
       "name": "save_review_report",
-      "description": "保存审视报告到 library/reviews/<name>.md（同名覆盖）。",
+      "description": "保存审视报告到 library/reviews/<name>.md（同名覆盖）。\n\n什么时候用：做完流程审视（诊断 / 编写 / 审视三项能力中的「审视」）后，\n把结论落库，便于下次对比与追溯。\n\nname 是文件名（不含 .md，也允许带）。content 是 markdown 正文。\n同名直接覆盖 —— 要留历史请在 name 里带日期，如 \"员工调动流程-20261213\"。\n\n返回：{ok, path, bytes}。",
       "input_schema": {
         "properties": {
           "name": {
@@ -240,7 +240,7 @@
     },
     {
       "name": "search_process_docs",
-      "description": "在流程库文本文件里做子串检索，返回命中文件、行号与行内容。",
+      "description": "在流程库（library/）的文本文件里做子串检索。\n\n什么时候用：用户问「流程库里有没有提到 X」，或要在落库资料里找依据时。\n比 read 全文再肉眼找可靠，也不会漏文件。\n\nquery 必填；subdir 可限定子目录；limit 默认 50。\n返回：{ok, count, hits:[{path, line, text}], truncated}。\n  count=0 表示确实没有命中（不是工具坏了）——如实回答没找到。\n  truncated=true 表示命中过多被截断，需要收窄 query。",
       "input_schema": {
         "properties": {
           "query": {
@@ -296,7 +296,7 @@
     },
     {
       "name": "write_process_doc",
-      "description": "写入流程库文本文件；已存在时默认拒绝，需 overwrite=true。",
+      "description": "写入流程库（library/）的文本文件。\n\n什么时候用：把方法论、索引、复盘结论等**长期有用**的内容落库。\n**不要**用它写临时文件或一次性脚本。\n\npath 是相对 library/ 的路径，父目录会自动创建。\noverwrite 默认 false：目标已存在则拒绝，防止误覆盖；\n确需覆盖时显式传 overwrite=true。\n\n返回：{ok, path, bytes}。",
       "input_schema": {
         "properties": {
           "path": {

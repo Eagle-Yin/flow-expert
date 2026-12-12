@@ -1462,6 +1462,43 @@ def p23():
         ", ".join(sorted(uniq)) if uniq else "无版本字段")
 
 
+def p24():
+    """P-24 工具描述必须足以指导使用：不得过短。
+
+    为什么需要：工具描述是模型唯一的说明书。实测 17 个工具里，
+    9 个描述只有 23–40 字，而且**质量极不均**：
+        doc_publish      655 字  （含 stage/reason/hint 契约）
+        prepare_status   484 字
+        read_process_doc  23 字  （只有「读取一个文本文件」）
+    短描述只说了「做什么」，没说「什么时候用」和「返回什么、怎么判断失败」——
+    模型只能猜，猜错就会绕过工具去做别的事。
+
+    判据：每个工具的 description 不得少于 60 字。
+    这一条不保证写得好，但能挡住「一句话敷衍」的退化。
+    """
+    import json as _j
+
+    mf = ROOT / "common" / "mcp-server" / "tools.json"
+    if not mf.exists():
+        return False, "缺 tools.json"
+    try:
+        d = _j.loads(mf.read_text(encoding="utf-8"))
+    except Exception as e:
+        return False, "tools.json 解析失败：%s" % str(e)[:60]
+
+    short = []
+    for t in d.get("tools") or []:
+        n = len((t.get("description") or "").strip())
+        if n < 60:
+            short.append("%s(%d字)" % (t.get("name"), n))
+    if short:
+        return False, "%d 个工具描述过短（<60 字）：%s" % (len(short), ", ".join(short[:5]))
+
+    lens = [len((t.get("description") or "").strip()) for t in (d.get("tools") or [])]
+    return True, "%d 个工具描述均 ≥60 字（最短 %d / 最长 %d）" % (
+        len(lens), min(lens) if lens else 0, max(lens) if lens else 0)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1486,6 +1523,7 @@ CHECKS = {
     "P-21": ("宿主配置连接器在位", p21),
     "P-22": ("关键判据能判负", p22),
     "P-23": ("数据根 JSON 自洽", p23),
+    "P-24": ("工具描述不得过短", p24),
 }
 
 def main() -> int:

@@ -216,7 +216,16 @@ def _engine_version() -> str:
 # ---- 流程库（5 工具） --------------------------------------------------------
 @mcp.tool()
 def list_process_docs(subdir: str = "") -> dict:
-    """列出流程库文件（相对 library/ 的路径、大小、修改时间）。"""
+    """列出流程库（library/）下的文件。
+
+    什么时候用：用户问「流程库里有哪些东西」「上次审视报告在哪」，
+    或需要确认某个文件是否已落库时。**不要凭记忆回答库里的内容。**
+
+    subdir 可选，默认整个库；给 "reviews" 只看审视报告。
+
+    返回：{ok, root, count, files:[{path, size, mtime}]}。
+      count=0 表示库是空的（不是出错）——如实说「库里还没有文件」，
+      不要编造内容。"""
     LIBRARY.mkdir(parents=True, exist_ok=True)
     try:
         base = _safe(LIBRARY, subdir)
@@ -236,7 +245,15 @@ def list_process_docs(subdir: str = "") -> dict:
 
 @mcp.tool()
 def search_process_docs(query: str, subdir: str = "", limit: int = 50) -> dict:
-    """在流程库文本文件里做子串检索，返回命中文件、行号与行内容。"""
+    """在流程库（library/）的文本文件里做子串检索。
+
+    什么时候用：用户问「流程库里有没有提到 X」，或要在落库资料里找依据时。
+    比 read 全文再肉眼找可靠，也不会漏文件。
+
+    query 必填；subdir 可限定子目录；limit 默认 50。
+    返回：{ok, count, hits:[{path, line, text}], truncated}。
+      count=0 表示确实没有命中（不是工具坏了）——如实回答没找到。
+      truncated=true 表示命中过多被截断，需要收窄 query。"""
     LIBRARY.mkdir(parents=True, exist_ok=True)
     if not query:
         return {"ok": False, "error": "query 不能为空"}
@@ -264,7 +281,14 @@ def search_process_docs(query: str, subdir: str = "", limit: int = 50) -> dict:
 
 @mcp.tool()
 def read_process_doc(path: str) -> dict:
-    """读取流程库中一个文本文件（最大 1 MiB）。"""
+    """读取流程库（library/）里的一个文本文件。
+
+    什么时候用：拿到 `list_process_docs` 或 `search_process_docs` 给出的路径后，
+    取全文。**先列/搜、再读**，不要猜路径。
+
+    path 是相对 library/ 的路径（如 "员工调动流程/README.md"）。
+    返回：{ok, path, content}。content 为空字符串表示文件是空文件，
+    与「文件不存在」（ok=false）是两回事，别混为一谈。"""
     try:
         p = _safe(LIBRARY, path)
     except ValueError as e:
@@ -279,7 +303,16 @@ def read_process_doc(path: str) -> dict:
 
 @mcp.tool()
 def write_process_doc(path: str, content: str, overwrite: bool = False) -> dict:
-    """写入流程库文本文件；已存在时默认拒绝，需 overwrite=true。"""
+    """写入流程库（library/）的文本文件。
+
+    什么时候用：把方法论、索引、复盘结论等**长期有用**的内容落库。
+    **不要**用它写临时文件或一次性脚本。
+
+    path 是相对 library/ 的路径，父目录会自动创建。
+    overwrite 默认 false：目标已存在则拒绝，防止误覆盖；
+    确需覆盖时显式传 overwrite=true。
+
+    返回：{ok, path, bytes}。"""
     try:
         p = _safe(LIBRARY, path)
     except ValueError as e:
@@ -294,7 +327,15 @@ def write_process_doc(path: str, content: str, overwrite: bool = False) -> dict:
 
 @mcp.tool()
 def save_review_report(name: str, content: str) -> dict:
-    """保存审视报告到 library/reviews/<name>.md（同名覆盖）。"""
+    """保存审视报告到 library/reviews/<name>.md（同名覆盖）。
+
+    什么时候用：做完流程审视（诊断 / 编写 / 审视三项能力中的「审视」）后，
+    把结论落库，便于下次对比与追溯。
+
+    name 是文件名（不含 .md，也允许带）。content 是 markdown 正文。
+    同名直接覆盖 —— 要留历史请在 name 里带日期，如 "员工调动流程-20261213"。
+
+    返回：{ok, path, bytes}。"""
     safe = re.sub(r"[\\/:*?\"<>|\x00-\x1f]", "_", name or "review").strip(" .") or "review"
     p = LIBRARY / "reviews" / (safe if safe.endswith(".md") else safe + ".md")
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -330,13 +371,33 @@ def doc_build(output: str = "", doc_version: str = "") -> dict:
 
 @mcp.tool()
 def doc_validate() -> dict:
-    """校验四张内容表与支撑文件的结构签名；不通过返回 issues。"""
+    """校验四张内容表与支撑文件的结构签名与跨表勾连。
+
+    什么时候用：改完源表数据、或 `doc_build` 报结构类问题后，先跑本工具定位，
+    不要直接改 docx —— 产物是渲染出来的，改产物下次重出就没了。
+
+    查什么：
+      四张表（场景清单 / 角色职责 / L5 活动说明 / 绩效指标）的表头签名
+      跨表勾连：3.1 列头活动编号 与 5 章 L5 编号双向齐全；
+                6 章 KPI 的责任角色必须出现在 4 章角色表
+
+    返回：{ok, exit_code, data:{pass, issues[]}}。
+      **pass=false 只代表数据有问题，不代表工具坏了** —— 按 issues 改数据再重跑。
+      判据报红先分三类：脚本跑不起来（先看退出码与 stderr）、口径冲突（登记后
+      统一）、真不合格（按 issues 修）。不要为了刷绿去放宽判据。"""
     return _run(_app_script("validate_structure.py"), [], cwd=APP)
 
 
 @mcp.tool()
 def link_check(support_xlsx: str = "") -> dict:
-    """校验 links.json 记录的版本与源表最新版本是否漂移。"""
+    """校验 links.json 记录的版本 与 源表（支撑 xlsx）最新版本是否漂移。
+
+    什么时候用：出稿前、或怀疑「正文引用的表格版本和实际表格对不上」时。
+    典型症状：文档里写的 V1.4，而表格已经改到 V1.5 —— 用户看到的是旧口径。
+
+    返回：{ok, data:{pass, drift[], l4{}, excel_latest{}}}。
+      pass=false 表示确有漂移，按 drift 里的条目更新 links.json 或重跑同步；
+      不是权限问题，也不要归因为「文件只读」。"""
     args = ["check"]
     if support_xlsx:
         args += ["--xlsx", support_xlsx]
@@ -345,7 +406,17 @@ def link_check(support_xlsx: str = "") -> dict:
 
 @mcp.tool()
 def link_render(part: str = "7") -> dict:
-    """渲染正文引用段落：part=7（7.1 支撑文件）|3.1|all。"""
+    """渲染正文里的「引用段落」markdown（带超链接）。
+
+    什么时候用：需要把流程支撑文件 / 场景清单的链接放进正文或回复时。
+    这些链接来自 links.json，不要在正文里手写 URL —— 手写会与登记脱节。
+
+    part 取值：
+      3.1  → 3.1 流程场景清单 那一段
+      7    → 7.1 流程支撑文件 那一段
+      all  → 两段都渲染
+
+    返回：{ok, stdout}，stdout 就是可直接插入正文的 markdown。"""
     return _run(_app_script("support_links.py"), ["render", "--part", part], cwd=APP)
 
 
@@ -891,7 +962,21 @@ def prepare_status() -> dict:
 
 @mcp.tool()
 def capabilities() -> dict:
-    """返回工具面指纹、版本、可用交付后端、库指纹与关键路径（探针用）。"""
+    """返回工具面指纹、版本、可用交付后端、库指纹与关键路径。
+
+    什么时候用：
+      · 装配完成后的验收 —— 核对 tool_count 与 surface_sha256 是否与
+        common/mcp-server/tools.json 一致
+      · 排查「工具面不对」「数据根指错」「库是空的」这类装配问题
+      · 用户问「你有哪些工具」时，**调本工具拿真实列表**，不要背名单
+
+    返回关键字段：
+      tool_count     工具个数（应与 tools.json 一致）
+      surface_sha256 工具面指纹（本版为 86b7dbda…）
+      backends       可用交付后端名（在线渠道后端 / 本地文件后端）
+      library        流程库根与文件数（file_count=0 表示库为空）
+      paths          代码根 / 数据根 / 应用 / 引擎 / 技能各在哪
+                     数据根指错是最常见的装配问题，先看这一项。"""
     adapters_dir = ROOT / "adapters" / "delivery"
     backends = sorted(
         p.stem for p in adapters_dir.glob("*.py")
