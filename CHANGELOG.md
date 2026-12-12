@@ -2,6 +2,206 @@
 
 本文件记录**流程专家跨平台包**的版本；图引擎自身变更见 `engine/pelint-flow/CHANGELOG.md`。
 
+## 6.11.0 — 2026-12-12（P-14 覆盖面 31→46 脚本 + 5 个 adapters 包）
+
+**主线**：判据的**覆盖面**比准确性更容易被忽略——范围窄了，查得再准也挡不住范围外腐烂。
+
+- P-14 原只扫 `common/app/scripts`（31 个），漏掉引擎 11 个、连接器 4 个、adapters 5 个包
+- 扩到全部：46 个脚本 + 5 个包，当前全部安全
+- adapters 是包（相对 import），按包名导入；直接 import 子模块名会报错，那是调用方式不对
+- 反向验证三处（引擎/连接器/adapters 各注入 import 期异常）全部正确判红并点名模块
+- 顺带修判据自身 `env` 未定义的 NameError
+
+## 6.10.0 — 2026-12-12（迁移完整性规则化：P-16）
+
+**主线**：前三轮排查出的问题同一个病根，散落多脚本、三副面孔。不再逐个找，改为全仓规则扫。
+
+- `fact_check` 永远「实态推不出」、`fig_pixel_check` 永远「读不到颜色常量」、
+  `_refresh_figure` **静默跳过一直交付旧图**（最危险：不报错）
+- 新增 P-16：扫 `tools/pelint-flow`（三种真实写法）、已改名/删除文档、旧布局路径
+- 判据调两轮：只匹配 `_HOME` 时注入 `skill_home()` 版本判不出来（假绿）
+- 豁免：标注「兜底/迁移前布局」的候选、注释里的历史陈述、唯一源位置、判据自身 RULES 块
+- 顺带修 `spec_sketch` 的设计文档引用；全仓 46 个 py import 零失败
+
+## 6.9.0 — 2026-12-12（交付旧图）
+
+**主线**：图刷新路径停在迁移前，出稿一直在发旧图。
+
+- `_refresh_figure` 与 `fig_pixel_check` 都只找 `skill_home()/tools/pelint-flow`
+- 找不到时 `_refresh_figure` 打印「跳过」并继续出稿 → 实测 spec 22:23、图 22:21，交付旧图
+- 改为「自脚本目录向上找到含 `common/engine/pelint-flow` 的目录」，旧布局兜底
+- 重渲包内 12-10 的旧图（767047 → 804638 字节）
+- P-3 纳入 `fig_pixel_check`，并解决 figures 未拷、E99 时间戳错位两处环境缺件
+
+## 6.8.0 — 2026-12-12（fact_check 从未跑通）
+
+- `fact_check` 内部路径停在迁移前，引擎数与版本恒为空，**永远无法通过**
+- 修好后立刻抓到 `DESIGN.md:32` VERSION=3.1.4（实际 3.2.0）
+- 连带修 `errata_check` 的 E97 判据：其要求的 `architecture-review.md` 已改名
+- P-3 纳入 `fact_check`
+
+## 6.7.0 — 2026-12-12（SKILL.md 承诺的四表勾连一条都没实现）
+
+- SKILL.md 写「四表勾连由 doc_validate 的主键与表头校验兜住」，实测把 KPI 责任角色
+  改成不存在的名字，`validate_structure` 照样 `pass:true`；全仓无跨表校验
+- 实现 `_check_cross_tables()`：3.1 列头与 5 章 L5 编号双向齐全；6 章 KPI 角色须在 4 章角色表
+- 新增 P-15 正反双向验证
+
+## 6.6.0 — 2026-12-12（脚本 import 副作用 + 哈希锁混入运行时产物）
+
+- 5 个脚本 import 即执行：`cmp_support`/`fill_support`/`dump_feishu_tables` 取 token、
+  `validate_structure` 跑 main、`render_docx` 跑引擎
+- 哈希锁把 `output/` `rendered/` `figures/` 当包装产物，跑测试就「漂移」；一并排除后 60→56 项
+- 新增 P-14
+
+## 6.5.0 — 2026-12-12（文档检查扩到全部 31 份）
+
+- P-9 只查 9 份顶层文档，仓库有 31 份 md；技能 references 13 篇从未被扫过
+- 扩展后抓到 `common/schema/README.md` 引用不存在的 `deploy/install_hermes.py`
+- 判据调四轮（15→4→2→0 处误报），最后改为按整行判断才可靠
+
+## 6.4.0 — 2026-12-12（设计文档纳入数字校验）
+
+- `DESIGN.md` / `DESIGN-v2.md` 不在 P-8 名单里，于是写着「14 工具」「16 工具」而实际 17
+- `DESIGN.md` 还写着 VERSION=3.1.4（实际 3.2.0）
+- 修法：工具数与版本改为「以 capabilities / tools.json 为准」；DOC_FILES 纳入两份设计文档
+- 判据收窄：带「现役/上一代/迁移前」历史标记的行是当时快照，豁免
+
+## 6.3.0 — 2026-12-12（复盘提炼补齐：第 5 条铁律）
+
+- `RETROSPECTIVE.md` 停在十轮前，后八轮发现一条没进
+- 新增第八节：八轮靶子与战果、共同根因（验证的是「我以为的」环境）、
+  **第 5 条铁律「产物必须被执行过才算存在」**
+- 第七节飞书结论更新：产物级实测已完成；对话触发需真人（平台防自环，源码确证）
+
+## 6.2.0 — 2026-12-12（发行包可真正装配 + PLUGIN_ROOT 语义）
+
+- `agent-plugins` 包不含服务本体，`${PLUGIN_ROOT}` 指完整仓库根，但包内无一字说明
+- 实测：包单独解到临时目录启动 → 找不到 server.py
+- 包内加 README 写明包含/不包含什么、三步装配、解压即用请改用 connector.json
+- 新增 P-13：解包后按 mcp.json 真的装配一次
+
+## 6.1.0 — 2026-12-12（跨平台包可移植性）
+
+- `agent-plugins/**/mcp.json` 的 `command` 写死本机绝对路径，
+  同文件 `args`/`cwd` 却用 `${PLUGIN_ROOT}` 变量——自相矛盾
+- 改为裸解释器名 `python`；P-12 校验包内无本机路径
+
+## 6.0.0 — 2026-12-12（技能包统一）
+
+- 两个打包器产出两套包名两种结构：`emit.py` 出 `*-skill-<ver>.zip`（SKILL.md 在根），
+  `build_skill_zip` 出 `process-expert-<ver>.zip`（条目在 `process-expert/` 下）
+- 宿主校验只认后者；版本来源一个读 CHANGELOG、一个读 `engine.lock` 的**引擎版本**
+- 统一：条目都在 `process-expert/` 下、包名对齐、版本同读 CHANGELOG；新增 P-11
+
+## 5.9.0 — 2026-12-12（README 快速开始可执行）
+
+- 按 README 第 2 章在干净 clone 执行，第 3 步报 P-1 锁漂移
+- 根因：`common/engine` 等是唯一源同步产物，首次状态与 `engine.lock` 对不上，必须先跑 sync
+- README 漏了这一步；补 README / tests/README / deploy/豆包工作 三份文档
+- 新增 C-7：按 README 命令序列真跑一遍
+
+## 5.8.0 — 2026-12-12（版本库自足性）
+
+- 只用 git 追踪的文件 + `packaging/examples` 补数据跑出稿 → `KeyError: 'placeholder'`
+- 根因：示例数据 `figure` 字段是 `{file,caption}`，产品期望 `{type,path,placeholder}`，
+  示例**从未被真正跑过**
+- 修示例数据 + 产品侧缺字段给默认值；新增 C-6
+
+## 5.7.0 — 2026-12-12（干净 clone 验证）
+
+- 首次真正检验「库是否完整」，一跑就抓到 `.gitignore` 的裸 `_*.py` 规则
+  误伤 `_paths.py` 与两个 `__init__.py`，3 个源码文件从未进库
+- clone 下来直接 ModuleNotFoundError / ImportError
+- 新增 `tests/test_clean_clone.py`（C-0..C-5）
+
+## 5.6.0 — 2026-12-12（后端参数语义）
+
+- `get_backend(name, root, app)` 两个参数语义从未写清；
+  修 feishu 时改了第一参数，localfs 产物就落进开发仓库
+- 写死语义：root=代码根、app=数据根；localfs 产物目录 `root/output` → `app/output`
+
+## 5.5.0 — 2026-12-12（测试隔离生产状态）
+
+- 跑 `test_real_world` 后生产注册表 URL 被写成 `<代码根>/output/`
+- 根因：`doc_publish` 的 `DATA`/`DAPP` 是 import 时锁定的模块级常量
+- R-9 改为独立子进程 + 临时数据根（`importlib.reload` 无效，DATA 已求值）
+
+## 5.4.0 — 2026-12-12（飞书实测经 MCP 工具闭环）
+
+- `get_backend` 第一参数传错，经 MCP 工具调 `doc_publish(backend=feishu)` 必然报「未安装」
+- 上一轮只在独立脚本里直接调后端，绕过了 `doc_publish`，没暴露
+- 修后 `ok=True`，`sync.mode=patch`，在线文档 6/6
+
+## 5.3.0 — 2026-12-12（与基准七段对齐 + 差异白名单）
+
+- 逐维度逐单元格核查：七段一级标题一致、四表尺寸一致、表 1/2/4 单元格差异 0
+- 已知差异（图片 / 段落数 / 一张附录表 / 表 3 两处）全部经判据裁定为正确修正
+- R-6 升级：硬约束七段+链接+页面节；差异白名单只允许四类
+
+## 5.2.0 — 2026-12-12（飞书在线文档产物级验收）
+
+- 新增 `tests/probe_feishu_doc.py`：D-1..D-6 全部走飞书 API 读回
+- 标题 / revision / 500 块 / 7 标题块 / 190 表格块 / 正文完整
+
+## 5.1.0 — 2026-12-12（feishu 后端首次跑通）
+
+- `doc_publish` 默认走 localfs，`feishu` 后端**从未被真正调用过一次**
+- 实调连环暴露：路径错位、凭证从未落到 `host_paths` 能读的位置、`_sft.TOK` 改名漏改
+- 修完首次发布成功，拿到真实的在线文档链接
+
+## 5.0.0 — 2026-12-12（发射物层：发布物长期是旧版）
+
+- `dist/v3` 的 SKILL.md 停在 11536 字节（源已 13717），zip 停在 1.1.1 / 3.0.0
+- 后果：用户装的是旧包，而所有测试全绿——发布物没人校验
+- 新增 P-10，且干净 clone 下**现场生成**再校验（跳过等于没测）
+
+## 4.9.0 — 2026-12-12（清理失效引用）
+
+- `ARCHITECTURE-PRINCIPLES.md` 提到已删的 `check_magic_numbers.py`；
+  `reverse_delivery.py` 注释称验证已删的 `check_delivery_determinism.py`
+- 新增 P-9；判据调四轮才准（85 → 21 → 10 → 0 处误报）
+
+## 4.8.0 — 2026-12-12（17 个工具全量实测）
+
+- 宣称 17 个工具，实际只验证 8 个；另外 9 个从未实测过
+- 新增 `tests/test_tools_all.py`：逐个真调一次并验证返回契约
+- 流程库测试用临时根，不污染生产
+
+## 4.7.0 — 2026-12-12（飞书实测最终结论）
+
+- 平台侧全部打通；`reply_md` 用 post 发到飞书再读回，21 段落未失真
+- app 身份发消息不触发渠道：`bridge.mjs #accept` 在 `senderOpenId === botOpenId` 时丢弃
+- 6 条排除路径全部记录在 `FEISHU-LIVE-TEST-STATUS.md`
+
+## 4.6.0 — 2026-12-12（R-11 规范自检与图形审计纳入验收）
+
+- spec_check 与图形审计此前跑在测试体系之外，靠人工看
+- 纳入后 11 项全绿；过程中修掉「`spec_check` 成功时输出里没有 `ran` 字段」的判据错误
+
+## 4.5.0 — 2026-12-12（三个「明明做过却报没做」的缺陷）
+
+- 图形审计读 `DATA/output/figure` 而实际在 `DATA/figures` → 永远「目录不存在」
+- `spec_check` 只认 `rendered/` 不认 `output/` → 自检永远跑不起来
+- 附录用 Heading 占了一级标题 → 七段结构判定失败
+- 修后 spec_check 22/24 → 23/24，一级标题 8 → 7
+
+## 4.4.0 — 2026-12-12（判据自查：从「检查存在」到「检查正确」）
+
+- R-1/R-2/R-3/R-5/R-8 只查「出稿了、章节齐、表格数>=4」，文档内容空/错位照样绿
+- 新增 `_content_ok`（5 条内容正确性校验）+ R-10 判据自检（3 种坏样本必红）
+
+## 4.3.0 — 2026-12-12（R-6 图片判据从比尺寸升级为比内容）
+
+- R-6 只比图片 EMU 显示尺寸，图完全换了照样报「七维一致」
+- 改为 sha256 内容哈希后立刻报红；用 `figs.check` 裁定：基准把上游挂在 001 是错的
+- R-6 定为：六维硬对齐，图片语义交判据裁定
+
+## 4.2.0 — 2026-12-12（图形判据 51/51）
+
+- 修三个自己引入的图形缺陷：A51 缺 `band:down`、A16/A17 连线交叉、A30 出度=2
+- 配套修图文对账：001 的【上游流程】标记移到 018（战略调配的真正入口）
+
 ## 3.1.0 — 2026-12-12（固化「开发≠部署」原则 + 第 11 道闸 + 修掉错图老问题）
 
 **本版主线**：把用户反复强调但一直没落实的**开发/部署分离**固化为产品级约束，
