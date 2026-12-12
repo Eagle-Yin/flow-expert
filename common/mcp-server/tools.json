@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "4638c0b1ac2d6e73902a3d8c9f7b2253512b2c0406c20723f498c1bdcfdc3d50",
+  "surface_sha256": "79ee976b3a3c7fa0cc574cd5f8fc2b91a6ef1bf1fbbbb458de09d77d6218aa6e",
   "tools": [
     {
       "name": "capabilities",
@@ -14,7 +14,7 @@
     },
     {
       "name": "doc_build",
-      "description": "按固定七段结构生成流程文件 docx。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n历史缺陷：缺省名是固定 `流程文件.docx`，库里有第二条流程时会互相覆盖。\n",
+      "description": "按固定七段结构生成流程文件 docx。\n\n**能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。\n数据有问题时照常出稿，并把问题写进文档末尾「质量提示」章节，\n同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、\n可供修订的载体；拒绝出稿等于让人无法开展工作。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n",
       "input_schema": {
         "properties": {
           "output": {
@@ -34,7 +34,7 @@
     },
     {
       "name": "doc_publish",
-      "description": "发交付：一条流程绑定一个渠道。docx 留空则现场出稿。\n\nbackend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。\n同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。\n\n**失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**\n常见的 stage：\n  · hitl-gate  —— 人工确认闸：业务定稿人尚未确认第 3 步（定义+场景+图），\n                  引擎拒绝出稿。这不是权限问题，放行文件写入也解决不了；\n                  要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。\n  · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据\n  · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate\n返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。\n\n返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端\n是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源\nreferences/reply-template.md），模型把 reply_md 原文照发给用户即可，不增\n删改一个字、不自编散文。\n",
+      "description": "发交付：一条流程绑定一个渠道。docx 留空则现场出稿。\n\nbackend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。\n同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。\n\n**失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**\n常见的 stage：\n  · advisory   —— 稿件已产出但有质量提示（数据不一致等），提示已写入文档末尾。\n                  这不是失败，照常用稿即可；按提示修数据后重出更干净。\n                  要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。\n  · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据\n  · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate\n返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。\n\n返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端\n是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源\nreferences/reply-template.md），模型把 reply_md 原文照发给用户即可，不增\n删改一个字、不自编散文。\n",
       "input_schema": {
         "properties": {
           "docx": {

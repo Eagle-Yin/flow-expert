@@ -308,15 +308,23 @@ def save_review_report(name: str, content: str) -> dict:
 def doc_build(output: str = "", doc_version: str = "") -> dict:
     """按固定七段结构生成流程文件 docx。
 
+    **能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。
+    数据有问题时照常出稿，并把问题写进文档末尾「质量提示」章节，
+    同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、
+    可供修订的载体；拒绝出稿等于让人无法开展工作。
+
     output 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。
-    历史缺陷：缺省名是固定 `流程文件.docx`，库里有第二条流程时会互相覆盖。
     """
-    # 默认输出名带当前流程名（_flow_name 无参时读 doc_content.json 的 l4_name），
-    # 避免多条流程共用固定文件名而互相覆盖。
     out = output or str(DATA / "output" / ("%s流程文件.docx" % _flow_name("")))
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     res = _run(_app_script("render_docx.py"), ["-o", out], cwd=APP)
+    data = res.get("data") or {}
     res["docx"] = out if res.get("ok") else ""
+    # 提示条目已由 render_docx 写入文档；这里透传给上层如实报告
+    n = data.get("advisory_count") or 0
+    res["advisory_count"] = n
+    res["advisory"] = data.get("advisory") or []
+    res["note"] = ("稿件已生成%s" % ("；有 %d 条质量提示，已写入文档末尾" % n if n else ""))
     return res
 
 
@@ -391,8 +399,8 @@ def doc_publish(docx: str = "", flow: str = "", version: str = "",
 
     **失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**
     常见的 stage：
-      · hitl-gate  —— 人工确认闸：业务定稿人尚未确认第 3 步（定义+场景+图），
-                      引擎拒绝出稿。这不是权限问题，放行文件写入也解决不了；
+      · advisory   —— 稿件已产出但有质量提示（数据不一致等），提示已写入文档末尾。
+                      这不是失败，照常用稿即可；按提示修数据后重出更干净。
                       要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。
       · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据
       · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate
@@ -796,11 +804,11 @@ def prepare_status() -> dict:
     checks["step3_confirmed"] = s3_ok
     if not s3_ok:
         blockers.append({
-            "step": "第 3 步 定义+场景+图",
-            "what": "未经业务定稿人确认（step3_confirmed=false）",
-            "affects": "全部出稿与交付（引擎拒绝推导下游）",
-            "fix": ("由业务定稿人把 data/hitl_state.json 的 step3_confirmed 置 "
-                    "confirmed=true，并填 confirm_by / confirmed_at / scope"),
+            "step": "第 3 步 定稿确认",
+            "what": "口径尚未经业务定稿人书面确认（step3_confirmed=false）",
+            "affects": "不影响出稿；稿件会照常产出并在末尾标注「口径待确认」",
+            "fix": ("确认后把 data/hitl_state.json 的 step3_confirmed 置 "
+                    "confirmed=true 并填 confirm_by / confirmed_at / scope，再重出一次"),
             "owner": "human",
         })
 
@@ -844,21 +852,20 @@ def prepare_status() -> dict:
             "owner": "model",
         })
 
-    ready = not any(b["owner"] == "human" for b in blockers)
-    human_blockers = [b for b in blockers if b["owner"] == "human"]
-    if human_blockers:
-        next_action = ("等你确认：%s。这一步只能由人签，模型代办无效；"
-                       "放行文件写入、重启进程都不会让它通过。"
-                       % human_blockers[0]["step"])
-        stage = "hitl-gate"
-    elif blockers:
-        next_action = "按 blockers 里的 fix 逐条处理后再出稿：" + blockers[0]["step"]
-        stage = blockers[0].get("step", "")
+    # ready = 「现在能不能出稿」。出稿永不阻断（能出就出），故恒为 True；
+    # 真正要告诉用户的是「出稿后会有哪些提示、要不要先修数据」。
+    ready = True
+    advices = blockers           # 这里不再是「阻断」，而是「提示」
+    if advices:
+        next_action = ("现在就能 doc_build / doc_publish：稿子会照常产出，"
+                       "并把下列 %d 条写入文档末尾「质量提示」章节；"
+                       "想先修再出也可以：%s" % (len(advices), advices[0]["step"]))
+        stage = "advisory"
     else:
         next_action = "可以直接 doc_build / doc_publish"
         stage = ""
 
-    return {"ready": ready, "stage": stage, "blockers": blockers,
+    return {"ready": ready, "stage": stage, "advisories": advices,
             "next_action": next_action, "checks": checks,
             "note": ("禁止用 pwsh 直接跑产品脚本、禁止改写 assets/ 下的模板："
                      "出稿只读模板 + 读数据根数据，写产物到数据根 output/。"

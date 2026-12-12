@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T17:20:00",
+  "generated_at": "2026-12-12T18:34:26",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -40,7 +40,7 @@
       "scripts/_paths.py": "9b2a42ea8305073d3b66fa86cb9d1bdb255f8137da67b1af3fb2bc688b917c00",
       "scripts/cmp_support.py": "79897eec7829f5ea511aea3c7865794cc1bc791ad3554f8365e8949bc79be349",
       "scripts/dump_feishu_tables.py": "424808cc0de5c2808ef63593eda63282e0331755cdc8c9d93dd9324ab1210472",
-      "scripts/errata_check.py": "afd67d53da20844e1e59090698462ba2c794b822fb4815e8d9d105e19206c01c",
+      "scripts/errata_check.py": "14008ca66e0fe4f7314bbde43a252088a72369c62cffff0db8f0b81f94f185aa",
       "scripts/fact_check.py": "a16ea8634a2c51bf408d71988349b78330c0711bd9e518d7de0c15f442a4e1d9",
       "scripts/feishu_sync.py": "87a0c0bbeb130798d9cc8022750551f24a12ef9670b1dd14a331a77169df2c70",
       "scripts/fig_pixel_check.py": "577b3da07023ad68a2fdda578f0f82d876b62b9d783a761463ad53b1e78dcf13",
@@ -53,7 +53,7 @@
       "scripts/parse_support.py": "dc46e664e5a54fd611f26a36299c8a5d96ec5d166e11947ec98aec0b617eceff",
       "scripts/parse_workbook.py": "dc34d5a2b9bc17e419c244fca77ae60abd5500776a08b2e2f90785bd7a25219a",
       "scripts/positioning_check.py": "71d7b2a8001066bdd2adc30469eaa84f3fe98069f366d02046c6c7bfc42f9d37",
-      "scripts/render_docx.py": "4e5259e8e3b4c439a970236b5875f1e31f1b9a0477db6db9492c947d11b99c28",
+      "scripts/render_docx.py": "921de3803a7c4ba72395605ed0ed6f240488cdbc63d0234f71bc7e3c31251746",
       "scripts/sandbox_test.py": "bdd3b77ab4d475efcd5d09d469f70073bc867897f5d28914ca053964772a7b1e",
       "scripts/sheet_from_template.py": "d0b378333f1b349ef2f8110af90126cd26e8b5f18682dd4478c97efab5835991",
       "scripts/sheet_spec.py": "bddb45cb2a768db1d0ab2845d2df43f2ce18c3a4281add3d4e8382ebe796537d",
@@ -81,7 +81,7 @@
       "skill/references/selfcheck-triage.md": "fc529413d61431f4dcca3e07ab5cba415dff9f2cfa2c034c4e62d60d637aad2d",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "skill/references/writing-workflow.md": "fb2d7aeee9ff2be356db90c2cf4363a5eae0726c1666554d8b68f4936d4919ff",
-      "skill/SKILL.md": "2247766642ea33950dd4952da27fdee04f7fa6046d7ba00be74ba360ee32a9a6",
+      "skill/SKILL.md": "257ca7dbfcd932487cf2c54fd038923b705dfb482220f13d0c3a15fea35cde3c",
       "spec/3.2-员工调动.json": "6bfccc3f6378199c6d5485c41adff19120a316493f12d1c7a4d2d22ca2d734ce",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
       "spec/sandbox_fig.json": "c87412308294de230955233234df525456dadf9b28bd6a28a526a9d063928343",
@@ -106,7 +106,7 @@
       "references/selfcheck-triage.md": "fc529413d61431f4dcca3e07ab5cba415dff9f2cfa2c034c4e62d60d637aad2d",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "references/writing-workflow.md": "fb2d7aeee9ff2be356db90c2cf4363a5eae0726c1666554d8b68f4936d4919ff",
-      "SKILL.md": "2247766642ea33950dd4952da27fdee04f7fa6046d7ba00be74ba360ee32a9a6"
+      "SKILL.md": "257ca7dbfcd932487cf2c54fd038923b705dfb482220f13d0c3a15fea35cde3c"
     }
   }
 }

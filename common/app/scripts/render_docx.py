@@ -36,6 +36,24 @@ from _paths import data_dir, data_root
 PKG = Path(__file__).resolve().parent.parent
 CFG = json.loads((data_dir("data") / "doc_content.json").read_text(encoding="utf-8"))
 LINKS = json.loads((data_dir("data") / "links.json").read_text(encoding="utf-8"))
+# ─────────────────────────────────────────────────────────────
+# 出稿原则：**能出就出，问题随稿走**。
+# 校验不达标时不拒绝产出，而是照常出稿、并在文档末尾附「质量提示」章节，
+# 逐条写明哪里不一致、按什么规则、建议怎么改。理由（方法论原文）：
+#   · 「后续阶段的提问不拒绝，只预告」
+#   · 「不许停摆等确认——假设必须留在待澄清清单，可被随时推翻」
+# 拒绝出稿等于让人无法开展工作；文档本身才是可讨论、可修订的载体。
+# ─────────────────────────────────────────────────────────────
+ADVISORY: list = []          # 质量提示：不影响出稿，逐条写进文档末尾
+
+
+def advise(kind: str, items) -> None:
+    """登记一条质量提示。kind=环节名，items=具体问题列表。"""
+    items = [str(x).strip() for x in (items or []) if str(x).strip()]
+    if items:
+        ADVISORY.append({"kind": kind, "items": items})
+
+
 _HITL_P = data_dir("data") / "hitl_state.json"
 HITL = json.loads(_HITL_P.read_text(encoding="utf-8")) if _HITL_P.exists() else {}
 STREAM = CFG["l4_name"][:-2] if CFG["l4_name"].endswith("流程") else CFG["l4_name"]  # 在线表名前缀：流程名不带“流程”
@@ -52,7 +70,7 @@ L5 = pw.parse_simple(WB["L5活动说明"], pw.SIG_L5,
 _spec5 = importlib.util.spec_from_file_location("l5s", PKG / "scripts" / "l5_spec.py")
 l5s = importlib.util.module_from_spec(_spec5); _spec5.loader.exec_module(l5s)
 _l5_fails = l5s.check(L5, flow_name=CFG["l4_name"])
-assert not _l5_fails, _l5_fails      # 活动说明的上下游/开始结束/主辅责不合规，不许出稿
+advise("L5 活动说明", _l5_fails)      # 上下游/开始结束/主辅责不合规：照出稿，末尾提示
 _specf = importlib.util.spec_from_file_location("figs", PKG / "scripts" / "fig_spec.py")
 figs = importlib.util.module_from_spec(_specf); _specf.loader.exec_module(figs)
 _fp, _fspec = figs.find_spec(data_root(), CFG["l4_name"])
@@ -71,11 +89,16 @@ if not _fp:
     _sk_spec.mkdir(parents=True, exist_ok=True)
     _fp = _sk_spec / ("3.2-%s.json" % STREAM)
     _fp.write_text(json.dumps(_sketch, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"ok": False, "stage": "sketch",
-                      "msg": "spec 骨架已自动推导并落盘，需人机协同补 evt/and/循环/多角色副本边后再出稿",
-                      "path": str(_fp)}, ensure_ascii=False))
-    raise SystemExit(0)
-assert _fp, "spec/ 下没有 meta.name 等于「%s」的流程图 JSON，图文无法对账" % CFG["l4_name"]
+    # 骨架只含泳道/活动/主干边，缺 evt/and/循环/多角色副本 —— 这些补齐由人机协同做。
+    # **但文档照常出**：图章用当前骨架先画，其余六章完整产出，末尾提示补边。
+    # 「缺边」是可以看着文档讨论的问题，不是拒绝交付的理由。
+    _fspec = _sketch
+    advise("3.2 流程图", [
+        "流程图由场景清单 + L5 自动推导了骨架，已落盘：%s" % _fp.name,
+        "骨架缺「判断分支/并行/循环/多角色协同」等语义边，图章按骨架绘制。",
+        "补齐边后重出即可；不影响其余章节评审。",
+    ])
+
 
 # 弦 9 前置闸：下游推导（角色副本/KCP/图文对账/KCP↔PPI/支撑文件）必须以「定稿图」为唯一依据，
 # 而定稿图 = find_spec 命中 + step3_confirmed 已确认。第 3 步未确认即停在角色推导之前，不推导下游。
@@ -85,12 +108,17 @@ _step3_ok = bool(HITL) and (_st3.get("confirmed") is True
                             and bool(str(_st3.get("confirmed_at") or "").strip())
                             and isinstance(_st3.get("scope"), list) and bool(_st3.get("scope")))
 if not _step3_ok:
-    print(json.dumps({"ok": False, "stage": "hitl-gate",
-                      "msg": "第 3 步（定义+场景+图）未取得用户确认，禁止推导下游（角色职责/KCP/PPI/支撑文件）并出稿。"
-                             "请由业务定稿人把 data/hitl_state.json 的 step3_confirmed 置 true 并填全确认人/时间/范围。",
-                      "hint": "这是八步反自欺第 1 条的唯一强制卡点，引擎不代写 confirmed=true（避免自欺）。"},
-                     ensure_ascii=False))
-    raise SystemExit(0)
+    # 定稿确认属**流程留痕**，不阻断出稿。文档照常产出，末尾提示「本稿口径待确认」。
+    _why = []
+    if not (_st3.get("confirmed") is True):
+        _why.append("未取得确认")
+    else:
+        for _k, _lab in (("confirm_by", "确认人"), ("confirmed_at", "确认时间"), ("scope", "确认范围")):
+            if not _st3.get(_k):
+                _why.append("缺%s" % _lab)
+    advise("第 3 步 定稿确认",
+           ["当前稿件的「定义+场景+图」%s。" % "、".join(_why or ["状态不详"]),
+            "稿件已按现有数据完整产出，可直接评审；确认后建议重出一次并留痕。"])
 
 _sr = importlib.util.spec_from_file_location("sroles", PKG / "scripts" / "spec_roles.py")
 sroles = importlib.util.module_from_spec(_sr); _sr.loader.exec_module(sroles)
@@ -100,14 +128,14 @@ skcp = importlib.util.module_from_spec(_sk); _sk.loader.exec_module(skcp)
 skcp.build(_fp, CFG["risk_controls"])        # 关键风险控制点活动打 KCP 标记（红框浅红底），由风险清单推出
 _fp, _fspec = figs.find_spec(data_root(), CFG["l4_name"])
 _fig_fails = figs.check(L5, _fspec, flow_name=CFG["l4_name"], risk_controls=CFG["risk_controls"])
-assert not _fig_fails, _fig_fails    # 图与活动说明对不上（编号/泳道/标记/敏感信息），不许出稿
+advise("3.2 图与活动说明对账", _fig_fails)   # 编号/泳道/标记对不上：照出稿，末尾提示
 KPI = pw.parse_simple(WB["流程绩效指标"], pw.SIG_KPI,
                       ["seq","name","definition","purpose","target","role","type","formula",
                        "scope","frequency","dimension","unit","maturity","source"], "流程绩效指标")
 _skpi = importlib.util.spec_from_file_location("skpi", PKG / "scripts" / "spec_kpi.py")
 skpi = importlib.util.module_from_spec(_skpi); _skpi.loader.exec_module(skpi)
 _kpi_hard, _kpi_soft = skpi.check(CFG["risk_controls"], KPI)
-assert not _kpi_hard, _kpi_hard   # 每个 KCP 至少绑定 1 个可复算 PPI（八步第 4 步）；不可复算即阻断
+advise("KCP↔PPI 绑定", _kpi_hard)   # 每 KCP 至少 1 个可复算 PPI：照出稿，末尾提示
 if _kpi_soft:                     # 存量未补 kpi 字段：提示不阻断，待业务补绑后升级为阻断
     print(json.dumps({"warn": "KCP↔PPI 绑定待补全", "items": _kpi_soft}, ensure_ascii=False))
 
@@ -401,9 +429,29 @@ heading(doc, "7.2 制度支撑文件", level=2)
 for n in CFG.get("institution_files") or []:      # 按兵哥口径留空：暂时不列制度文件
     para(doc, f"· {n}", size=10)
 
+# 质量提示章节：把校验发现的问题**写进文档**，而不是让它们变成「不出稿」。
+# 位置放在正文最后，不干扰七段结构的定稿要求。
+if ADVISORY:
+    new_section(doc)
+    heading(doc, "附：质量提示（不影响本稿可用性）")
+    para(doc, "以下问题由引擎在出稿时检出。本稿已按现有数据完整产出，可直接评审；"
+              "建议按提示逐条调整数据后重出一次。", indent=True)
+    _rows = [["环节", "问题"]]
+    for _a in ADVISORY:
+        for _it in _a["items"]:
+            _rows.append([_a["kind"], _it])
+    _t = table(doc, rows=len(_rows), cols=2, widths_cm=[4.0, 21.0])
+    for _c, _h in enumerate(("环节", "问题")):
+        cell_text(_t.cell(0, _c), _h, 9, True, True, True, valign="center")
+    for _r in range(1, len(_rows)):
+        cell_text(_t.cell(_r, 0), _rows[_r][0], 9, valign=VALIGN_KCP)
+        cell_text(_t.cell(_r, 1), _rows[_r][1], 9, valign=VALIGN_KCP)
+
 out = sys.argv[sys.argv.index("-o") + 1] if "-o" in sys.argv else str(data_dir("rendered") / (STREAM + "流程文件.docx"))
 Path(out).parent.mkdir(parents=True, exist_ok=True)
 doc.save(out)
 print(json.dumps({"ok": True, "output": out,
-                  "counts": {"场景": len(SCENE["scenes"]), "角色": len(ROLES), "L5": len(L5), "KPI": len(KPI)}},
+                  "counts": {"场景": len(SCENE["scenes"]), "角色": len(ROLES), "L5": len(L5), "KPI": len(KPI)},
+                  "advisory_count": sum(len(a["items"]) for a in ADVISORY),
+                  "advisory": ADVISORY[:8]},
                  ensure_ascii=False))

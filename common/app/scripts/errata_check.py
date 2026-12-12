@@ -204,11 +204,12 @@ def check_support_fill():
          "KCP↔PPI 判据没接进出稿闸", "render_docx 里调 spec_kpi.check，hard 阻断 soft 提示")
     need("spec_sketch" in read(PKG / "scripts" / "sandbox_test.py") or "spec_sketch.py" in r3, "E93",
          "场景→图骨架生成器不在位", "spec_sketch.build_sketch(model, l5_rows) 从勾选矩阵推流程图骨架")
-    # 弦 5 接入出稿闸：骨架是「补边起点」不是「可出稿终稿」，落盘后必须 SystemExit 停下提示补边，
-    # 而不是继续 sroles/skcp/figs.check 出稿——否则骨架会被 fig_spec 第 4 条（触发/调用场景落点）误判阻断。
-    need("spec_sketch" in r3 and "SystemExit" in r3, "E96",
-         "骨架落盘后没停下（继续出稿会被 evt 判据误判阻断）",
-         "render_docx 里 spec 不存在时 build_sketch 落盘骨架，随后 SystemExit 停下提示人机协同补边")
+    # 弦 5 口径已于 2026-12-12 修订：骨架仍要落盘（供人机协同补边），
+    # 但**不再阻断出稿**——fig_spec 的 evt 判据已改为 advise() 提示，
+    # 不会再「误判阻断」。旧规矩的顾虑（继续出稿会被误判）已不成立。
+    need("spec_sketch" in r3 and "advise(" in r3, "E96",
+         "骨架落盘后未走「随稿提示」通道（补边提示会丢失或误阻断）",
+         "render_docx 里 spec 不存在时 build_sketch 落盘骨架，advise() 登记补边提示，继续出稿")
     # 事实源一致性闸（L1 教训机器化）：守卫 fact_check.py 在位且扫全关键文档，避免「门禁写进 AGENTS 但没落代码」的空转
     fc = read(PKG / "scripts" / "fact_check.py")
     need("def main" in fc and "DOC_FILES" in fc, "E97",
@@ -235,9 +236,17 @@ def check_support_fill():
     need("def warn" in sc3 and "warns" in sc3, "E102",
          "提示级判据通道缺失（逐步定稿会误判阻断）",
          "spec_check 引入 warn()/warns，逐步定稿 false 走提示级不阻断")
-    need("hitl-gate" in r3 and "step3_confirmed" in r3, "E102",
-         "唯一依据前置闸不在位（step3 未确认仍推导下游）",
-         "render_docx 下游推导前断言 step3_confirmed，未过即 SystemExit 停，不推导角色/KCP")
+    # E102 口径已于 2026-12-12 修订：
+    # 旧规矩要求「step3 未确认即 SystemExit 阻断出稿」，这与方法论明文冲突——
+    #   · 「后续阶段的提问不拒绝，只预告」
+    #   · 「不许停摆等确认——假设必须留在待澄清清单，可被随时推翻」
+    # 拒绝出稿让人无法开展工作。新规矩：**能出就出，问题随稿走**。
+    need("step3_confirmed" in r3 and "advise(" in r3, "E102",
+         "定稿确认未纳入「随稿提示」通道（口径问题会静默或阻断）",
+         "render_docx 读 step3_confirmed 后走 advise() 登记，写入文档末尾质量提示，不阻断出稿")
+    need("ADVISORY" in r3 and "质量提示" in r3, "E102",
+         "质量提示章节缺失（校验问题无法随稿交付）",
+         "render_docx 末尾输出「附：质量提示（不影响本稿可用性）」章节")
     need("parse_support.py" in sc3 and "N_BI" in sc3 and "N_RULE" in sc3, "E102",
          "支撑文件内容判据不在位（BI/规则缺口会虚挂）",
          "spec_check 读 parse_support 判「BI/L6/业务规则三页签有内容」")

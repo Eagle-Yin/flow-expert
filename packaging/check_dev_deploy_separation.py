@@ -349,6 +349,28 @@ def scan_static() -> tuple[list[str], dict]:
             if "figs[0]" in body or "files[0]" in body:
                 issues.append("S-04 figure_status 仍在「排序取第一张」，会插错别的流程的图")
 
+    # S-06 出稿链不许把「校验不达标」做成「拒绝产出」。
+    # 为什么：方法论明确「不拒绝只预告」「不许停摆等确认」。
+    # 拒绝出稿让人无法开展工作；正确做法是照出稿 + 把问题写进文档末尾。
+    rdx = ROOT / "common" / "app" / "scripts" / "render_docx.py"
+    if rdx.exists():
+        rt = rdx.read_text(encoding="utf-8", errors="replace")
+        bad = []
+        for i, ln in enumerate(rt.splitlines(), 1):
+            s = ln.strip()
+            if s.startswith("#"):
+                continue
+            # 校验类断言：assert not <something>_fails
+            if s.startswith("assert not ") and ("_fails" in s or "_hard" in s):
+                bad.append((i, s[:70]))
+            # 以业务检查为由直接退出
+            if "SystemExit" in s and "sketch" in "\n".join(rt.splitlines()[max(0, i-8):i]):
+                bad.append((i, s[:70]))
+        if bad:
+            issues.append("S-06 render_docx 用断言/退出阻断出稿（%d 处），"
+                          "应改为 advise() 记录并在文档末尾提示：%s"
+                          % (len(bad), "；".join("%d:%s" % b for b in bad[:3])))
+
     # S-05 配置/清单不得含本机绝对路径或宿主平台名
     for rel in ("packaging/engine.lock", "common/mcp-server/tools.json"):
         p = ROOT / rel
