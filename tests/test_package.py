@@ -1182,6 +1182,50 @@ def p19():
     return True, "生产 output/ 无探针残留，代码根无产物"
 
 
+def p20():
+    """P-20 备份文件必须有上限，不许无限增长。
+
+    为什么需要：spec_kcp / spec_roles 每次写 spec 都 shutil.copy 一个
+    `.bak-<kind>-HHMMSS`，**从不清理**。实测跑了半天积到 760 个文件、6.4 MB，
+    而且只增不减——按 HHMMSS 命名，一天最多能堆到 86400 个。
+    .bak 的本意是「出稿前的回滚点」，留最近几个就够。
+
+    修法：写完备份后调 `_prune_baks()`，每类只留最近 5 个。
+
+    判据：
+      源码里必须有 `_prune_baks` 且被调用（防止回退掉）
+      数据根 spec/ 下同一条流程的 .bak 不超过 10 个
+    """
+    import glob as _g
+
+    problems = []
+    for fname in ("spec_kcp.py", "spec_roles.py"):
+        f = ROOT / "common" / "app" / "scripts" / fname
+        if not f.exists():
+            problems.append("缺 %s" % fname)
+            continue
+        src = f.read_text(encoding="utf-8", errors="replace")
+        if "def _prune_baks" not in src:
+            problems.append("%s 缺 _prune_baks" % fname)
+        elif src.count("_prune_baks(") < 2:
+            problems.append("%s 定义了 _prune_baks 但没调用" % fname)
+
+    sp = DEPLOY / "spec"
+    if sp.exists():
+        groups = {}
+        for b in _g.glob(str(sp / "*.bak-*")):
+            groups.setdefault(b.split(".bak-")[0], []).append(b)
+        for base, files in groups.items():
+            if len(files) > 10:
+                problems.append("%s 有 %d 个 .bak（上限 10）"
+                                % (os.path.basename(base), len(files)))
+
+    if problems:
+        return False, "；".join(problems[:3])
+    n = len(_g.glob(str(sp / "*.bak-*"))) if sp.exists() else 0
+    return True, "清理逻辑在位，现场 .bak 共 %d 个（受控）" % n
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1202,6 +1246,7 @@ CHECKS = {
     "P-17": ("版本历史完整有 tag", p17),
     "P-18": ("交付形态按渠道二选一", p18),
     "P-19": ("测试不污染生产", p19),
+    "P-20": ("备份文件有上限", p20),
 }
 
 def main() -> int:

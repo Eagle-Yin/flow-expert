@@ -12,6 +12,26 @@ import time
 from pathlib import Path
 
 
+def _prune_baks(spec_path, keep: int = 5) -> None:
+    """只保留最近 keep 个 .bak-* 备份，其余删除。
+
+    历史缺陷：spec_kcp / spec_roles 每次写 spec 都 shutil.copy 一个
+    `.bak-<kind>-HHMMSS`，**从不清理**。实测跑了半天积到 760 个文件、
+    6.4 MB，而且只增不减——一天最多能堆到 86400 个。
+    .bak 的本意是「出稿前的回滚点」，留最近几个就够；无限增长是垃圾。
+    """
+    import glob as _g
+    import os as _o
+    pat = str(spec_path.with_suffix("")) + ".bak-*"
+    olds = sorted(_g.glob(pat), key=_o.path.getmtime, reverse=True)
+    for f in olds[keep:]:
+        try:
+            _o.remove(f)
+        except OSError:
+            pass
+
+
+
 def _code_of(node):
     """活动编号：取 label 开头的数字（与 fig_spec.py 第 40 行口径一致）。"""
     import re
@@ -43,6 +63,7 @@ def build(spec_path, risk_controls, write=True):
 
     if write:
         shutil.copy(spec_path, spec_path.with_suffix(".json.bak-kcp-%s" % time.strftime("%H%M%S")))
+        _prune_baks(spec_path)
         spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
     return stamped
 
