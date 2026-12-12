@@ -423,6 +423,68 @@ def p9():
     return True, "文档文件引用全部有效"
 
 
+def p10():
+    """P-10 发射物必须与源一致，且不留旧版本残留。
+
+    为什么需要：dist/v3 下的 SKILL.md 曾长期是旧版（11536 字节，源已 13717），
+    zip 也停在 1.1.1 / 3.0.0 两个旧版本。用户装的是旧包，而测试全绿。
+    这正是「宣称与实测不符」的另一种形态：**发布物没人校验**。
+    """
+    import hashlib as _h
+    AP = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert"
+    if not AP.exists():
+        return True, "跳过（未生成 dist/v3）"
+
+    problems = []
+
+    # 1) 发射物里的 SKILL.md 必须与 common/skill 下的源一致
+    src = ROOT / "common" / "skill" / "process-expert" / "SKILL.md"
+    dst = AP / "skills" / "process-expert" / "SKILL.md"
+    if not dst.exists():
+        problems.append("发射物缺 SKILL.md")
+    elif src.exists():
+        a = _h.sha256(src.read_bytes()).hexdigest()[:16]
+        b = _h.sha256(dst.read_bytes()).hexdigest()[:16]
+        if a != b:
+            problems.append("SKILL.md 发射物与源不一致（%s vs %s）" % (b, a))
+
+    # 2) 技能参考文件必须全部随包
+    sref = src.parent / "references"
+    dref = dst.parent / "references"
+    if sref.exists():
+        want = {f.name for f in sref.glob("*.md")}
+        have = {f.name for f in dref.glob("*.md")} if dref.exists() else set()
+        miss = want - have
+        if miss:
+            problems.append("发射物缺参考文件 %s" % sorted(miss)[:3])
+
+    # 3) plugin.json 版本必须与当前版本一致
+    pj = AP / "plugin.json"
+    if pj.exists():
+        import json as _j
+        try:
+            v = _j.loads(pj.read_text(encoding="utf-8")).get("version")
+            want_v = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+            import re as _re
+            m = _re.search(r"##\s*v?(\d+\.\d+\.\d+)", want_v)
+            cur = m.group(1) if m else None
+            if cur and v and v.split(".")[0] != cur.split(".")[0]:
+                problems.append("plugin.json 版本 %s 与当前主版本 %s 不符" % (v, cur))
+        except Exception:
+            pass
+
+    # 4) skill 目录里只许留最新一个 zip
+    sdir = ROOT / "dist" / "v3" / "skill"
+    if sdir.exists():
+        zips = sorted(f.name for f in sdir.glob("*.zip"))
+        if len(zips) > 1:
+            problems.append("skill 目录残留 %d 个 zip：%s" % (len(zips), zips))
+
+    if problems:
+        return False, "；".join(problems[:4])
+    return True, "发射物与源一致，无旧版残留"
+
+
 CHECKS = {
 
 
@@ -435,6 +497,7 @@ CHECKS = {
     "P-7": ("技能副本一致", p7),
     "P-8": ("文档数字与清单/判据一致", p8),
     "P-9": ("文档引用的文件都存在", p9),
+    "P-10": ("发射物与源一致无旧版残留", p10),
 }
 
 
