@@ -996,8 +996,10 @@ def prepare_status() -> dict:
 
     返回字段：
         ok           : 本工具调用是否成功（诊断完成即为 true；恒 true，除非异常）
-        ready        : true 表示现在可以直接 doc_build / doc_publish
-        stage        : 当前卡在哪个阶段（空 = 未卡）
+        ready        : 现在能不能直接出稿。本产品「能出就出、问题随稿走」，
+                       所以它**恒为 true** —— 不要拿它判断卡没卡住。
+        stage        : ""=干净可直接出；"advisory"=能出，但有提示会写进文档末尾。
+                       要判断「要不要先修数据」看这个，不是看 ready。
         blockers[]   : 每个阻塞项的 {step, what, affects, fix, owner}
                        owner=human 表示必须由业务定稿人操作，模型代办无效
         next_action  : 一句话的下一步
@@ -1086,7 +1088,9 @@ def prepare_status() -> dict:
     # 只有 ready/stage，模型会把它当成失败（实测：把返回值丢给通用判据，
     # 得到 ok=False 的结论）。**语义区分**：
     #   ok    = 本工具调用成功（诊断完成）—— 恒为 true
-    #   ready = 现在能不能直接出稿 —— 可能 false（有闸门/有提示）
+    #   ready = 现在能不能直接出稿 —— 本产品「能出就出、问题随稿走」，
+    #           出稿永不阻断，故也恒为 true；真正要看的是 stage / advisories。
+    #           （上一版注释写成「可能 false」，与本函数第 87 行的赋值矛盾，已改。）
     # 两者说的是不同的事，不能只留一个。
     return {"ok": True, "ready": ready, "stage": stage, "advisories": advices,
             "next_action": next_action, "checks": checks,
