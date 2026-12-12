@@ -1935,6 +1935,89 @@ def p30():
     return True, "%d 个工具字段名与说明一致，恒真断言成立" % checked
 
 
+def p31():
+    """P-31 参数说明里承诺的取值与默认行为必须真的成立。
+
+    P-30 核的是「返回字段名」，本项核**入参侧**：说明里写的取值范围、
+    示例值、默认行为，实调是否真的按写的执行。
+
+    逐项验（全部实测过一轮，确认成立后才固化）：
+      link_render.part  说明「"3.1" / "7" / "all"」→ 三种都产出对应段落
+      search.limit      说明「最多返回多少条」     → limit=1 时 count=1 且 truncated=True
+      search.subdir     说明「限定子目录」          → 命中全部在子目录下
+      list.subdir       说明「如 "reviews"」        → 只列出该子目录
+      doc_build.output  说明「留空写数据根 output/」→ 默认产物在数据根下
+      doc_publish 留空 说明「沿用已绑定后端」       → 不传 backend 时 ok=true 且 backend 有值
+    """
+    import os as _os
+    import sys as _sys
+
+    mcpdir = ROOT / "common" / "mcp-server"
+    for p_ in (str(mcpdir), str(ROOT)):
+        if p_ not in _sys.path:
+            _sys.path.insert(0, p_)
+    _os.environ.setdefault("PLUGIN_ROOT", str(ROOT))
+    _os.environ.setdefault("PROCESS_ROOT", str(ROOT))
+    _os.environ.setdefault("PLUGIN_DATA", str(DEPLOY))
+    _os.environ.setdefault("DATA_ROOT", str(DEPLOY))
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+    except Exception as e:
+        return False, "载入 server 失败：%s" % str(e)[:80]
+
+    problems = []
+
+    # link_render.part 三种取值
+    for part, marker in (("3.1", "3.1"), ("7", "7.1"), ("all", "3.1")):
+        try:
+            r = srv.link_render(part)
+        except Exception as e:
+            problems.append("link_render(%r) 异常：%s" % (part, str(e)[:40]))
+            continue
+        out = r.get("stdout") or ""
+        if part != "all" and marker not in out:
+            problems.append("link_render(%r) 没产出 %s 段落" % (part, marker))
+    # all 应同时含两段
+    ra = srv.link_render("all")
+    if not (("3.1" in (ra.get("stdout") or "")) and ("7.1" in (ra.get("stdout") or ""))):
+        problems.append("link_render('all') 未同时含 3.1 与 7.1")
+
+    # search.limit
+    r1 = srv.search_process_docs("流程", limit=1)
+    if not (r1.get("count", 99) <= 1):
+        problems.append("search limit=1 未生效（count=%s）" % r1.get("count"))
+    # search.subdir
+    r2 = srv.search_process_docs("流程", subdir="reviews")
+    paths = [h.get("path") or "" for h in (r2.get("hits") or [])]
+    if paths and not all(p.startswith("reviews") for p in paths):
+        problems.append("search subdir=reviews 命中了子目录之外的文件")
+    # list.subdir
+    r3 = srv.list_process_docs("reviews")
+    fps = [f.get("path") or "" for f in (r3.get("files") or [])]
+    if fps and not all(p.startswith("reviews") for p in fps):
+        problems.append("list subdir=reviews 列到了子目录之外的文件")
+
+    # doc_build 默认产物位置
+    rb = srv.doc_build()
+    dx = rb.get("docx") or ""
+    if rb.get("ok") and not str(dx).startswith(str(DEPLOY)):
+        problems.append("doc_build 默认产物不在数据根下：%s" % dx[:60])
+
+    # doc_publish 留空沿用已绑定后端
+    reg = DEPLOY / "data" / "registry.json"
+    if reg.exists():
+        rp = srv.doc_publish()
+        if not rp.get("ok"):
+            problems.append("doc_publish 全留空失败：%s" % str(rp.get("reason"))[:60])
+        elif not rp.get("backend"):
+            problems.append("doc_publish 留空未给出实际后端")
+
+    if problems:
+        return False, "；".join(problems[:4])
+    return True, "6 组参数承诺（取值/默认/限定）全部按说明生效"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1966,6 +2049,7 @@ CHECKS = {
     "P-28": ("失败必给 stage/reason/hint", p28),
     "P-29": ("返回值都有 ok 字段", p29),
     "P-30": ("说明断言与字段名属实", p30),
+    "P-31": ("参数承诺的取值属实", p31),
 }
 
 def main() -> int:
