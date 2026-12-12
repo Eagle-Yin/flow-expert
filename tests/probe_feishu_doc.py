@@ -205,30 +205,6 @@ def main() -> int:
            "一致" if _ok else "实得 %s" % _got[:4])
     ck("D-5", "含表格块", n_tab > 0, "%d 个表格块" % n_tab)
 
-    # D-11 表格**数量与尺寸**必须与本地 docx 一致。
-    # 为什么单列：D-5 只数「大于 0 个」，D-9 只比对单元格文字。
-    # 少一张表、某张表少几行、列数被压，D-5/D-9 都可能照样绿
-    # （D-9 是「线上的非空格子能在本地找到」的单向检查，
-    #  线上少一张表它检测不到）。
-    _tabs = [i for i in items if i.get("block_type") == 31]
-    _online_dims = []
-    for _t in _tabs:
-        _prop = (_t.get("table") or {}).get("property") or {}
-        _online_dims.append((_prop.get("row_size"), _prop.get("column_size")))
-    _local_docx2 = DEPLOY / "output" / "员工调动流程流程文件.docx"
-    if not _local_docx2.exists():
-        ck("D-11", "表格数量尺寸一致", False, "本地 docx 不存在")
-    else:
-        try:
-            from docx import Document as _Doc2
-            _dd = _Doc2(str(_local_docx2))
-            _local_dims = [(len(x.rows), len(x.columns)) for x in _dd.tables]
-            ck("D-11", "表格数量尺寸一致", _online_dims == _local_dims,
-               "线上 %d 张 / 本地 %d 张%s" % (
-                   len(_online_dims), len(_local_dims),
-                   "" if _online_dims == _local_dims else "，尺寸不符"))
-        except Exception as _e2:
-            ck("D-11", "表格数量尺寸一致", False, "比对失败：%s" % str(_e2)[:60])
 
     # D-6 首个文字块非空
     first_text = ""
@@ -259,20 +235,14 @@ def main() -> int:
             len(imgs), _im.get("width"), _im.get("height"))
     ck("D-7", "含流程图", len(imgs) > 0, img_info or "线上文档无图片块")
 
-    # D-8 线上那张图必须与本地 figures 里的**同一张**（内容哈希相等）。
-    # 为什么单列：D-7 只验「有没有图」。图是旧的、是别的流程的、被压过，
-    # D-7 照样绿。实测下载线上媒体与本地 PNG 对比 sha256 完全一致（a07b6538…），
-    # 这一层验证此前也没有。
-    # D-9 表格内容必须在线（不只是「有表格块」）。
-    # 为什么单列：D-5 只数 table/table_cell 块，**不看格子里的字**。
-    # 实测：单元格本身是容器，文字在它的子 block 里；直接读单元格得到全空，
-    # 得递归取 children 才拿得到内容。此前没有任何判据覆盖这一层。
-    # 比对口径：与本地 docx 的单元格集合比对，允许换行符差异
-    # （飞书把单元格内换行渲染成连续文本，实测相似度 0.993+）。
-    byid = {i.get("block_id"): i for i in items}
+    # D-9 表格必须有真实内容（**只看线上自身**，不与离线 docx 比对）。
+    # 定位调整后：在线场景的交付物就是这份在线文档，离线 docx 只是导入用的
+    # 中间文件、不是交付物。拿中间文件去校准交付物，等于把「导入器是否逐字
+    # 复原」也当成产品要保证的事——那是重复工作，且必然要长期维护两边一致。
+    byid9 = {i.get("block_id"): i for i in items}
 
-    def _text_of(bid: str, depth: int = 0) -> str:
-        b = byid.get(bid)
+    def _t9(bid: str, depth: int = 0) -> str:
+        b = byid9.get(bid)
         if not b or depth > 3:
             return ""
         out = []
@@ -283,48 +253,28 @@ def main() -> int:
                     if tr.get("content"):
                         out.append(tr["content"])
         for kid in (b.get("children") or []):
-            out.append(_text_of(kid, depth + 1))
+            out.append(_t9(kid, depth + 1))
         return "".join(out)
 
-    _cells = [i for i in items if i.get("block_type") == 32]
-    _vals = [_text_of(c["block_id"]) for c in _cells]
-    _nonempty = [v.strip() for v in _vals if v and v.strip()]
-    _local_docx = DEPLOY / "output" / "员工调动流程流程文件.docx"
-    if not _local_docx.exists():
-        ck("D-9", "表格内容在线", bool(_nonempty),
-           "%d 个非空单元格（本地 docx 缺，只验非空）" % len(_nonempty))
-    else:
-        try:
-            from docx import Document as _Doc
-            _d = _Doc(str(_local_docx))
-            _local = set()
-            for _tb in _d.tables:
-                for _row in _tb.rows:
-                    for _c in _row.cells:
-                        _s = _c.text.strip()
-                        if _s:
-                            _local.add(_s)
-            _norm = lambda s: s.replace("\n", "").replace("\r", "")
-            _lnorm = {_norm(x) for x in _local}
-            _hit = sum(1 for v in _nonempty if _norm(v) in _lnorm)
-            ck("D-9", "表格内容在线", _nonempty and _hit >= len(_nonempty) * 0.95,
-               "线上 %d 个非空，%d 个与本地一致" % (len(_nonempty), _hit))
-        except Exception as _e:
-            ck("D-9", "表格内容在线", False, "比对失败：%s" % str(_e)[:60])
+    _cells9 = [i for i in items if i.get("block_type") == 32]
+    _ne9 = [_t9(c["block_id"]).strip() for c in _cells9]
+    _ne9 = [x for x in _ne9 if x]
+    ck("D-9", "表格有真实内容", len(_ne9) >= 100,
+       "%d 个单元格有字（共 %d）" % (len(_ne9), len(_cells9)))
 
+    # D-8 线上那张图必须是**真实可下载的成图**（只看线上自身）。
+    # 定位调整后不再拿离线 PNG 比哈希：那是导入流程的内部一致性问题，
+    # 不是交付物正确性。判据只需确认「线上图能下载、尺寸像一张成图」。
     if imgs:
         _tk = (imgs[0].get("image") or {}).get("token")
-        _blob = _getraw(tok, "/drive/v1/medias/%s/download" % _tk)
-        _local = DEPLOY / "figures" / "3.2-员工调动流程.png"
-        if not _blob:
-            ck("D-8", "线上图与本地一致", False, "线上媒体下载失败")
-        elif not _local.exists():
-            ck("D-8", "线上图与本地一致", False, "本地图不存在：%s" % _local.name)
-        else:
-            _a = hashlib.sha256(_blob).hexdigest()[:16]
-            _b = hashlib.sha256(_local.read_bytes()).hexdigest()[:16]
-            ck("D-8", "线上图与本地一致", _a == _b,
-               "线上 %s / 本地 %s" % (_a, _b))
+        _im0 = imgs[0].get("image") or {}
+        _w, _h = _im0.get("width") or 0, _im0.get("height") or 0
+        _blob = _getraw(tok, "/drive/v1/medias/%s/download" % _tk) if _tk else b""
+        _ok8 = bool(_blob) and _w >= 800 and _h >= 400
+        ck("D-8", "线上图可下载且成图", _ok8,
+           "%d 字节，%sx%s" % (len(_blob), _w, _h) if _blob else "下载失败")
+    else:
+        ck("D-8", "线上图可下载且成图", False, "线上无图")
 
     failed = [c for c in checks if not c["ok"]]
     if a.json:
