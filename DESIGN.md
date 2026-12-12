@@ -37,7 +37,7 @@
 ┌─────────────────────────────────────────────┐
 │ skill/process-expert  方法层（模型读）        │  SKILL.md + references/（诊断/编写/审视/九阶段）
 ├─────────────────────────────────────────────┤
-│ plugin/server.py      接口层（MCP，14 工具）  │  stdio / http；只做参数校验与调度
+│ plugin/server.py      接口层（MCP）        │  stdio / http；只做参数校验与调度（工具数见 tools.json）
 ├─────────────────────────────────────────────┤
 │ app/                  程序层（判据+生成器）    │  从 flow-doc 同步：scripts/ spec/ assets/ data/
 │ engine/pelint-flow    图形层（47 判据）       │  从 tools/pelint-flow 同步
@@ -107,7 +107,7 @@ flow-expert/
 
 | 编号 | 判据 | 落点 |
 |---|---|---|
-| P-1 | `engine.lock` 的 VERSION/哈希与唯一源一致；`VERSION=3.1.4`、`fa_checks_b` 含 A49 | `packaging/sync_from_source.py --check` |
+| P-1 | `engine.lock` 的 VERSION/哈希与唯一源一致（版本号以 lock 实际值为准，不在此写死）、`fa_checks_b` 含 A49 | `packaging/sync_from_source.py --check` |
 | P-2 | `python plugin/selftest.py` 退 0，且能从 `server.py` 解析出的工具名 ≥14 | `tests/test_package.py` |
 | P-3 | 四道质量自检在包内 `app/` 上全绿 | `tests/test_package.py` |
 | P-4 | 反向验证：删一个必红变异、改一个合规样本，`figure_audit` / `doc_validate` 必须判红 | `tests/probes/` |

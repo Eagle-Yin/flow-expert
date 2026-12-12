@@ -319,10 +319,17 @@ def p7() -> str:
 DOC_FILES = (
     "README.md", "CHANGELOG.md", "common/skill/process-expert/SKILL.md",
     "deploy/豆包工作.md", "deploy/OpenCode.md",
+    # 设计文档也要查：此前不在名单里，于是 DESIGN.md 写着「14 工具」、
+    # DESIGN-v2.md 写着「16 工具」，而实际是 17，从没人发现。
+    "DESIGN.md", "DESIGN-v2.md",
 )
 VER_DOC_RE = re.compile(
     r"(?:VERSION=|engine=|engine\s+|引擎\s*`?|包版本\s*\|\s*|process-expert-)"
     r"(3\.\d+\.\d+)")
+# 设计文档里的「现役 xx v3.1.4」「VERSION=3.1.4」多是**当时快照**的历史陈述
+# （描述上一代是什么样），不是对当前版本号的断言。
+# 判据不该把历史事实当成漂移——重写它就等于伪造历史。
+HIST_ROW_RE = re.compile(r"现役|上一代|历史|当时|2026-1[012]|迁移前")
 
 
 def p8() -> str:
@@ -363,9 +370,17 @@ def p8() -> str:
                 continue
             if int(m.group(1)) != want_tools:
                 problems.append("%s 工具数=%s != %s" % (rel, m.group(1), want_tools))
-        for m in VER_DOC_RE.finditer(body):
-            if m.group(1) != want_ver:
-                problems.append("%s 版本=%s != %s" % (rel, m.group(1), want_ver))
+        # 按行定位，便于判断该版本号是「当前断言」还是「历史快照」
+        for _ln_no, _ln in enumerate(body.splitlines(), 1):
+            for m in VER_DOC_RE.finditer(_ln):
+                if m.group(1) == want_ver:
+                    continue
+                # 历史背景描述（现役 xx v3.1.4 / 上一代 / 迁移前 …）不算漂移。
+                # 重写它就等于伪造历史。
+                if HIST_ROW_RE.search(_ln):
+                    continue
+                problems.append("%s:%d 版本=%s != %s"
+                                % (rel, _ln_no, m.group(1), want_ver))
         for m in re.finditer(r"(\d+)\s*条(?:机械审图)?判据", body):
             if int(m.group(1)) != total:
                 problems.append("%s 判据数=%s != %s" % (rel, m.group(1), total))

@@ -22,7 +22,7 @@
 flow-expert/                       # 跨平台仓库（开发态，git）
 ├── common/                        # ★ 通用标准核心（跨平台复用，零平台私有逻辑）
 │   ├── mcp-server/                # 标准独立 MCP Server（现 plugin/ 迁移来）
-│   │   ├── server.py              #   MCP 服务（16 工具，stdio/http）
+│   │   ├── server.py              #   MCP 服务（stdio/http；工具数以 capabilities 返回为准）
 │   │   ├── probe.py               #   stdio 探针
 │   │   ├── selftest.py            #   预检 CLI
 │   │   ├── tools.json             #   工具面快照（schema 导出）
@@ -114,7 +114,7 @@ flow-expert/                       # 跨平台仓库（开发态，git）
 
 - [x] `common/` 内 grep `feishu|豆包|doubao|workbuddy|hermes|dsh` = 0（P-5）
 - [x] `sync_from_source.py` 同步后，`common/app`、`common/engine`、`common/skill` 与 flow-doc 一致，`--check` 通过
-- [x] `python common/mcp-server/selftest.py` 全绿（16 工具、surface_sha256 对）
+- [x] `python common/mcp-server/selftest.py` 全绿（工具数与 surface_sha256 均对 `tools.json`）
 - [x] `python tests/test_package.py` → `RESULT PASS (0 红)`
 - [x] `DATA_ROOT` 语义不变（数据根可独立指到平台工作区）
 - [x] 开发仓库内无真实流程数据/产物/凭证（`library/output/figures` 只剩空占位）
@@ -123,5 +123,5 @@ flow-expert/                       # 跨平台仓库（开发态，git）
 
 - **迁移是重命名+路径改，非逻辑改**，风险低；每步先 `git add` 留检查点，跑坏可回滚。
 - `sync_from_source.py` 路径映射改动若错，会同步到错误目录 → 先改脚本、`--check` 校验锁，再全量同步。
-- `server.py` 的 ROOT/DATA 推导改动最敏感（影响 16 工具全部路径），改完必跑 selftest + test_package。
+- `server.py` 的 ROOT/DATA 推导改动最敏感（影响全部工具路径），改完必跑 selftest + test_package。
 - 部署侧（cordis.patch.yml 等）**本轮不动**，待开发仓库迁移完成、全绿后，单独一轮对齐部署路径。
