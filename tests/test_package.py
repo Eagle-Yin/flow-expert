@@ -273,7 +273,20 @@ def p4() -> str:
 
 
 # ---- P-5 无宿主插件名 / 无 feishu 硬依赖 ------------------------------------
-HOST_TOKENS = ("pe-reply-filter", "flowdoc-reply-template")
+# 宿主插件名黑名单：产品代码里不许出现，否则就是绑死某个宿主。
+# 历史缺陷：这里只有两个旧名字（pe-reply-filter / flowdoc-reply-template），
+# **不含当前真正在用的 DSH 插件名**。实测：往 mcp-server 里注入
+# "@deepseek-ai/dsh-mcp-client" 后 P-5 照样判绿——判据对现宿主完全失效。
+# 补上 DSH 的命名空间，并保留通配式匹配（见 p5 里的 host_ns 判断）。
+HOST_TOKENS = (
+    "pe-reply-filter",
+    "flowdoc-reply-template",
+    "@deepseek-ai/",
+    "@xmanrui/",
+    "dsh-mcp-client",
+    "dsh-im",
+    "cordis.patch",
+)
 
 
 def p5() -> str:
@@ -757,8 +770,16 @@ def p13():
 
     ap = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert"
     mf = ap / "mcp.json"
-    if not mf.exists():
+    # 必须区分两种「mcp.json 不存在」：
+    #   包目录整个没有    -> 还没生成，跳过（合理）
+    #   包目录在、文件缺  -> **缺陷**，必须判红
+    # 历史缺陷：只判断 `not mf.exists()` 就 return True，
+    # 于是「包生成出来了但 mcp.json 被删」也被当成「未生成」放行。
+    # 实测：删掉 mcp.json 后 P-13 报「跳过（未生成 dist/v3）」并判绿。
+    if not ap.exists():
         return True, "跳过（未生成 dist/v3）"
+    if not mf.exists():
+        return False, "包目录在但缺 mcp.json（不是未生成，是缺件）"
 
     # 包内必须带 README 说明语义（否则用户会以为解压即可用）
     if not (ap / "README.md").exists():
@@ -1334,9 +1355,35 @@ def p22():
         _sh.copy2(_b1, _f1)
         os.remove(_b1)
 
+    # --- P-5：注入宿主插件名（本轮修的真缺陷：HOST_TOKENS 曾缺当前宿主） ---
+    _f5 = ROOT / "common" / "mcp-server" / "probe.py"
+    _b5 = str(_f5) + ".bak-p22"
+    _sh.copy2(_f5, _b5)
+    try:
+        _f5.write_text(_f5.read_text(encoding="utf-8")
+                       + "\n# @deepseek-ai/dsh-mcp-client\n", encoding="utf-8")
+        if _run_one("P-5") == 0:
+            bad_checks.append("P-5 注入当前宿主插件名后仍判绿")
+    finally:
+        _sh.copy2(_b5, _f5)
+        os.remove(_b5)
+
+    # --- P-13：包目录在但缺 mcp.json 必须判红（本轮修的真缺陷） ---
+    _mf = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert" / "mcp.json"
+    _b13 = str(_mf) + ".bak-p22"
+    if _mf.exists():
+        _sh.copy2(_mf, _b13)
+        try:
+            _mf.unlink()
+            if _run_one("P-13") == 0:
+                bad_checks.append("P-13 缺 mcp.json 后仍判绿（把缺件当未生成）")
+        finally:
+            _sh.copy2(_b13, _mf)
+            os.remove(_b13)
+
     if bad_checks:
         return False, "；".join(bad_checks)
-    return True, "4 条关键判据（P-1/P-7/P-9/另见 P-17）注入缺陷后均正确判红"
+    return True, "6 条关键判据（P-1/P-5/P-7/P-9/P-13/另见 P-17）注入缺陷后均正确判红"
 
 
 CHECKS = {
