@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from datetime import datetime
 import os
 import re
 import sys
@@ -101,14 +102,29 @@ def _recent_token() -> str | None:
         d = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
-    best, best_at = None, ""
+    # 按**解析后的时间**挑最新，不按字符串比较。
+    # 历史缺陷：原用 `at >= best_at` 直接比字符串。两份注册表的时间格式
+    # 曾不一致（feishu_docs 是 "%Y-%m-%d %H:%M"，registry 是 ISO 带 T），
+    # 而 ' ' (32) < 'T' (84)——格式不同时比较结果与实际时间无关，只看格式。
+    # 现在写入端已统一 ISO，这里再做一次解析，兼容历史遗留的旧格式。
+    def _ts(s: str):
+        s = (s or "").strip()
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M",
+                    "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(s, fmt)
+            except ValueError:
+                continue
+        return datetime.min
+
+    best, best_at = None, datetime.min
     for _flow, ent in (d or {}).items():
         if not isinstance(ent, dict):
             continue
         tok = ent.get("doc") or ent.get("doc_token")
-        at = str(ent.get("updated") or "")
-        if tok and at >= best_at:
-            best, best_at = tok, at
+        _at = _ts(str(ent.get("updated") or ""))
+        if tok and _at >= best_at:
+            best, best_at = tok, _at
     return best
 
 

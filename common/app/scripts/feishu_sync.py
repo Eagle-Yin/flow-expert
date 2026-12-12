@@ -45,6 +45,10 @@ BASE = "https://open.feishu.cn/open-apis"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _paths import data_dir  # noqa: E402
 REG = os.path.join(data_dir("data"), "feishu_docs.json")
+# updated 统一用 ISO 8601（带 T、带秒），与 registry.json 一致。
+# 历史缺陷：这里是 "%Y-%m-%d %H:%M"（空格+无秒），而 registry 是
+# ISO 带 T。两份注册表的时间格式不同，任何跨表比较（如
+# _recent_token 的 at >= best_at 字符串排序）都不可靠。
 NOTE = os.path.join(data_dir("data"), "publish_note.json")
 sys.path.insert(0, os.path.join(os.path.expanduser("~"), "tools", "md2feishu"))
 
@@ -616,13 +620,13 @@ def main():
                 rename(tok, ent["doc"], "[旧版] " + (ent.get("title") or title))
             doc, url, ok = create_doc(tok, a.docx, title, owner)
             reg[flow] = {"doc": doc, "url": url, "title": title, "version": version,
-                         "updated": time.strftime("%Y-%m-%d %H:%M")}
+                         "updated": time.strftime("%Y-%m-%dT%H:%M:%S")}
             os.makedirs(os.path.dirname(REG), exist_ok=True)
             io.open(REG, "w", encoding="utf-8").write(json.dumps(reg, ensure_ascii=False, indent=1))
             stats["owner_ok"] = ok
             stats["doc"], stats["url"] = doc, url
     elif mode == "patch":
-        reg[flow] = dict(ent, version=version, updated=time.strftime("%Y-%m-%d %H:%M"))
+        reg[flow] = dict(ent, version=version, updated=time.strftime("%Y-%m-%dT%H:%M:%S"))
         io.open(REG, "w", encoding="utf-8").write(json.dumps(reg, ensure_ascii=False, indent=1))
         stats["doc"], stats["url"] = ent["doc"], ent.get("url", "")
 
