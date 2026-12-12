@@ -149,15 +149,60 @@ def main() -> int:
     ck("D-1", "文档存在且有标题", bool(title), "title=%s" % (title or "(空)"))
     ck("D-2", "有评审版本", bool(rev), "revision_id=%s" % rev)
 
-    # D-3..D-6 内容块
-    blk = _get(tok, "/docx/v1/documents/%s/blocks?page_size=500&document_revision_id=-1" % DOC)
-    items = ((blk.get("data") or {}).get("items") or []) if blk.get("code") == 0 else []
+    # D-3..D-6 内容块。
+    # **必须分页**：此前只拉一次 page_size=500 就不管了，而实际文档有 725 块，
+    # 于是第 6、7 章整个没被看到——D-3/D-4/D-5/D-9 全都在不完整的数据上判断。
+    # 线上「7 个标题块」其实是分页截断后的假数量（真实是 11 个标题）。
+    items = []
+    _pt = ""
+    while True:
+        _path = "/docx/v1/documents/%s/blocks?page_size=500&document_revision_id=-1" % DOC
+        if _pt:
+            _path += "&page_token=" + _pt
+        blk = _get(tok, _path)
+        if blk.get("code") != 0:
+            break
+        _d = blk.get("data") or {}
+        items += _d.get("items") or []
+        if not _d.get("has_more"):
+            break
+        _pt = _d.get("page_token") or ""
+        if not _pt:
+            break
     ck("D-3", "块数足够", len(items) > 100, "%d 块" % len(items))
 
     types = [i.get("block_type") for i in items]
     n_head = sum(1 for t in types if t in (3, 4, 5))
     n_tab = sum(1 for t in types if t in (31, 32))
+    # 标题块：不只数个数，还要**核对文字**。
+    # 飞书标题块文字在 heading1..9 的 elements 里（不是 text*），
+    # 按 text* 取会全空——我写提取函数时先踩了这个坑。
+    _byid = {i.get("block_id"): i for i in items}
+
+    def _elems(b):
+        out = []
+        for _k, _v in b.items():
+            if isinstance(_v, dict) and "elements" in _v:
+                for _el in (_v.get("elements") or []):
+                    _tr = _el.get("text_run") or {}
+                    if _tr.get("content"):
+                        out.append(_tr["content"])
+        return "".join(out)
+
+    h1_texts = [_elems(i) for i in items if i.get("block_type") == 3]
     ck("D-4", "含标题块", n_head >= 7, "%d 个标题块" % n_head)
+
+    # D-10 七段一级标题必须**内容正确且顺序正确**。
+    # D-4 只数个数：把标题全写成「xxx」也照样绿。
+    _want = ["1、业务定义与适用范围", "2、关键风险控制点", "3、业务流程设计",
+             "4、流程角色职责", "5、L5活动说明", "6、流程绩效指标", "7、支撑文件"]
+    _got = [t.strip() for t in h1_texts if t.strip()]
+    if not _got:
+        ck("D-10", "七段一级标题正确", False, "线上取不到 H1 文字（标题块结构变了？）")
+    else:
+        _ok = _got == _want
+        ck("D-10", "七段一级标题正确", _ok,
+           "一致" if _ok else "实得 %s" % _got[:4])
     ck("D-5", "含表格块", n_tab > 0, "%d 个表格块" % n_tab)
 
     # D-6 首个文字块非空
