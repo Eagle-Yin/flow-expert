@@ -23,9 +23,16 @@ DIST = PKG / "dist"
 
 
 def skill_version() -> str:
+    """产品版本号，唯一事实源 = CHANGELOG.md 第一条 ## x.y.z。
+
+    历史缺陷：这里曾读 packaging/engine.lock 的第一个 "version"，
+    那是**引擎版本**（3.2.0），不是产品版本，于是产出的 zip 名
+    与 emitters/emit.py 出的包名对不上（3.1.2 vs 3.1.0），
+    用户不知道该传哪个。现在两边统一读 CHANGELOG。
+    """
     try:
-        text = (PKG / "packaging" / "engine.lock").read_text(encoding="utf-8")
-        m = re.search(r'"version":\s*"([^"]+)"', text)
+        text = (PKG / "CHANGELOG.md").read_text(encoding="utf-8")
+        m = re.search(r"^##\s*([0-9]+\.[0-9]+\.[0-9]+)", text, re.M)
         return m.group(1) if m else "0"
     except Exception:
         return "0"

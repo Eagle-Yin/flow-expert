@@ -156,21 +156,33 @@ def emit_agent_plugins(out: Path, platform: str = "") -> dict:
 
 # ---------------------------------------------------------------- 发射物 B
 def emit_skill_zip(out: Path) -> dict:
-    """技能包 zip：解压后 **SKILL.md 直接位于根目录**（豆包/WorkBuddy 上传校验要求）。"""
+    """技能包 zip：所有条目必须落在 **process-expert/** 下。
+
+    为什么是这个结构（此前写错过）：宿主上传校验要求 zip 根目录是 `process-expert/`，
+    权威判据在 packaging/build_skill_zip.py 的 check()：
+        bad = [n for n in names if not n.startswith("process-expert/")]
+        if "process-expert/SKILL.md" not in names: FAIL
+        if bad: FAIL
+    历史缺陷：这里曾把 SKILL.md 放在 zip 根，产出 `*-skill-<ver>.zip`，
+    与 build_skill_zip.py 产出的 `process-expert-<ver>.zip`（SKILL.md 在
+    process-expert/ 下）**两套包名、两种结构**并存，用户不知道该传哪个。
+    现在统一：包名与结构都以 build_skill_zip.py 为准。
+    """
     out.mkdir(parents=True, exist_ok=True)
     ver = _version()
-    zp = out / ("%s-skill-%s.zip" % (PLUGIN_NAME, ver))
+    zp = out / ("%s-%s.zip" % (PLUGIN_NAME, ver))
     if zp.exists():
         zp.unlink()
     src = _skill_src()
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.write(src / "SKILL.md", "SKILL.md")
-        for p in sorted((src / "references").rglob("*")):
-            if p.is_file():
-                z.write(p, "references/" + p.relative_to(src / "references").as_posix())
+        for f in sorted(src.rglob("*")):
+            if not f.is_file():
+                continue
+            arc = "%s/%s" % (PLUGIN_NAME, f.relative_to(src).as_posix())
+            z.write(f, arc)
     with zipfile.ZipFile(zp) as z:
         names = z.namelist()
-    root_skill = "SKILL.md" in names
+    root_skill = ("%s/SKILL.md" % PLUGIN_NAME) in names
     return {"artifact": "skill_zip", "zip": str(zp), "version": ver,
             "entry_count": len(names), "skill_at_root": root_skill,
             "sha256": _sha256(zp)}

@@ -10,7 +10,8 @@ description: 流程诊断、流程梳理、写流程、SOP、流程文件、流�
 # 技能来源：优先用 packaging/build_skill_zip.py 打出的 dist/process-expert-<版本>.zip；
 # 本 skills/ 子目录为「微调版」占位，仅当豆包触发习惯需微调基准 SKILL 时填充。
 # 基准 SKILL 唯一事实源 = common/skill/process-expert/SKILL.md，微调不得改判据/方法。
-skill_source: dist/process-expert-latest.zip
+# 实际产物：dist/v3/skill/process-expert-3.1.2.zip（每次 emit 按版本号命名，没有 latest 别名）
+skill_source: dist/v3/skill/process-expert-3.1.2.zip
 
 # 连接器：STDIO，命令/参数/环境变量见 mcp.json；校验走 capabilities 工具比对 surface_sha256。
 connector: mcp.json

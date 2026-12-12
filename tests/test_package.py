@@ -511,6 +511,80 @@ def p10():
     return True, "发射物与源一致，无旧版残留"
 
 
+def p11():
+    """P-11 两个打包器必须产出同名同构的技能 zip。
+
+    为什么需要：emit.py 与 packaging/build_skill_zip.py 都能打技能包，
+    但实测发现它们产出**两套包名、两种目录结构**：
+      emit.py          -> process-expert-skill-3.1.0.zip，SKILL.md 在 zip 根
+      build_skill_zip  -> process-expert-3.1.2.zip，条目在 process-expert/ 下
+    而宿主上传校验（build_skill_zip.py check）要求后者。
+    用户面对两个包不知道该传哪个，传错就报「格式不符合规范」。
+
+    根因有二：
+      版本来源不同：emit 读 CHANGELOG，build_skill_zip 读 engine.lock 的
+                    engine.version（引擎版本 3.2.0，不是产品版本）
+      目录结构不同：一个把 SKILL.md 放根，一个放 process-expert/ 下
+    两处已统一。本项防回退。
+    """
+    import re as _re
+    import subprocess as _sp
+    import zipfile as _zip
+
+    problems = []
+
+    # 1) 版本必须来自 CHANGELOG 首条
+    cl = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    m = _re.search(r"^##\s*([0-9]+\.[0-9]+\.[0-9]+)", cl, _re.M)
+    want_ver = m.group(1) if m else None
+    if not want_ver:
+        return False, "CHANGELOG 里找不到版本号"
+
+    # 2) 两个打包器的产物名必须一致
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+           "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)}
+    _sp.run([sys.executable, "-X", "utf8", str(ROOT / "emitters" / "emit.py"),
+             "--kind", "skill_zip", "--out", str(ROOT / "dist" / "v3")],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=600, env=env)
+    _sp.run([sys.executable, "-X", "utf8", str(ROOT / "packaging" / "build_skill_zip.py")],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=600, env=env)
+
+    a = ROOT / "dist" / ("process-expert-%s.zip" % want_ver)
+    b = ROOT / "dist" / "v3" / "skill" / ("process-expert-%s.zip" % want_ver)
+    if not a.exists():
+        problems.append("build_skill_zip 未产出 %s" % a.name)
+    if not b.exists():
+        problems.append("emit.py 未产出 %s" % b.name)
+
+    # 3) 结构必须都是条目在 process-expert/ 下
+    for z in (a, b):
+        if not z.exists():
+            continue
+        try:
+            with _zip.ZipFile(z) as zf:
+                names = zf.namelist()
+        except Exception as e:
+            problems.append("%s 打不开：%s" % (z.name, e))
+            continue
+        bad = [n for n in names if not n.startswith("process-expert/")]
+        if bad:
+            problems.append("%s 有 %d 个条目不在 process-expert/ 下" % (z.name, len(bad)))
+        if "process-expert/SKILL.md" not in names:
+            problems.append("%s 缺 process-expert/SKILL.md" % z.name)
+
+    # 4) 不许留旧版本的 zip
+    olds = [x.name for x in (ROOT / "dist").rglob("*.zip")
+            if want_ver not in x.name]
+    if olds:
+        problems.append("dist 残留旧包 %s" % olds[:3])
+
+    if problems:
+        return False, "；".join(problems[:4])
+    return True, "两个打包器同为 process-expert-%s.zip，结构合规，无旧包" % want_ver
+
+
 CHECKS = {
 
 
@@ -524,6 +598,7 @@ CHECKS = {
     "P-8": ("文档数字与清单/判据一致", p8),
     "P-9": ("文档引用的文件都存在", p9),
     "P-10": ("发射物与源一致无旧版残留", p10),
+    "P-11": ("两个打包器输出一致", p11),
 }
 
 
