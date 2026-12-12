@@ -585,6 +585,69 @@ def p11():
     return True, "两个打包器同为 process-expert-%s.zip，结构合规，无旧包" % want_ver
 
 
+def p12():
+    """P-12 发出去的包必须可移植：不许含本机绝对路径。
+
+    为什么需要：agent-plugins 是发到别人机器上的包，里面 mcp.json
+    曾把 command 写死成 C:\\Users\\blues\\...\\Python313\\python.exe。
+    同一个文件里 args / cwd 已经用 ${PLUGIN_ROOT} 变量，command 却是本机绝对路径
+    —— 自己跟自己不一致，装到别的机器上必然启动失败。
+
+    区分两类发射物（都实测过）：
+      agent-plugins/  **跨平台包** → 不许有本机绝对路径，必须用 ${PLUGIN_ROOT}
+      connector/      **本机部署配置** → 允许绝对路径（README 已写明是本机用）
+    """
+    import json as _j
+    import re as _re
+
+    ap = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert"
+    if not ap.exists():
+        return True, "跳过（未生成 dist/v3）"
+
+    problems = []
+    # 本机绝对路径的特征：Windows 盘符路径 或 用户主目录
+    pat_local = _re.compile(r"[A-Za-z]:\\\\?Users\\\\|/Users/|/home/[^/]+/|\\\\blues\\\\", _re.I)
+
+    for name in ("mcp.json", "plugin.json"):
+        f = ap / name
+        if not f.exists():
+            problems.append("缺 %s" % name)
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        if pat_local.search(text):
+            problems.append("%s 含本机绝对路径" % name)
+        # mcp.json 的 command 必须是裸解释器名或占位符，不能是绝对路径
+        if name == "mcp.json":
+            try:
+                d = _j.loads(text)
+                servers = (d.get("mcpServers") or {})
+                for sname, sv in servers.items():
+                    cmd = str(sv.get("command") or "")
+                    if _re.match(r"^([A-Za-z]:|/|\\\\)", cmd):
+                        problems.append("command 是绝对路径：%s" % cmd[:40])
+                    if not sv.get("cwd"):
+                        problems.append("缺 cwd")
+            except Exception as e:
+                problems.append("mcp.json 解析失败：%s" % e)
+
+    # 技能文件里也不该出现本机路径。
+    # 但 CHANGELOG.md 是历史记录，里面提到「当年踩过的坑用的是什么路径」
+    # 属于事实陈述，不是配置错误 —— 排除它，否则判据会制造假红。
+    for f in ap.rglob("*.md"):
+        if f.name in ("CHANGELOG.md", "LICENSE"):
+            continue
+        try:
+            if pat_local.search(f.read_text(encoding="utf-8", errors="replace")):
+                problems.append("%s 含本机绝对路径" % f.name)
+        except Exception:
+            pass
+
+    if problems:
+        uniq = sorted(set(problems))
+        return False, "；".join(uniq[:4])
+    return True, "agent-plugins 包不含本机绝对路径，command 用裸解释器名"
+
+
 CHECKS = {
 
 
@@ -599,6 +662,7 @@ CHECKS = {
     "P-9": ("文档引用的文件都存在", p9),
     "P-10": ("发射物与源一致无旧版残留", p10),
     "P-11": ("两个打包器输出一致", p11),
+    "P-12": ("发行包可移植无本机路径", p12),
 }
 
 

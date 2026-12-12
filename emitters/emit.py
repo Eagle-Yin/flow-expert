@@ -135,7 +135,13 @@ def emit_agent_plugins(out: Path, platform: str = "") -> dict:
         "mcpServers": {
             "flow-expert": {
                 "type": "stdio",
-                "command": _python(),
+                # command 只写裸解释器名 "python"，不写本机绝对路径。
+                # 这个包是**发出去的跨平台包**，装到别人机器上时
+                # C:\\Users\\<某人>\\...\\python.exe 根本不存在。
+                # 同一个文件里 args/cwd 已经用了 ${PLUGIN_ROOT} 变量，
+                # command 却写死绝对路径——自己跟自己不一致。
+                # 需要绝对路径的是 connector.json（本机部署配置），不是这里。
+                "command": "python",
                 "args": ["-X", "utf8", "${PLUGIN_ROOT}/common/mcp-server/server.py"],
                 "env": {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
                 "cwd": "${PLUGIN_ROOT}",
