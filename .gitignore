@@ -67,7 +67,16 @@ tests/.tmp*
 *.old
 *.orig
 *~
+# 临时脚本（下划线开头的散装脚本）
+# 注意：不能写成裸的 _*.py —— 它会连 __init__.py 和 _paths.py 这类
+# **真正的源码**一起忽略掉。实测后果：干净 clone 下来缺 3 个核心文件
+# （_paths.py、adapters/__init__.py、adapters/delivery/__init__.py），
+# 产品直接 ModuleNotFoundError / ImportError 跑不起来。
 _*.py
+!__init__.py
+!_paths.py
+!**/__init__.py
+!**/_paths.py
 *.png
 *.docx
 *.svg
