@@ -1729,7 +1729,38 @@ def p28():
     missing = [k for k in ("stage", "reason", "hint") if not r.get(k)]
     if missing:
         return False, "失败但缺 %s（说明承诺了这三个字段）" % missing
-    return True, "失败返回含 stage=%r，reason/hint 均非空" % (r.get("stage"),)
+
+    # 不只查 doc_publish：**所有**工具的失败返回都必须给这三字段。
+    # 历史问题：doc_publish 有（4 条路径里只有 1 条兑现），其他工具全没有 ——
+    # 同一个产品两套失败形状，模型只能用两套逻辑判错。
+    others = [
+        ("figure_build", lambda: srv.figure_build(spec="C:/__p28_no_spec__.json")),
+        ("read_process_doc", lambda: srv.read_process_doc("__p28_no__.md")),
+        ("search_process_docs", lambda: srv.search_process_docs("")),
+        ("write_process_doc", lambda: srv.write_process_doc(
+            "员工调动流程/README.md", "x")),
+        ("link_render", lambda: srv.link_render("__p28_bad__")),
+    ]
+    bad = []
+    n_ok = 1
+    for name, fn in others:
+        try:
+            rr = fn()
+        except Exception as e:
+            bad.append("%s 实调异常：%s" % (name, str(e)[:40]))
+            continue
+        if not isinstance(rr, dict) or rr.get("ok") is not False:
+            continue                      # 该场景恰好没失败，跳过
+        miss2 = [k for k in ("stage", "reason", "hint") if not rr.get(k)]
+        if miss2:
+            bad.append("%s 失败缺 %s" % (name, miss2))
+        else:
+            n_ok += 1
+
+    if bad:
+        return False, "；".join(bad[:4])
+    return True, "%d 个工具的失败返回均含 stage/reason/hint（doc_publish stage=%r）" % (
+        n_ok, r.get("stage"))
 
 
 CHECKS = {

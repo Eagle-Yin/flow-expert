@@ -135,6 +135,23 @@ def tool_surface() -> dict:
 
 
 # ---- 公共工具 ---------------------------------------------------------------
+def _fail(error: str, stage: str = "", hint: str = "") -> dict:
+    """统一的失败返回：任何工具失败都必须给 stage / reason / hint。
+
+    历史问题：doc_publish 的说明承诺了这三个字段（且 4 条失败路径只有 1 条兑现），
+    而其他工具的失败返回只给一个 error。同一个产品里两套失败形状，
+    模型只能用两套逻辑判错 —— 于是「ok=false 就猜是权限问题」的老毛病反复出现。
+    """
+    return {
+        "ok": False,
+        "error": error,
+        "stage": stage or "failed",
+        "reason": str(error)[:500],
+        "hint": hint or ("按 reason 修正后重试；可用 prepare_status 看前置条件。"
+                         "不要归因为沙箱权限或文件只读，除非 reason 明说。"),
+    }
+
+
 def _run(script: Path, args: list[str], cwd: Path, extra_env: dict | None = None) -> dict:
     if not script.exists():
         return {"ok": False, "error": "脚本不存在: %s" % script}
@@ -169,6 +186,33 @@ def _run(script: Path, args: list[str], cwd: Path, extra_env: dict | None = None
         res["stdout"] = out[-4000:]
     if r.stderr:
         res["stderr"] = (r.stderr or "")[-4000:]
+
+    # 统一失败契约：**所有**走 _run 的脚本类工具，失败时都要给
+    # stage / reason / hint 三字段。
+    # 历史问题：doc_publish 在说明里承诺了这三个字段（4 条失败路径只有 1 条兑现，已修），
+    # 但其他工具失败时只给一个 error —— 同一个产品里失败处理方式不一致，
+    # 模型只能用两套逻辑判错。在这里统一兜住，一处改动全局生效。
+    if not res.get("ok") and "stage" not in res:
+        _d = res.get("data") or {}
+        if script.exists():
+            _name = script.stem
+        else:
+            _name = "unknown"
+        res["stage"] = str(_d.get("stage") or "script-failed")[:60]
+        _reason = (_d.get("reason") or _d.get("error") or res.get("error")
+                   or (res.get("stderr") or "")[-300:] or "脚本未给出原因")
+        res["reason"] = str(_reason)[:500]
+        # 区分「脚本跑不起来」与「业务不合格」——两者处置完全不同
+        if res.get("exit_code") not in (0, None) and not _d:
+            res["hint"] = ("脚本 %s 本身没跑通（退出码 %s）。先看 stderr，"
+                           "多为数据缺件或参数错，**不是**沙箱权限问题。"
+                           % (_name, res.get("exit_code")))
+        elif _d.get("issues"):
+            res["hint"] = ("数据不合格（%d 条）：按 data.issues 逐条修数据后重跑，"
+                           "不要为刷绿放宽判据。" % len(_d.get("issues") or []))
+        else:
+            res["hint"] = ("按 reason 修正后重试；可用 prepare_status 看前置条件。"
+                           "不要归因为沙箱权限或文件只读，除非 reason 明说。")
     return res
 
 
@@ -264,7 +308,7 @@ def search_process_docs(
       truncated=true 表示命中过多被截断，需要收窄 query。"""
     LIBRARY.mkdir(parents=True, exist_ok=True)
     if not query:
-        return {"ok": False, "error": "query 不能为空"}
+        return _fail("query 不能为空", "bad-arg", "query 必填；给一个具体的子串。")
     try:
         base = _safe(LIBRARY, subdir)
     except ValueError as e:
@@ -304,9 +348,11 @@ def read_process_doc(
     except ValueError as e:
         return {"ok": False, "error": str(e)}
     if not p.is_file():
-        return {"ok": False, "error": "文件不存在: %s" % path}
+        return _fail("文件不存在: %s" % path, "not-found",
+                     "先跑 list_process_docs 或 search_process_docs 拿准确路径，不要猜。")
     if p.stat().st_size > 1 << 20:
-        return {"ok": False, "error": "文件超过 1 MiB，请分片读取"}
+        return _fail("文件超过 1 MiB，请分片读取", "too-large",
+                     "文件过大；请用 search_process_docs 定位片段，或让用户提供更小的文件。")
     return {"ok": True, "path": path,
             "content": p.read_text(encoding="utf-8", errors="replace")}
 
@@ -332,7 +378,8 @@ def write_process_doc(
     except ValueError as e:
         return {"ok": False, "error": str(e)}
     if p.exists() and not overwrite:
-        return {"ok": False, "error": "文件已存在（需 overwrite=true）: %s" % path}
+        return _fail("文件已存在（需 overwrite=true）: %s" % path, "exists",
+                     "确需覆盖请显式传 overwrite=true；要留历史可在 name 里带日期。")
     p.parent.mkdir(parents=True, exist_ok=True)
     # newline="" 保证落盘字节与入参一致（不被 Windows 改成 CRLF），跨平台可复现
     p.write_text(content, encoding="utf-8", newline="")
@@ -622,11 +669,13 @@ def figure_build(
         except ValueError as e:
             return {"ok": False, "error": str(e)}
     if not spec_p.exists():
-        return {"ok": False, "error": "spec 不存在: %s" % spec}
+        return _fail("spec 不存在: %s" % spec, "not-found",
+                     "先确认 spec 路径；规范 spec 由 figure_build 前的出图准备生成。")
     try:
         _spec = json.loads(spec_p.read_text(encoding="utf-8"))
     except Exception as e:
-        return {"ok": False, "error": "spec 无法解析: %s" % e}
+        return _fail("spec 无法解析: %s" % e, "bad-spec",
+                     "spec 必须是合法 JSON，含 nodes/edges/groups；按报错位置修。")
     l4 = ((_spec.get("meta") or {}).get("name") or "").strip()
 
     out = Path(outdir) if outdir else (DATA / "output" / "figure")
