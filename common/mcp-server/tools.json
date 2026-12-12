@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "2a63af3b612c778c803acd0e1c3c5174414617cb40b9240e98d869ace5e39ae0",
+  "surface_sha256": "da28381838ab8ce5205020e137c8ad04bc4cc563629b18ed98d5ae1782654a99",
   "tools": [
     {
       "name": "capabilities",
@@ -191,7 +191,7 @@
     },
     {
       "name": "prepare_status",
-      "description": "出稿前自检：现在能不能出稿、卡在哪一步、下一步该做什么。\n\n为什么需要这个工具：\n    出稿与交付都有前置闸门（人工确认、数据一致性、图形对账）。闸门关着时，\n    `doc_build` / `doc_publish` 只会返回一句失败原因，模型容易据此**自行推测**\n    （例如误判成沙箱权限不足），进而去找「写源表」这类绕过路径。\n    本工具把「还差什么」一次性列清，给出可执行的下一步，**避免任何推测**。\n\n返回字段：\n    ready        : true 表示现在可以直接 doc_build / doc_publish\n    stage        : 当前卡在哪个阶段（空 = 未卡）\n    blockers[]   : 每个阻塞项的 {step, what, affects, fix, owner}\n                   owner=human 表示必须由业务定稿人操作，模型代办无效\n    next_action  : 一句话的下一步\n    checks{}     : 各前置条件的实测结果\n",
+      "description": "出稿前自检：现在能不能出稿、卡在哪一步、下一步该做什么。\n\n为什么需要这个工具：\n    出稿与交付都有前置闸门（人工确认、数据一致性、图形对账）。闸门关着时，\n    `doc_build` / `doc_publish` 只会返回一句失败原因，模型容易据此**自行推测**\n    （例如误判成沙箱权限不足），进而去找「写源表」这类绕过路径。\n    本工具把「还差什么」一次性列清，给出可执行的下一步，**避免任何推测**。\n\n返回字段：\n    ok           : 本工具调用是否成功（诊断完成即为 true；恒 true，除非异常）\n    ready        : true 表示现在可以直接 doc_build / doc_publish\n    stage        : 当前卡在哪个阶段（空 = 未卡）\n    blockers[]   : 每个阻塞项的 {step, what, affects, fix, owner}\n                   owner=human 表示必须由业务定稿人操作，模型代办无效\n    next_action  : 一句话的下一步\n    checks{}     : 各前置条件的实测结果\n",
       "input_schema": {
         "properties": {},
         "title": "prepare_statusArguments",

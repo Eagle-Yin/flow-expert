@@ -1763,6 +1763,67 @@ def p28():
         n_ok, r.get("stage"))
 
 
+def p29():
+    """P-29 所有工具的返回值顶层都必须有 ok 字段。
+
+    为什么需要：其余 16 个工具都用 ok 表示「调用是否正常完成」，唯独
+    prepare_status 只有 ready/stage、没有 ok。实测把它丢给通用判据，
+    会被读成 ok=False（即「失败」）—— 但它其实诊断得很成功，只是发现有
+    1 条 advisory。
+
+    语义要分清：
+        ok    = 本工具调用成功（诊断完成）  → 恒 true
+        ready = 现在能不能直接出稿          → 可能 false
+    两个字段说的是不同的事，缺任何一个模型都会误判。
+
+    判据：逐个实调无副作用的工具，返回值顶层必须含 ok 且为 bool。
+    """
+    import os as _os
+    import sys as _sys
+
+    mcpdir = ROOT / "common" / "mcp-server"
+    for p_ in (str(mcpdir), str(ROOT)):
+        if p_ not in _sys.path:
+            _sys.path.insert(0, p_)
+    _os.environ.setdefault("PLUGIN_ROOT", str(ROOT))
+    _os.environ.setdefault("PROCESS_ROOT", str(ROOT))
+    _os.environ.setdefault("PLUGIN_DATA", str(DEPLOY))
+    _os.environ.setdefault("DATA_ROOT", str(DEPLOY))
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+    except Exception as e:
+        return False, "载入 server 失败：%s" % str(e)[:80]
+
+    calls = [
+        ("capabilities", lambda: srv.capabilities()),
+        ("prepare_status", lambda: srv.prepare_status()),
+        ("doc_validate", lambda: srv.doc_validate()),
+        ("link_check", lambda: srv.link_check()),
+        ("link_render", lambda: srv.link_render("all")),
+        ("list_process_docs", lambda: srv.list_process_docs()),
+        ("search_process_docs", lambda: srv.search_process_docs("流程")),
+        ("figure_status", lambda: srv.figure_status(srv._flow_name(""))),
+    ]
+    bad = []
+    for name, fn in calls:
+        try:
+            r = fn()
+        except Exception as e:
+            bad.append("%s 实调异常：%s" % (name, str(e)[:40]))
+            continue
+        if not isinstance(r, dict):
+            bad.append("%s 返回不是 dict" % name)
+        elif "ok" not in r:
+            bad.append("%s 缺 ok 字段（keys=%s）" % (name, sorted(r.keys())[:5]))
+        elif not isinstance(r.get("ok"), bool):
+            bad.append("%s 的 ok 不是 bool" % name)
+
+    if bad:
+        return False, "；".join(bad[:4])
+    return True, "%d 个工具的返回值都含 bool 型 ok 字段" % len(calls)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1792,6 +1853,7 @@ CHECKS = {
     "P-26": ("工具说明写明返回值", p26),
     "P-27": ("说明承诺的字段都返回", p27),
     "P-28": ("失败必给 stage/reason/hint", p28),
+    "P-29": ("返回值都有 ok 字段", p29),
 }
 
 def main() -> int:

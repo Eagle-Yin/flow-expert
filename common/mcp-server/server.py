@@ -995,6 +995,7 @@ def prepare_status() -> dict:
         本工具把「还差什么」一次性列清，给出可执行的下一步，**避免任何推测**。
 
     返回字段：
+        ok           : 本工具调用是否成功（诊断完成即为 true；恒 true，除非异常）
         ready        : true 表示现在可以直接 doc_build / doc_publish
         stage        : 当前卡在哪个阶段（空 = 未卡）
         blockers[]   : 每个阻塞项的 {step, what, affects, fix, owner}
@@ -1081,7 +1082,13 @@ def prepare_status() -> dict:
         next_action = "可以直接 doc_build / doc_publish"
         stage = ""
 
-    return {"ready": ready, "stage": stage, "advisories": advices,
+    # 补 ok 字段：其余 16 个工具都以 ok 表示「调用是否正常完成」，本工具
+    # 只有 ready/stage，模型会把它当成失败（实测：把返回值丢给通用判据，
+    # 得到 ok=False 的结论）。**语义区分**：
+    #   ok    = 本工具调用成功（诊断完成）—— 恒为 true
+    #   ready = 现在能不能直接出稿 —— 可能 false（有闸门/有提示）
+    # 两者说的是不同的事，不能只留一个。
+    return {"ok": True, "ready": ready, "stage": stage, "advisories": advices,
             "next_action": next_action, "checks": checks,
             "note": ("禁止用 pwsh 直接跑产品脚本、禁止改写 assets/ 下的模板："
                      "出稿只读模板 + 读数据根数据，写产物到数据根 output/。"
