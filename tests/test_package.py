@@ -137,6 +137,18 @@ def p3() -> str:
         shutil.rmtree(app)
     shutil.copytree(ROOT / "common" / "app", app, ignore=IGNORE)
 
+    # 干净 clone 下 common/app/data 是空的（真实数据不进版本库）。
+    # 产品自检需要这些输入文件，用 packaging/examples 里的示例补齐，
+    # 否则 P-3 在干净机器上必然红——那是环境缺失，不是产品缺陷。
+    exdir = ROOT / "packaging" / "examples"
+    datadir = app / "data"
+    if exdir.is_dir():
+        datadir.mkdir(parents=True, exist_ok=True)
+        for f in exdir.glob("*.example.json"):
+            target = datadir / f.name.replace(".example.json", ".json")
+            if not target.exists():
+                shutil.copy2(f, target)
+
     # 技能侧：装到临时 home，供同步闸真比对
     home = TMP / "host"
     profile = home / "profiles" / "pe" / "skills" / "process" / "flow-doc"
