@@ -30,9 +30,14 @@
 ```bash
 cd flow-expert
 python -m pip install -r common/mcp-server/requirements.txt
+python packaging/sync_from_source.py   # **必做**：从唯一源同步引擎/程序层/技能
 python common/mcp-server/selftest.py   # 预检：真实 stdio 握手 + 清单比对 + 空根对照
-python tests/test_package.py           # 全量验收 P-1…P-8
+python tests/test_package.py           # 全量验收 P-1…P-10
 ```
+
+> **第 3 步不能省。** 仓库里的 `common/engine`、`common/app`、`common/skill` 是从
+> 唯一源同步来的产物，干净 clone 的首次状态与 `packaging/engine.lock` 对不上，
+> 跳过它 `test_package.py` 会在 P-1 报「锁与唯一源不一致」。
 
 启动连接器（stdio，供宿主拉起）：
 

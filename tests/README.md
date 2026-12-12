@@ -2,6 +2,9 @@
 
 入口：`python -X utf8 tests/test_package.py`（任一红退出码 1；可选参数只跑某条，如 `P-4`）。
 
+> **干净 clone 先跑一次 `python packaging/sync_from_source.py`。** 仓库里的引擎/程序层/技能
+> 是从唯一源同步的产物，首次状态与 `engine.lock` 对不上，跳过它 P-1 必红。
+
 ## 分层（按验证对象，均落在 `test_package.py` 的 P-1…P-8）
 
 | 层 | 对应检查 | 验证什么 |
