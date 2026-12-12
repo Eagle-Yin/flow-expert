@@ -39,6 +39,37 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("PLUGIN_ROOT") or os.environ.get("PROCESS_ROOT")
             or Path(__file__).resolve().parents[1])
+
+
+def _deploy_root() -> Path | None:
+    """定位**部署数据根**（真实数据所在），不依赖调用者的环境变量。
+
+    为什么需要：门禁常在干净 shell 里跑，没有 PLUGIN_DATA/DATA_ROOT。
+    回退到代码根里的 data/spec 是历史副本，会造出「模板 18 活动 / 数据 15 活动」
+    的错配，让闸门误判产品没跑起来。
+    探测顺序：环境变量 → 宿主默认工作区约定 → 同级的 *-run 目录。
+    """
+    def _is_inside_code_root(p: Path) -> bool:
+        """代码根内部的路径不算部署根——那是历史副本，不是真实数据。"""
+        try:
+            p.resolve().relative_to(ROOT.resolve())
+            return True
+        except ValueError:
+            return False
+
+    for key in ("PLUGIN_DATA", "DATA_ROOT"):
+        v = os.environ.get(key)
+        if v and (Path(v) / "data").is_dir() and not _is_inside_code_root(Path(v)):
+            return Path(v)
+    home = Path.home()
+    cands = [
+        home / ".dsh" / "im" / "process-expert-run",
+        home / ".dsh" / "process-expert-run",
+    ]
+    for c in cands:
+        if (c / "data").is_dir():
+            return c
+    return None
 SCRIPTS = ROOT / "common" / "app" / "scripts"
 PY = sys.executable
 
@@ -135,27 +166,64 @@ def run_pipeline() -> tuple[bool, str]:
                 shutil.copytree(src, data_root / sub, dirs_exist_ok=True)
         for sub in ("data", "spec", "figures", "rendered", "output", "library"):
             (data_root / sub).mkdir(parents=True, exist_ok=True)
+        # 数据来源优先级：部署根（真实数据）> 代码根（历史副本）。
+        # 代码根里的 data 是陈旧副本，用它会造出「模板 18 活动 / 数据 15 活动」
+        # 的错配，让闸门误判产品跑不起来。
         copied = 0
-        if (code_app / "data").is_dir():
-            for jf in (code_app / "data").glob("*.json"):
+        _dr = _deploy_root()
+        deploy = str(_dr) if _dr else None
+        src_data = None
+        if deploy:
+            cand = Path(deploy) / "data"
+            if cand.is_dir() and any(cand.glob("*.json")):
+                src_data = cand
+        if src_data is None and (code_app / "data").is_dir():
+            src_data = code_app / "data"
+        if src_data is not None:
+            for jf in src_data.glob("*.json"):
                 if ".bak" in jf.name:
                     continue
                 shutil.copy2(jf, data_root / "data" / jf.name)
                 copied += 1
         log.append("data复制=%d" % copied)
-        if (code_app / "spec").is_dir():
+        # spec 同样取部署根（真实图数据），代码根那份是历史副本
+        src_spec = None
+        if deploy:
+            cand = Path(deploy) / "spec"
+            if cand.is_dir() and any(cand.glob("*.json")):
+                src_spec = cand
+        if src_spec is None and (code_app / "spec").is_dir():
+            src_spec = code_app / "spec"
+        if src_spec is not None:
             n = 0
-            for sp in (code_app / "spec").glob("*.json"):
+            for sp in src_spec.glob("*.json"):
                 if ".bak" in sp.name:
                     continue
                 shutil.copy2(sp, data_root / "spec" / sp.name)
                 n += 1
             log.append("spec复制=%d" % n)
 
+        # 本闸验的是「运行时写不写代码根」，不是「业务定稿人签没签」。
+        # 临时根里置 step3 已确认，避免被人工确认闸挡住而误判成「链路没跑」。
+        _h = data_root / "data" / "hitl_state.json"
+        try:
+            _st = json.loads(_h.read_text(encoding="utf-8")) if _h.exists() else {}
+            _st["step3_confirmed"] = {"confirmed": True,
+                                      "confirm_by": "M11 分离闸（临时）",
+                                      "confirmed_at": "2026-01-01T00:00:00",
+                                      "scope": ["第 3 步 定义+场景+图"]}
+            _h.write_text(json.dumps(_st, ensure_ascii=False, indent=2), encoding="utf-8")
+            log.append("hitl=临时置确认")
+        except Exception as e:
+            log.append("hitl EXC %s" % type(e).__name__)
+
         env = {**os.environ,
                "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                "DATA_ROOT": str(data_root), "PLUGIN_DATA": str(data_root),
-               "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)}
+               "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+               # 图形引擎位置必须显式给，否则临时数据根下找不到引擎、
+               # 图刷新失败会让链路半途而废（rc 仍是 0，产物却没落地）
+               "PELINT_SRC": str(ROOT / "common" / "engine" / "pelint-flow")}
         steps = [
             ("render_docx", [PY, "-X", "utf8",
                              str(code_app / "scripts" / "render_docx.py"), "-o", str(out)]),
@@ -171,6 +239,8 @@ def run_pipeline() -> tuple[bool, str]:
                                    encoding="utf-8", errors="replace", timeout=600)
                 rc_map[name] = r.returncode
                 log.append("%s rc=%d" % (name, r.returncode))
+                if r.returncode not in (0,):
+                    log.append("%s 输出:%s" % (name, ((r.stdout or "") + (r.stderr or ""))[-300:]))
             except Exception as e:
                 log.append("%s EXC %s: %s" % (name, type(e).__name__, str(e)[:120]))
         if out.exists():
