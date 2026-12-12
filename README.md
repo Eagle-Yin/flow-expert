@@ -16,7 +16,7 @@
 | MCP 连接器 | `common/mcp-server/` | `server.py` 17 个工具（流程库 5 + 流水线 6 + 图引擎 2 + 交付回复 2 + 前置自检 1 + 元信息 1） |
 | schema | `common/schema/` | 工具入参/出参 schema 唯一事实源（指向 `tools.json`） |
 | 模板 | `common/templates/` | 流程文件标准模板（指向 `common/app/assets/`） |
-| 程序层 | `common/app/` | 出稿、结构校验、支撑文件、图文对账、错题集与四道门禁 |
+| 程序层 | `common/app/` | 出稿、结构校验、支撑文件、图文对账、错题集与质量自检 |
 | 图引擎 | `common/engine/pelint-flow/` | spec → 泳道图 PNG + 走线数据；51 条机械审图判据（A01–A51） |
 | 交付后端 | `adapters/delivery/` | `localfs`（默认）/ `feishu`（可选）；一条流程绑定一个渠道 |
 | 宿主适配 | `adapters/doubao/` `adapters/workbuddy/` | 豆包/WorkBuddy 纯配置（manifest.yaml + mcp.json + 微调技能），无独立代码 |
@@ -129,7 +129,7 @@ python packaging/build_skill_zip.py --check   # 校验 zip 结构（YAML 头 / r
 
 - 飞书后端需要可用的 `common/app/scripts/feishu_sync.py` 运行环境（`docx_import` 等依赖），离线环境请用 `localfs`。
 - 图引擎需 PIL 渲染 PNG；无图形环境时可用 `flowaudit` 直接审已有走线数据。
-- 现役门禁脚本中保留了 `HERMES_HOME` 变量名作为**可选回退**；宿主目录不存在时自动使用包内 `common/app/skill`，不依赖外部 Hermes 安装。
+- 宿主目录由 `host_paths.py` 单点解析；宿主目录不存在时自动使用包内回退，不依赖任何外部安装。
 
 ## 9. 许可
 

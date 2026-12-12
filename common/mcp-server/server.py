@@ -546,7 +546,7 @@ def figure_build(spec: str, outdir: str = "") -> dict:
 def figure_audit(outdir: str) -> dict:
     """跑图形判据，返回 pass/fail 两整数与判据明细。
 
-    判据条数以实跑为准（不写死数字，见 capabilities 与 packaging/check_magic_numbers.py）。
+    判据条数以实跑为准（不写死数字，见 capabilities 返回值）。
     """
     d = Path(outdir)
     if not d.exists():

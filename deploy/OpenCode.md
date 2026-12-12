@@ -135,7 +135,7 @@ MCP_TRANSPORT=http MCP_PORT=8787 python common/mcp-server/server.py
 
 ## 5. 权限说明（主动披露）
 
-- 连接器自己用 `subprocess` 调包内脚本（出稿/审图/门禁），**不需要** OpenCode 额外放开 shell 权限。
+- 连接器自己用 `subprocess` 调包内脚本（出稿/审图/自检），**不需要** OpenCode 额外放开 shell 权限。
 - 只有当你让 agent 在终端跑 `tests/test_package.py`、`packaging/sync_from_source.py` 时，才需要 shell 白名单允许 `python *`（或对应的绝对解释器路径）。
 - 包内没有网络外呼；飞书后端是可选项，凭证由你自己提供，不写入本包。
 

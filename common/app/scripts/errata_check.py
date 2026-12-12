@@ -210,7 +210,7 @@ def check_support_fill():
     need("spec_sketch" in r3 and "advise(" in r3, "E96",
          "骨架落盘后未走「随稿提示」通道（补边提示会丢失或误阻断）",
          "render_docx 里 spec 不存在时 build_sketch 落盘骨架，advise() 登记补边提示，继续出稿")
-    # 事实源一致性闸（L1 教训机器化）：守卫 fact_check.py 在位且扫全关键文档，避免「门禁写进 AGENTS 但没落代码」的空转
+    # 事实源一致性闸（L1 教训机器化）：守卫 fact_check.py 在位且扫全关键文档，避免「规则写进文档但没落代码」的空转
     fc = read(PKG / "scripts" / "fact_check.py")
     need("def main" in fc and "DOC_FILES" in fc, "E97",
          "事实源一致性闸不在位", "fact_check.py 动态推实态，扫描 docs/skill/README 手写判据数/版本号")

@@ -77,7 +77,7 @@ flow-expert/                       # 跨平台仓库（开发态，git）
 ## 4. 关键兼容性约束（迁移时不得破坏）
 
 - **P-1…P-8 验收全绿**是硬门槛：迁移后 `tests/test_package.py` 必须仍 `RESULT PASS (0 红)`。
-- **P-5 门禁**：`common/` 与 `skill/` 不得出现 `feishu`/`豆包`/`doubao`/`workbuddy`/`hermes`/`dsh` 字眼。
+- **P-5 跨平台纯净**：`common/` 与 `skill/` 不得出现具体宿主平台名（由功能自检守）。
 - **`sync_from_source.py` 的路径映射要同步改**：它现在把 flow-doc 同步到 `app/`、`engine/`、`skill/`，迁移后要同步到 `common/app/`、`common/engine/`、`common/skill/`。
 - **`plugin/server.py` 的路径假设要同步改**：`ROOT`（=代码根）与 `DATA`（=数据根）的推导，从「`parents[1]`=包根」改为「`parents[1]`=仓库根，`common/mcp-server/` 上两级」。
 - **dsh 部署配置（`cordis.patch.yml`、`workspaces.json`）指向的 `plugin/server.py` 路径要改**到 `common/mcp-server/server.py`（但这属于「部署」侧，与开发仓库分离——本轮只改开发仓库，部署配置单列）。

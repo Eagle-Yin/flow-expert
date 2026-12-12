@@ -2,7 +2,7 @@
 """生成/校验 common/mcp-server/tools.json（工具面快照）。
 
 工具面的唯一事实源是 common/mcp-server/server.py 的 MCP 注册表；本脚本只把注册表导出成
-可提交的快照，供自检、验收、部署验证与文档数字门禁读取，避免多处手写清单。
+可提交的快照，供自检、验收、部署验证与文档数字自检读取，避免多处手写清单。
 
 用法：
     python packaging/gen_tools_manifest.py --write   # 重新生成

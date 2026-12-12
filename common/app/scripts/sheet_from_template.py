@@ -88,7 +88,7 @@ def tok() -> str:
     """按需取 tenant_access_token。
 
     不要写成模块级常量：导入期就发网络请求会让「只是 import 一下」的调用
-    （如门禁扫源码）因为缺凭证直接崩，掩盖真正原因。
+    （如自检扫源码）因为缺凭证直接崩，掩盖真正原因。
     """
     global _TOK
     if _TOK is None:

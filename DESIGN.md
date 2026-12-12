@@ -27,7 +27,7 @@
 | 血统 | 有什么 | 取什么 | 不取什么 |
 |---|---|---|---|
 | 上一代 `process-expert-doubao`（2026-11） | 跨平台部署已实测：skill zip、STDIO 连接器、5→20 个流程库工具、`verify_connector.py`、部署手册 | 部署形态、连接器字段与三个坑、流程库 5 工具、`MCP_TRANSPORT` 双传输 | 旧的 12 段模板与旧判据；与现役 47 判据冲突的方法层内容 |
-| 现役 `projects/flow-doc` + `tools/pelint-flow`（2026-12） | 49 判据引擎 v3.1.4、docx 生成器、6 个 flow-doc 工具、四道 commit 门禁、合成沙箱、错题集 91 条、定位闸 | 全部判据与生成器、四道门禁、沙箱与反向验证、references 方法层 | 对 Hermes 渠道/飞书注册表的硬编码；对宿主插件的依赖 |
+| 现役 `projects/flow-doc` + `tools/pelint-flow`（2026-12） | 49 判据引擎 v3.1.4、docx 生成器、6 个 flow-doc 工具、四道提交前自检、合成沙箱、错题集 91 条、定位闸 | 全部判据与生成器、四道质量自检、沙箱与反向验证、references 方法层 | 对 Hermes 渠道/飞书注册表的硬编码；对宿主插件的依赖 |
 
 **铁律：现役 `flow-doc` 仍是唯一事实源。** 跨平台包不手写第二份判据，由 `packaging/sync_from_source.py` 从唯一源同步并写 `engine.lock`（版本+哈希），同步后校验 `VERSION=3.1.4`、`fa_checks_b.py` 含 A49。
 
@@ -109,13 +109,13 @@ flow-expert/
 |---|---|---|
 | P-1 | `engine.lock` 的 VERSION/哈希与唯一源一致；`VERSION=3.1.4`、`fa_checks_b` 含 A49 | `packaging/sync_from_source.py --check` |
 | P-2 | `python plugin/selftest.py` 退 0，且能从 `server.py` 解析出的工具名 ≥14 | `tests/test_package.py` |
-| P-3 | 四道现役门禁在包内 `app/` 上全绿 | `tests/test_package.py` |
+| P-3 | 四道质量自检在包内 `app/` 上全绿 | `tests/test_package.py` |
 | P-4 | 反向验证：删一个必红变异、改一个合规样本，`figure_audit` / `doc_validate` 必须判红 | `tests/probes/` |
 | P-5 | 运行时层（`plugin/`、`adapters/`、`skill/`）`grep` 宿主插件名为 0；`feishu` 只允许出现在 `adapters/feishu.py` 与 `app/scripts/feishu_sync.py`，`plugin/` 内零飞书字眼 | `tests/test_package.py` |
 | P-6 | 同一流程第二次 `doc_publish` 是就地更新（localfs 覆盖同名、feishu `mode=patch`），注册表仍只 1 条 | `tests/test_package.py` |
 | P-7 | `skill/process-expert` 与包内 `app/skill` 逐文件哈希一致（同步闸） | `tests/test_package.py` + `packaging/sync_from_source.py --check` |
 
-P-3 在 `tests/.tmp_run/app` 的包内副本上跑，技能侧装到 `tests/.tmp_run/hermes/...`（临时 home 仍在包内）；门禁脚本对 `HERMES_HOME` 只做**可选回退**——宿主目录不存在时，定位闸自动落到包内 `app/skill`，因此安装后无需外部 Hermes profile 也能跑闸。`app/scripts` 中几个运维/门禁脚本仍保留 `HERMES_HOME` 变量名以兼容源码仓库，不构成必需依赖。
+P-3 在 `tests/.tmp_run/app` 的包内副本上跑，技能侧装到 `tests/.tmp_run/hermes/...`（临时 home 仍在包内）；自检脚本对 `HERMES_HOME` 只做**可选回退**——宿主目录不存在时，定位闸自动落到包内 `app/skill`，因此安装后无需外部 Hermes profile 也能跑闸。`app/scripts` 中几个运维/自检脚本仍保留 `HERMES_HOME` 变量名以兼容源码仓库，不构成必需依赖。
 
 ## 10. 迁移与回滚
 

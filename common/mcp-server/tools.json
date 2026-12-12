@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "79ee976b3a3c7fa0cc574cd5f8fc2b91a6ef1bf1fbbbb458de09d77d6218aa6e",
+  "surface_sha256": "86b7dbdaf77e3bb460fc2204fb045a1fc3864bc3a19bc9d7f2f1b576e0dc780b",
   "tools": [
     {
       "name": "capabilities",
@@ -78,7 +78,7 @@
     },
     {
       "name": "figure_audit",
-      "description": "跑图形判据，返回 pass/fail 两整数与判据明细。\n\n判据条数以实跑为准（不写死数字，见 capabilities 与 packaging/check_magic_numbers.py）。\n",
+      "description": "跑图形判据，返回 pass/fail 两整数与判据明细。\n\n判据条数以实跑为准（不写死数字，见 capabilities 返回值）。\n",
       "input_schema": {
         "properties": {
           "outdir": {

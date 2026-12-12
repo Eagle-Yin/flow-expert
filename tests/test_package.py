@@ -130,7 +130,7 @@ def p2() -> str:
         (data or {}).get("problems"))
 
 
-# ---- P-3 四道现役门禁 --------------------------------------------------------
+# ---- P-3 产品自带质量自检（沙箱/错题/定位/技能同步）------------------------
 def p3() -> str:
     app = TMP / "app"
     if app.exists():
@@ -145,7 +145,7 @@ def p3() -> str:
     profile.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "common" / "skill" / "process-expert", profile)
 
-    gates = [
+    checks = [
         ("sandbox", [app / "scripts" / "sandbox_test.py"], app, {}, "SANDBOX PASS"),
         ("errata", [app / "scripts" / "errata_check.py"], app, {}, "ERRATA PASS"),
         ("position", [app / "scripts" / "positioning_check.py"], app, {}, "POSITION PASS"),
@@ -154,7 +154,7 @@ def p3() -> str:
     ]
     notes = []
     ok_all = True
-    for name, cmd, cwd, env, mark in gates:
+    for name, cmd, cwd, env, mark in checks:
         rc, out = run(cmd, cwd, env)
         ok = rc == 0 and mark in out
         ok_all = ok_all and ok
@@ -374,7 +374,7 @@ def p8() -> str:
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
-    "P-3": ("四道门禁全绿", p3),
+    "P-3": ("产品质量自检全绿", p3),
     "P-4": ("反向验证：正过反红", p4),
     "P-5": ("无宿主插件名/无飞书硬依赖", p5),
     "P-6": ("二次发布就地更新", p6),
