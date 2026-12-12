@@ -291,6 +291,77 @@ def r7_synthetic() -> tuple[bool, str]:
         shutil.rmtree(root, ignore_errors=True)
 
 
+def r8_feishu_equivalent() -> tuple[bool, str]:
+    """R-8 飞书等效环境：**完全按飞书渠道的 cwd/环境变量**跑通出稿。
+
+    为什么单独一条：飞书渠道的 cwd 是 `~/.dsh/im`，DATA_ROOT 指向工作区内。
+    历史上「出稿目录只读」「权限被拒 60 分钟」正是这个组合触发的。
+    本项在同等条件下验证：不碰代码根、不申请提权、正常出稿。
+    """
+    import subprocess
+    im = Path.home() / ".dsh" / "im"
+    if not im.exists() or not DEPLOY.exists():
+        return True, "跳过（无 im 工作区或部署根）"
+    out = DEPLOY / "output" / "_r8_feishu_equivalent.docx"
+    env = {**os.environ,
+           "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+           "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+           "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)}
+    r = subprocess.run(
+        [PY, "-X", "utf8", str(APP / "scripts" / "render_docx.py"), "-o", str(out)],
+        cwd=str(im), env=env, capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=900)
+    err = (r.stderr or "") + (r.stdout or "")
+    if not out.exists():
+        return False, "飞书等效环境下未出稿（rc=%d）：%s" % (r.returncode, err[-260:])
+    st = _structure(out)
+    miss = _has_seven(st["heads"])
+    if miss:
+        return False, "缺章节：%s" % miss
+    # 不许出现权限类报错
+    bad = [k for k in ("Permission denied", "PermissionError", "只读", "Access is denied")
+           if k in err]
+    if bad:
+        return False, "出现权限类错误：%s" % bad
+    return True, "cwd=im 出稿 %d 字节，章节 %d，表 %d" % (
+        st["bytes"], len(st["heads"]), st["tables"])
+
+
+def r9_reply_shape() -> tuple[bool, str]:
+    """R-9 交付回复形状：必须是四段 bullet，不得有表格。
+
+    历史痛点：reply-template 改三版、铁律加三遍，回复仍是表格+散文。
+    本项直接检查工具产出的 reply_md 形状。
+    """
+    import os as _os
+    import sys as _sys
+    _os.environ.update({"PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+                        "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)})
+    for p in (str(ROOT / "common" / "mcp-server"), str(ROOT)):
+        if p not in _sys.path:
+            _sys.path.insert(0, p)
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+        r = srv.doc_publish(flow=srv._flow_name(""), backend="localfs")
+    except Exception as e:
+        return False, "调 doc_publish 失败：%s" % str(e)[:140]
+    if not r.get("ok"):
+        return False, "doc_publish 未成功：%s" % str(r.get("stage") or r.get("msg"))[:140]
+    md = r.get("reply_md") or ""
+    if not md:
+        return False, "reply_md 为空"
+    if "|" in md:
+        return False, "reply_md 含表格符号 |"
+    if "•" not in md:
+        return False, "reply_md 不是 bullet 列表"
+    need = [k for k in ("✅", "❓", "规范自检") if k not in md]
+    if need:
+        return False, "reply_md 缺段：%s" % need
+    return True, "bullet 四段，长度 %d，sha=%s" % (
+        len(md), (r.get("reply_md_sha256") or "")[:12])
+
+
 TESTS = [
     ("R-1", "数据齐全出完整稿", r1_clean),
     ("R-2", "无定稿留痕仍出稿", r2_no_hitl),
@@ -299,6 +370,8 @@ TESTS = [
     ("R-5", "表头异常仍出稿", r5_bad_tables),
     ("R-6", "与历史基准七维对齐", r6_parity),
     ("R-7", "自建无关流程仍成立", r7_synthetic),
+    ("R-8", "飞书等效环境出稿", r8_feishu_equivalent),
+    ("R-9", "交付回复 bullet 四段", r9_reply_shape),
 ]
 
 

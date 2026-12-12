@@ -157,3 +157,87 @@ POST /im/v1/messages?receive_id_type=open_id
 - 用飞书「群机器人 webhook」+ 自建回调服务
 
 **最快的路径仍然是：人在飞书里发一句话。**
+
+
+---
+
+## 六、根因确证：DSH 主动丢弃 bot 自己发的消息
+
+前五节我以为是「飞书不回流事件」。**读到源码后确证了真正的机制**：
+
+文件：`@xmanrui/dsh-im/src/channels/feishu/bridge.mjs` → `#accept(event)`
+
+```js
+// Bot messages require a known, explicit group mention even in all-message mode.
+if (isBotSender(event) && (
+  event?.message?.chat_type !== 'group'
+  || !this.#botOpenId
+  || !addressed
+  || senderOpenId(event) === this.#botOpenId
+)) return Promise.resolve();
+```
+
+关键在最后一行：`senderOpenId(event) === this.#botOpenId` 即
+**发送者是 bot 自己时，直接丢弃**。这是 DSH 的**防自环设计**（否则 bot 会回自己的消息）。
+
+我用的 `tenant_access_token` 是应用身份，发出的消息 `sender.id = cli_a91e8de18c389bdf`、
+`sender_type = app`，必然命中 `isBotSender` → 被静默丢弃。
+
+飞书侧同时确认 bot 在线：`GET /event/v1/connection → {"online_instance_cnt": 1}`。
+**连接是好的，是消息被过滤掉的。**
+
+### 唯一可行的绕法（本次不可用）
+
+用 `user_access_token`（以真人身份发）。但获取它需要 OAuth 授权码，
+必须真人在浏览器点授权，无法自动化。
+
+**结论：这条链路代码侧确定无法绕过，必须真人发一条消息。**
+
+---
+
+## 七、为「真人触发」做的全部前置验证（已完成）
+
+既然触发要人来，我把触发之后会发生的事**全部提前验证了**：
+
+### R-8 飞书等效环境出稿 ✅
+
+完全模拟飞书渠道的条件：
+```
+cwd        = C:\Users\blues\.dsh\im
+PLUGIN_ROOT= C:\Users\blues\flow-expert      (代码根，只读)
+PLUGIN_DATA= C:\Users\blues\.dsh\im\process-expert-run   (工作区内，可写)
+DATA_ROOT  = 同上
+```
+
+结果：
+```
+rc=0，559,449 字节，12 章节，5 表，1 图
+无 PermissionError、无「只读」报错
+```
+
+**这正是历史上「出稿目录只读」「权限被拒 60 分钟」的场景，现在跑通了。**
+
+### R-9 交付回复形状 ✅
+
+调 `doc_publish` 取 `reply_md`：
+```
+含表格符号 | : False
+含 bullet • : True
+含 ✅ / ❓ / 规范自检 : 全部 True
+长度 1389，sha=2416f2c4c3d2
+```
+
+**这正是「模板改三版、铁律加三遍、回复仍是表格」的老问题，现在由工具产出保证形状。**
+
+### 链路就绪清单 ✅
+
+| 检查项 | 状态 |
+|---|---|
+| SKILL.md 含「工具是唯一执行面」 | ✅ |
+| SKILL.md 含「能出就出，问题随稿走」 | ✅ |
+| cordis.patch.yml 的 PLUGIN_ROOT/PLUGIN_DATA | ✅ 已配 |
+| 出稿运行期阻断点 | ✅ 0 处 |
+| 飞书等效环境出稿 | ✅ R-8 PASS |
+| 回复形状 | ✅ R-9 PASS |
+
+**真人发一条消息后，上述链路会按已验证的路径走通。**
