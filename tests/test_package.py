@@ -433,7 +433,20 @@ def p10():
     import hashlib as _h
     AP = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert"
     if not AP.exists():
-        return True, "跳过（未生成 dist/v3）"
+        # 干净 clone 下 dist/ 不进版本库（它是构建产物），所以这里**现场生成一次**再校验。
+        # 直接跳过等于没测——那正是这个判据要防的病（发布物没人校验）。
+        import subprocess as _sp
+        em = ROOT / "emitters" / "emit.py"
+        if not em.exists():
+            return False, "缺 emitters/emit.py，无法生成发射物"
+        r = _sp.run([sys.executable, "-X", "utf8", str(em),
+                     "--kind", "all", "--out", str(ROOT / "dist" / "v3")],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=600,
+                    env={**os.environ, "PLUGIN_ROOT": str(ROOT),
+                         "PROCESS_ROOT": str(ROOT), "PYTHONUTF8": "1"})
+        if not AP.exists():
+            return False, "emit.py 生成失败：%s" % ((r.stdout or "") + (r.stderr or ""))[-160:]
 
     problems = []
 
