@@ -170,6 +170,39 @@ def run(keep: bool = False) -> tuple[list[dict], str]:
                else ((r3.stdout or "") + (r3.stderr or ""))[-150:])
         finally:
             shutil.rmtree(repo2, ignore_errors=True)
+
+        # C-7 严格按 README「快速开始」的命令序列跑一遍。
+        # 为什么单列：C-3/C-5 是我自己知道的顺序，而 README 是**用户唯一会看的**。
+        # 实测抓到过：README 漏了 sync_from_source.py，照着做的人必然卡在 P-1。
+        # 这一项就是把 README 当需求文档来验收。
+        readme = dest / "README.md"
+        if not readme.exists():
+            ck("C-7", "README 快速开始可执行", False, "README.md 不存在")
+        else:
+            txt = readme.read_text(encoding="utf-8", errors="replace")
+            # 必须点名的三条命令
+            seq = ["packaging/sync_from_source.py",
+                   "common/mcp-server/selftest.py",
+                   "tests/test_package.py"]
+            miss = [s for s in seq if s.replace("/", os.sep) not in txt
+                    and s not in txt]
+            if miss:
+                ck("C-7", "README 快速开始可执行", False, "README 未提 %s" % miss)
+            else:
+                # 按顺序真跑一遍
+                results = []
+                for s in seq:
+                    rr = subprocess.run(
+                        [PY, "-X", "utf8", str(dest / s.replace("/", os.sep))],
+                        cwd=str(dest), env=env, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=1800)
+                    ok_s = (rr.returncode == 0)
+                    if s.endswith("test_package.py"):
+                        ok_s = "RESULT PASS" in (rr.stdout or "")
+                    results.append((s, ok_s))
+                bad = [s for s, o in results if not o]
+                ck("C-7", "README 快速开始可执行", not bad,
+                   "三步全过" if not bad else "失败 %s" % bad)
     finally:
         if keep:
             print("（保留克隆目录：%s）" % dest)
