@@ -35,16 +35,41 @@ class Feishu:
         self.root = Path(root)
         self.app = Path(app)
 
+    def _script(self) -> Path:
+        """定位 feishu_sync.py。
+
+        历史缺陷：曾写死 self.app/"scripts"/"feishu_sync.py"，而 doc_publish
+        传进来的 app 是**数据根**——脚本实际在**代码根** common/app/scripts/。
+        结果飞书后端永远报「未安装」，从未真正跑过。
+        现在依次探测：代码根 → 数据根副本。
+        """
+        cands = [
+            self.root / "common" / "app" / "scripts" / "feishu_sync.py",
+            self.app / "scripts" / "feishu_sync.py",
+        ]
+        for c in cands:
+            if c.exists():
+                return c
+        return cands[0]
+
+    def _data(self) -> Path:
+        """数据根下的 data/（feishu_docs.json 在这里）。"""
+        d = self.app / "data"
+        if d.exists():
+            return d
+        return self.app
+
     def publish(self, docx: str, flow: str, version: str = "", rebind: bool = False) -> dict:
-        script = self.app / "scripts" / "feishu_sync.py"
+        script = self._script()
         if not script.exists():
-            return {"ok": False, "error": "feishu 后端未安装（缺少 scripts/feishu_sync.py）"}
+            return {"ok": False,
+                    "error": "feishu 后端未安装（找不到 feishu_sync.py：%s）" % script}
         args = ["--docx", docx, "--flow", flow]
         if version:
             args += ["--version", version]
         # 渠道判定归后端：显式选中本后端即代表「本流程的记账渠道就是这里」，
         # 不需要再看宿主是从哪个入口发起的。
-        rc, out, err = _run(script, args, cwd=self.app)
+        rc, out, err = _run(script, args, cwd=script.parent.parent)
         payload = {}
         for line in reversed((out or "").strip().splitlines()):
             line = line.strip()
@@ -64,7 +89,7 @@ class Feishu:
 
         # 注册表只记渠道无关元信息 + 飞书 token；真实指针以 feishu_docs.json 为准。
         docs = {}
-        dp = self.app / "data" / "feishu_docs.json"
+        dp = self._data() / "feishu_docs.json"
         if dp.exists():
             try:
                 docs = json.loads(dp.read_text(encoding="utf-8"))

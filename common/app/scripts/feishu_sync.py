@@ -633,7 +633,7 @@ def main():
     if _sc_tok:
         import sheet_spec as _ss
         import sheet_from_template as _sft
-        _f = _ss.check(_sc_tok, _sft.SCENE, _sft.TOK)
+        _f = _ss.check(_sc_tok, _sft.SCENE, _sft.tok())
         if _f:
             print(json.dumps({"ok": False, "error": "场景清单格式没过，交付中止", "fails": _f[:8],
                               "count": len(_f)}, ensure_ascii=False))

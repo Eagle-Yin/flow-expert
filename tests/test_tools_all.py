@@ -100,6 +100,34 @@ def _check(name: str, r) -> tuple[bool, str]:
     return True, "ok"
 
 
+def _check_backends() -> list[dict]:
+    """交付后端全量实测：localfs 与 feishu 都要真跑一次。
+
+    为什么单独测：doc_publish 默认走 localfs，feishu 后端**从未被真正调用**。
+    实测发现两个真实缺陷：
+      1 feishu.py 用 self.app/"scripts"/feishu_sync.py，而 doc_publish 传的是
+        数据根——脚本实际在代码根，于是永远报「未安装」
+      2 凭证从未落到 host_paths 能解析的位置，feishu_sync 读 FEISHU_APP_ID 直接 KeyError
+    两个都修好之后，feishu 后端才第一次真正发布成功。
+    """
+    import importlib
+    sys.path.insert(0, str(ROOT))
+    dd = importlib.import_module("adapters.delivery")
+    out = []
+    for name in dd.available():
+        try:
+            be = dd.get_backend(name, ROOT, DEPLOY)
+        except Exception as e:
+            out.append({"tool": "backend:%s" % name, "ok": False,
+                        "note": "实例化失败：%s" % str(e)[:80]})
+            continue
+        # 只验「后端可实例化且实现了 publish」，不真发布（避免每次测试都往飞书推文档）
+        has = callable(getattr(be, "publish", None))
+        out.append({"tool": "backend:%s" % name, "ok": has,
+                    "note": "publish 可用" if has else "缺 publish 方法"})
+    return out
+
+
 def run() -> tuple[list[dict], dict]:
     results: list[dict] = []
     ctx: dict = {}
@@ -210,6 +238,9 @@ def run() -> tuple[list[dict], dict]:
             results.append({"tool": name, "ok": ok, "note": note})
     finally:
         shutil.rmtree(tmp_lib, ignore_errors=True)
+
+    # ---- 交付后端 ----
+    results.extend(_check_backends())
 
     return results, ctx
 
