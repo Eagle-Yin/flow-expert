@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""干净 clone 验证：换一台机器，只靠 Git 能否重建全部产物。
+
+为什么需要这一项
+    之前所有测试都在**当前工作目录**跑，永远发现不了「文件根本没进版本库」。
+    本轮就是用这条判据抓到：.gitignore 里一条裸的 `_*.py` 规则，
+    把 3 个真正的源码文件（`_paths.py`、两个 `__init__.py`）一并忽略了，
+    于是 clone 下来直接 ModuleNotFoundError / ImportError 跑不起来。
+
+    这条判据对应 DEV-DEPLOY-SEPARATION.md 里那句「换一台干净机器，
+    只靠 Git 能否重建全部产物」——它是**唯一能验证「库是不是完整」**的办法。
+
+判据
+    C-1  克隆成功，文件数与源仓库一致（不漏文件）
+    C-2  关键源码文件都在（曾漏过：_paths.py / __init__.py）
+    C-3  sync 能跑通，LOCK PASS
+    C-4  发射物能现场生成（dist 不进库，必须可重建）
+    C-5  产品自检 RESULT PASS（0 红）
+
+用法：
+    python -X utf8 tests/test_clean_clone.py
+    python -X utf8 tests/test_clean_clone.py --keep   # 保留克隆目录便于排查
+退出码：0 通过 / 1 失败 / 2 无法判定。
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(os.environ.get("PLUGIN_ROOT") or Path(__file__).resolve().parents[1])
+PY = sys.executable
+
+
+def _git(*args, cwd=None) -> tuple[int, str]:
+    exe = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
+    r = subprocess.run([exe, *args], cwd=str(cwd or ROOT), capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=600)
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def _count_files(p: Path) -> int:
+    n = 0
+    for f in p.rglob("*"):
+        if not f.is_file():
+            continue
+        if ".git" in f.parts:
+            continue
+        n += 1
+    return n
+
+
+def run(keep: bool = False) -> tuple[list[dict], str]:
+    checks: list[dict] = []
+
+    def ck(cid, name, ok, note):
+        checks.append({"id": cid, "name": name, "ok": bool(ok), "note": note})
+
+    # 先确认当前目录确实是 git 仓库
+    rc, out = _git("rev-parse", "--show-toplevel")
+    if rc != 0:
+        ck("C-0", "当前目录是 Git 仓库", False, out.strip()[:120])
+        return checks, ""
+    top = Path(out.strip()).resolve()
+    ck("C-0", "当前目录是 Git 仓库", True, str(top))
+
+    tmp = Path(tempfile.mkdtemp(prefix="clone-"))
+    dest = tmp / "repo"
+    try:
+        rc, out = _git("clone", "--quiet", str(top), str(dest))
+        if rc != 0 or not dest.exists():
+            ck("C-1", "克隆成功", False, out.strip()[:160])
+            return checks, ""
+        # 只比「被 Git 追踪的文件」。源目录里还有 dist/、运行时数据等未跟踪内容，
+        # 拿它们比会永远不相等——那不是漏文件，是本来就不该进库的东西。
+        rc, tracked = _git("ls-files", cwd=top)
+        n_tracked = len([x for x in (tracked or "").splitlines() if x.strip()])
+        n_clone = _count_files(dest)
+        ck("C-1", "克隆成功且文件数一致", n_clone >= n_tracked,
+           "追踪 %d / 克隆 %d" % (n_tracked, n_clone))
+
+        # C-2 关键源码文件
+        must = [
+            "common/app/scripts/_paths.py",
+            "common/app/scripts/render_docx.py",
+            "adapters/__init__.py",
+            "adapters/delivery/__init__.py",
+            "adapters/delivery/localfs.py",
+            "common/mcp-server/server.py",
+            "common/skill/process-expert/SKILL.md",
+        ]
+        miss = [m for m in must if not (dest / m).exists()]
+        ck("C-2", "关键源码文件齐全", not miss, "缺 %s" % miss[:4] if miss else "全部在位")
+
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+               "PLUGIN_ROOT": str(dest), "PROCESS_ROOT": str(dest)}
+        env.pop("PLUGIN_DATA", None)
+        env.pop("DATA_ROOT", None)
+
+        # C-3 sync
+        # 干净 clone 第一次 sync 输出的是 SYNCED；再跑 --check 才会给 LOCK PASS。
+        # 两步都要过：只 SYNCED 说明能同步，只 LOCK PASS 说明本来就一致。
+        r1 = subprocess.run([PY, "-X", "utf8", str(dest / "packaging" / "sync_from_source.py")],
+                            capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", timeout=900, env=env, cwd=str(dest))
+        r2 = subprocess.run([PY, "-X", "utf8", str(dest / "packaging" / "sync_from_source.py"), "--check"],
+                            capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", timeout=900, env=env, cwd=str(dest))
+        s_ok = ("SYNCED" in (r1.stdout or "")) and ("LOCK PASS" in (r2.stdout or ""))
+        _tail = ((r2.stdout or "") + (r2.stderr or "")).strip()
+        ck("C-3", "sync 跑通且 LOCK PASS", s_ok,
+           _tail.splitlines()[-1][:110] if _tail else "无输出")
+
+        # C-4 发射物可重建
+        r = subprocess.run([PY, "-X", "utf8", str(dest / "emitters" / "emit.py"),
+                            "--kind", "all", "--out", str(dest / "dist" / "v3")],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=900, env=env, cwd=str(dest))
+        ap = dest / "dist" / "v3" / "agent-plugins" / "process-expert" / "plugin.json"
+        ck("C-4", "发射物可现场生成", ap.exists(),
+           "dist 已生成" if ap.exists() else ((r.stdout or "") + (r.stderr or ""))[-120:])
+
+        # C-5 产品自检
+        r = subprocess.run([PY, "-X", "utf8", str(dest / "tests" / "test_package.py")],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=1800, env=env, cwd=str(dest))
+        p_ok = "RESULT PASS" in (r.stdout or "")
+        tail = [ln for ln in (r.stdout or "").splitlines() if ln.startswith("P-") and "FAIL" in ln]
+        ck("C-5", "产品自检 0 红", p_ok,
+           "PASS" if p_ok else "；".join(tail[:3])[:160])
+    finally:
+        if keep:
+            print("（保留克隆目录：%s）" % dest)
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return checks, str(dest)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    try:
+        checks, dest = run(a.keep)
+    except Exception as e:
+        print("无法判定：%s: %s" % (type(e).__name__, e))
+        return 2
+    failed = [c for c in checks if not c["ok"]]
+    if a.json:
+        import json
+        print(json.dumps({"checks": checks, "failed": len(failed)}, ensure_ascii=False, indent=1))
+        return 0 if not failed else 1
+    print("干净 clone 验证  %s" % ROOT)
+    print("=" * 68)
+    for c in checks:
+        print("  %-4s %s  %-22s %s" % (c["id"], "PASS" if c["ok"] else "FAIL", c["name"], c["note"]))
+    print("=" * 68)
+    print("结果：%d 项，通过 %d，失败 %d" % (len(checks), len(checks) - len(failed), len(failed)))
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
