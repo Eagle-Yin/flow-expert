@@ -58,6 +58,34 @@ _HITL_P = data_dir("data") / "hitl_state.json"
 HITL = json.loads(_HITL_P.read_text(encoding="utf-8")) if _HITL_P.exists() else {}
 STREAM = CFG["l4_name"][:-2] if CFG["l4_name"].endswith("流程") else CFG["l4_name"]  # 在线表名前缀：流程名不带“流程”
 
+# 数据自洽校验：doc_content.json 是**一条流程一份**的数据文件。
+# 换流程时必须连正文（biz_definition / scope / risk_controls）一起换，
+# 只改 l4_name 会产出一份**混着两条流程内容**的稿。
+# 实测事故：把 l4_name 改成另一条流程、正文没动，产品照样出稿并报 ok=true，
+# 结果文档标题是 A 流程、第 1 章正文写的却是 B 流程的定义 —— 判据全绿也拦不住。
+# 这里做一次显式校验，把矛盾写进 ADVISORY（能出就出，但必须让评审人看到）。
+_CFG_TITLE = CFG.get("doc_title") or ""
+_L4 = CFG["l4_name"]
+if _CFG_TITLE and _L4 and _CFG_TITLE not in _L4 and _L4 not in _CFG_TITLE:
+    print("数据自洽告警：doc_title=%r 与 l4_name=%r 不一致" % (_CFG_TITLE, _L4),
+          file=sys.stderr)
+_BIZ = (CFG.get("biz_definition") or "").strip()
+if _BIZ and _L4:
+    # 正文首句通常以「<流程主体>是…」开头，取前 12 字与流程名比对，
+    # 完全对不上就提示：很可能是换了 l4_name 但没换正文。
+    _head = _BIZ[:12]
+    _stem = _L4[:-2] if _L4.endswith("流程") else _L4
+    _tokens = [w for w in (_stem[:2], _stem[:3], _stem[:4]) if w]
+    if _tokens and not any(w in _head for w in _tokens):
+        print("数据自洽告警：第 1 章正文开头 %r 与流程名 %r 不像同一流程"
+              % (_head, _L4), file=sys.stderr)
+        # 同时写进文档末尾「质量提示」—— 光打 stderr 评审人看不到。
+        advise("数据自洽", [
+            "第 1 章正文开头是「%s…」，与本次流程名「%s」不像同一流程。" % (_head, _L4),
+            "doc_content.json 是一条流程一份的数据文件；换流程时需连正文"
+            "（biz_definition / scope / risk_controls）一起换，不能只改 l4_name。",
+        ])
+
 spec = importlib.util.spec_from_file_location("pw", PKG / "scripts" / "parse_workbook.py")
 pw = importlib.util.module_from_spec(spec); spec.loader.exec_module(pw)
 from openpyxl import load_workbook
