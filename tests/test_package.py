@@ -1012,6 +1012,57 @@ def p16():
     return True, "无旧布局活引用"
 
 
+def p17():
+    """P-17 版本历史必须完整：CHANGELOG 版本都有对应 tag，且 tag 不被抹掉。
+
+    为什么需要：我此前每轮定版的做法是 `git tag -d <上一个>` 再打新 tag，
+    结果把全部历史 tag 删光——52 次提交只剩 1 个 tag。
+    CHANGELOG 也停在 3.1.0，v4.2.0 之后 30 个版本一条没记。
+
+    「定版、发布 git」这条要求，实际上被我自己的更新脚本破坏了。
+    版本历史一旦抹掉就无法从 tag 恢复（只能靠提交信息回推），必须防。
+
+    判据：
+      CHANGELOG 里每个版本号，都要有同名 tag（v<版本>）
+      tag 数不得少于 CHANGELOG 里 4.2.0 之后的版本数
+    """
+    import re as _re
+    import subprocess as _sp
+
+    cl = ROOT / "CHANGELOG.md"
+    if not cl.exists():
+        return False, "缺 CHANGELOG.md"
+    text = cl.read_text(encoding="utf-8", errors="replace")
+    # 开发里程碑是三级标题（### 6.11.0），产品版本是二级（## 3.1.0）；
+    # 两者都要纳入 tag 完整性检查，否则「里程碑有 tag 但没被检查」。
+    vers = _re.findall(r"^#{2,3}\s*(\d+\.\d+\.\d+)", text, _re.M)
+    if not vers:
+        return False, "CHANGELOG 里找不到版本号"
+
+    exe = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
+    try:
+        r = _sp.run([exe, "tag", "-l"], cwd=str(ROOT), capture_output=True,
+                    text=True, encoding="utf-8", errors="replace", timeout=120)
+    except Exception as e:
+        return False, "取 tag 失败：%s" % e
+    if r.returncode != 0:
+        return False, "git tag 失败：%s" % ((r.stderr or "")[:80])
+    tags = {x.strip() for x in (r.stdout or "").splitlines() if x.strip()}
+
+    # 只校验 4.2.0 及之后（早期版本在本产品重构前，不强求）
+    def _key(v):
+        return tuple(int(x) for x in v.split("."))
+
+    modern = [v for v in vers if _key(v) >= (4, 2, 0)]
+    miss = [v for v in modern if ("v" + v) not in tags]
+    if miss:
+        return False, "%d 个版本缺 tag：%s" % (
+            len(miss), ", ".join("v" + v for v in sorted(miss)[:5]))
+    if len(tags) < len(modern):
+        return False, "tag 数 %d 少于版本数 %d（历史被抹过）" % (len(tags), len(modern))
+    return True, "CHANGELOG %d 个近期版本全部有 tag（共 %d 个）" % (len(modern), len(tags))
+
+
 CHECKS = {
 
 
@@ -1031,6 +1082,7 @@ CHECKS = {
     "P-14": ("脚本可安全 import", p14),
     "P-15": ("四表勾连校验真生效", p15),
     "P-16": ("无旧布局残留引用", p16),
+    "P-17": ("版本历史完整有 tag", p17),
 }
 
 
