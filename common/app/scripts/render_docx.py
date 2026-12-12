@@ -32,7 +32,7 @@ for _s in (sys.stdout, sys.stderr):
         pass
 from docx.oxml import OxmlElement
 
-from _paths import data_dir
+from _paths import data_dir, data_root
 PKG = Path(__file__).resolve().parent.parent
 CFG = json.loads((data_dir("data") / "doc_content.json").read_text(encoding="utf-8"))
 LINKS = json.loads((data_dir("data") / "links.json").read_text(encoding="utf-8"))
@@ -55,7 +55,7 @@ _l5_fails = l5s.check(L5, flow_name=CFG["l4_name"])
 assert not _l5_fails, _l5_fails      # 活动说明的上下游/开始结束/主辅责不合规，不许出稿
 _specf = importlib.util.spec_from_file_location("figs", PKG / "scripts" / "fig_spec.py")
 figs = importlib.util.module_from_spec(_specf); _specf.loader.exec_module(figs)
-_fp, _fspec = figs.find_spec(PKG, CFG["l4_name"])
+_fp, _fspec = figs.find_spec(data_root(), CFG["l4_name"])
 if not _fp:
     # 弦 5：spec 不存在（新流程）时，从场景清单勾选矩阵 + L5 自动推导流程图骨架，
     # 不靠人工手画 spec（PRD §九之二「能从数据推出来的必须由出稿路径自动推导」）。
@@ -66,7 +66,10 @@ if not _fp:
     ssk = importlib.util.module_from_spec(_ssk); _ssk.loader.exec_module(ssk)
     _model = dict(SCENE); _model["flow_name"] = CFG["l4_name"]
     _sketch = ssk.build_sketch(_model, L5)
-    _fp = PKG / "spec" / ("3.2-%s.json" % STREAM)   # 复用 STREAM（流名前缀）命名，与生产 spec 命名约定一致
+    # 骨架落在**数据根**的 spec/，绝不写代码根（见 DEV-DEPLOY-SEPARATION.md）
+    _sk_spec = data_dir("spec")
+    _sk_spec.mkdir(parents=True, exist_ok=True)
+    _fp = _sk_spec / ("3.2-%s.json" % STREAM)
     _fp.write_text(json.dumps(_sketch, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"ok": False, "stage": "sketch",
                       "msg": "spec 骨架已自动推导并落盘，需人机协同补 evt/and/循环/多角色副本边后再出稿",
@@ -95,7 +98,7 @@ sroles.build(_fp, L5)                       # 多个角色协同的活动，副�
 _sk = importlib.util.spec_from_file_location("skcp", PKG / "scripts" / "spec_kcp.py")
 skcp = importlib.util.module_from_spec(_sk); _sk.loader.exec_module(skcp)
 skcp.build(_fp, CFG["risk_controls"])        # 关键风险控制点活动打 KCP 标记（红框浅红底），由风险清单推出
-_fp, _fspec = figs.find_spec(PKG, CFG["l4_name"])
+_fp, _fspec = figs.find_spec(data_root(), CFG["l4_name"])
 _fig_fails = figs.check(L5, _fspec, flow_name=CFG["l4_name"], risk_controls=CFG["risk_controls"])
 assert not _fig_fails, _fig_fails    # 图与活动说明对不上（编号/泳道/标记/敏感信息），不许出稿
 KPI = pw.parse_simple(WB["流程绩效指标"], pw.SIG_KPI,
@@ -296,7 +299,8 @@ def _refresh_figure():
     if not gen.exists():
         print("figure 刷新跳过：引擎不在 %s" % eng, file=sys.stderr)
         return
-    for spec_in in sorted((PKG / "spec").glob("*.json")):
+    _spec_dir = data_dir("spec")
+    for spec_in in sorted(_spec_dir.glob("*.json")):
         if ".bak" in spec_in.name or spec_in.name.startswith("sandbox_") or spec_in.name.startswith("_"):
             continue
         out_tmp = data_dir("figures") / ("_refresh_" + spec_in.stem)

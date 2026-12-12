@@ -213,7 +213,9 @@ def has_a45(engine: Path) -> bool:
 def build_lock() -> dict:
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "sources": {"flow_doc": str(FLOW_DOC_SRC), "pelint_flow": str(PELINT_SRC)},
+        # 只登记**来源标识**，不写本机绝对路径（否则换机器就漂移，
+        # 且违反「产品配置里不许出现本机路径」——见 DEV-DEPLOY-SEPARATION.md）
+        "sources": {"flow_doc": "flow-doc", "pelint_flow": "pelint-flow"},
         "engine": {
             "version": version_of(ENGINE),
             "has_a45": has_a45(ENGINE),

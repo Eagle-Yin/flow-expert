@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-12T16:33:37",
+  "generated_at": "2026-12-12T16:50:31",
   "sources": {
-    "flow_doc": "C:\\Users\\blues\\AppData\\Local\\hermes\\projects\\flow-doc",
-    "pelint_flow": "C:\\Users\\blues\\AppData\\Local\\hermes\\tools\\pelint-flow"
+    "flow_doc": "flow-doc",
+    "pelint_flow": "pelint-flow"
   },
   "engine": {
     "version": "3.2.0",
@@ -53,7 +53,7 @@
       "scripts/parse_support.py": "dc46e664e5a54fd611f26a36299c8a5d96ec5d166e11947ec98aec0b617eceff",
       "scripts/parse_workbook.py": "dc34d5a2b9bc17e419c244fca77ae60abd5500776a08b2e2f90785bd7a25219a",
       "scripts/positioning_check.py": "71d7b2a8001066bdd2adc30469eaa84f3fe98069f366d02046c6c7bfc42f9d37",
-      "scripts/render_docx.py": "e160b7d0fda3abb337fcdfaf756c7911275b827310cb4d9f0a30c8d116ec17c7",
+      "scripts/render_docx.py": "4e5259e8e3b4c439a970236b5875f1e31f1b9a0477db6db9492c947d11b99c28",
       "scripts/sandbox_test.py": "bdd3b77ab4d475efcd5d09d469f70073bc867897f5d28914ca053964772a7b1e",
       "scripts/sheet_from_template.py": "d0b378333f1b349ef2f8110af90126cd26e8b5f18682dd4478c97efab5835991",
       "scripts/sheet_spec.py": "bddb45cb2a768db1d0ab2845d2df43f2ce18c3a4281add3d4e8382ebe796537d",

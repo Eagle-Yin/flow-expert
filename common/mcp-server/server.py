@@ -350,20 +350,18 @@ def figure_status(flow: str = "") -> dict:
     if figdir.exists():
         files = sorted(p for p in figdir.glob("3.2*.png") if p.is_file())
 
-    # 1) 规范名 3.2-<流程名>.png 优先
-    want = figdir / ("3.2-%s.png" % name) if name else None
-    chosen = want if (want is not None and want.is_file()) else None
-    # 2) 退一步：文件名里包含流程名的也算（容忍前缀/后缀差异），但必须唯一
-    if chosen is None and name:
-        cands = [p for p in files if name in p.stem]
-        if len(cands) == 1:
-            chosen = cands[0]
-        elif len(cands) > 1:
-            return {"ok": True, "bound": False, "file": "",
-                    "files": [p.name for p in files], "flow": name,
-                    "hint": ("有多张图的名字都含「%s」，无法确定用哪张：%s。"
-                             "请把规范名改成 3.2-%s.png"
-                             % (name, "、".join(p.name for p in cands), name))}
+    # **只认规范名** `3.2-<流程名>.png`，不做任何模糊匹配。
+    # 历史缺陷（两次）：① 早期 `sorted(...)[0]` 取字典序第一张；
+    #                   ② 后来改成 `name in p.stem` 子串匹配，仍会张冠李戴——
+    #                      流程名「荣誉评选」会命中「3.2-内部荣誉评选流程.png」，
+    #                      流程名「调动」会命中「3.2-员工调动流程.png」，
+    #                      且返回 hint「已绑定当前流程」= 明确的错误声明。
+    # 模糊匹配一律不允：图与流程必须一一对应，宁可报「未绑定」让人补规范名。
+    chosen = None
+    if name:
+        want = figdir / ("3.2-%s.png" % name)
+        if want.is_file():
+            chosen = want
 
     if chosen is None:
         return {"ok": True, "bound": False, "file": "",
