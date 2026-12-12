@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "d3c4a0111f72e82ceb78501b9703ef0c50a66bfa077729ac3d257cb1813a8770",
+  "surface_sha256": "f5eadc3aacbbaad0c3f189300e108735a8622810bc4dadabf529a17e6a72c8b1",
   "tools": [
     {
       "name": "capabilities",
@@ -19,11 +19,13 @@
         "properties": {
           "output": {
             "default": "",
+            "description": "产物 docx 的完整路径；留空则写到数据根 output/ 下的默认文件名",
             "title": "Output",
             "type": "string"
           },
           "doc_version": {
             "default": "",
+            "description": "文首版本号，如 V1.4；留空取 doc_content 里登记的值",
             "title": "Doc Version",
             "type": "string"
           }
@@ -39,26 +41,31 @@
         "properties": {
           "docx": {
             "default": "",
+            "description": "要发布的 docx 路径；留空则现场出稿再发",
             "title": "Docx",
             "type": "string"
           },
           "flow": {
             "default": "",
+            "description": "流程名；留空取数据里登记的当前流程",
             "title": "Flow",
             "type": "string"
           },
           "version": {
             "default": "",
+            "description": "交付版本号，如 V1.4；留空沿用上次",
             "title": "Version",
             "type": "string"
           },
           "backend": {
             "default": "",
+            "description": "交付后端名：localfs（本地文件）/ 在线文档后端。留空沿用注册表已绑定的后端",
             "title": "Backend",
             "type": "string"
           },
           "rebind": {
             "default": false,
+            "description": "一条流程只绑一个后端；要换后端必须置 true 并在留痕里说明，否则返回错误",
             "title": "Rebind",
             "type": "boolean"
           }
@@ -82,6 +89,7 @@
       "input_schema": {
         "properties": {
           "outdir": {
+            "description": "图形目录（含 3.2*.png 与 routes/audit 中间件）",
             "title": "Outdir",
             "type": "string"
           }
@@ -99,11 +107,13 @@
       "input_schema": {
         "properties": {
           "spec": {
+            "description": "流程图 spec JSON 的路径（定义节点、泳道、连线与分支）",
             "title": "Spec",
             "type": "string"
           },
           "outdir": {
             "default": "",
+            "description": "图形输出目录；留空写到数据根 figures/",
             "title": "Outdir",
             "type": "string"
           }
@@ -122,6 +132,7 @@
         "properties": {
           "flow": {
             "default": "",
+            "description": "流程名，按名精确匹配规范图 3.2-<流程>.png；留空取当前流程",
             "title": "Flow",
             "type": "string"
           }
@@ -137,6 +148,7 @@
         "properties": {
           "support_xlsx": {
             "default": "",
+            "description": "支撑文件 xlsx 路径；留空用数据根 assets 下的默认模板",
             "title": "Support Xlsx",
             "type": "string"
           }
@@ -152,6 +164,7 @@
         "properties": {
           "part": {
             "default": "7",
+            "description": "渲染哪一段：\"3.1\" 场景清单 / \"7\" 支撑文件 / \"all\" 两段都渲染",
             "title": "Part",
             "type": "string"
           }
@@ -167,6 +180,7 @@
         "properties": {
           "subdir": {
             "default": "",
+            "description": "只看某个子目录，如 \"reviews\"；留空列整个流程库",
             "title": "Subdir",
             "type": "string"
           }
@@ -190,6 +204,7 @@
       "input_schema": {
         "properties": {
           "path": {
+            "description": "相对流程库根（library/）的文件路径，如 \"员工调动流程/README.md\"",
             "title": "Path",
             "type": "string"
           }
@@ -208,6 +223,7 @@
         "properties": {
           "flow": {
             "default": "",
+            "description": "流程名；留空取当前流程。须先跑过 doc_publish 或 set_reply_note",
             "title": "Flow",
             "type": "string"
           }
@@ -222,10 +238,12 @@
       "input_schema": {
         "properties": {
           "name": {
+            "description": "报告文件名（不含 .md 也可）；同名覆盖，建议带日期以留历史",
             "title": "Name",
             "type": "string"
           },
           "content": {
+            "description": "报告正文 markdown",
             "title": "Content",
             "type": "string"
           }
@@ -244,16 +262,21 @@
       "input_schema": {
         "properties": {
           "query": {
+            "description": "要检索的子串（区分大小写）",
             "title": "Query",
             "type": "string"
           },
           "subdir": {
             "default": "",
+            "description": "限定在某个子目录里搜；留空搜整个流程库",
             "title": "Subdir",
             "type": "string"
           },
           "limit": {
             "default": 50,
+            "description": "最多返回多少条命中",
+            "maximum": 500,
+            "minimum": 1,
             "title": "Limit",
             "type": "integer"
           }
@@ -271,17 +294,20 @@
       "input_schema": {
         "properties": {
           "flow": {
+            "description": "流程名",
             "title": "Flow",
             "type": "string"
           },
           "completed": {
             "default": [],
+            "description": "本次完成项，每项 {chapter, content}",
             "items": {},
             "title": "Completed",
             "type": "array"
           },
           "pending": {
             "default": [],
+            "description": "待澄清/确认项，每项 {chapter, clarify, confirm}",
             "items": {},
             "title": "Pending",
             "type": "array"
@@ -300,15 +326,18 @@
       "input_schema": {
         "properties": {
           "path": {
+            "description": "相对流程库根（library/）的路径；父目录会自动创建",
             "title": "Path",
             "type": "string"
           },
           "content": {
+            "description": "文件正文（UTF-8 文本）",
             "title": "Content",
             "type": "string"
           },
           "overwrite": {
             "default": false,
+            "description": "目标已存在时是否覆盖；默认 false 拒绝，防止误覆盖",
             "title": "Overwrite",
             "type": "boolean"
           }

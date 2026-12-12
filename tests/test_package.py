@@ -1499,6 +1499,42 @@ def p24():
         len(lens), min(lens) if lens else 0, max(lens) if lens else 0)
 
 
+def p25():
+    """P-25 每个工具参数都必须有 description。
+
+    为什么需要：上一轮补全了工具描述（P-24），但**参数描述全是空的** ——
+    实测 14 个工具、27 个参数，input_schema 里只有自动生成的 title 与 type，
+    没有任何 description。模型只看到 "rebind: boolean"，不知道它的语义是
+    「一条流程只绑一个后端，换后端必须置 true」，于是会漏传或乱传。
+
+    修法：用 Annotated[type, Field(description=...)] 给每个参数写描述，
+    MCPServer 会把它带进 input_schema。顺带给 limit 加了 ge/le 边界。
+
+    判据：tools.json 里每个工具的每个参数都必须有非空 description。
+    """
+    import json as _j
+
+    mf = ROOT / "common" / "mcp-server" / "tools.json"
+    if not mf.exists():
+        return False, "缺 tools.json"
+    try:
+        d = _j.loads(mf.read_text(encoding="utf-8"))
+    except Exception as e:
+        return False, "tools.json 解析失败：%s" % str(e)[:60]
+
+    miss = []
+    total = 0
+    for t in d.get("tools") or []:
+        props = (t.get("input_schema") or {}).get("properties") or {}
+        for pn, pv in props.items():
+            total += 1
+            if not ((pv or {}).get("description") or "").strip():
+                miss.append("%s.%s" % (t.get("name"), pn))
+    if miss:
+        return False, "%d/%d 个参数缺描述：%s" % (len(miss), total, ", ".join(miss[:5]))
+    return True, "%d 个参数全部有描述" % total
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1524,6 +1560,7 @@ CHECKS = {
     "P-22": ("关键判据能判负", p22),
     "P-23": ("数据根 JSON 自洽", p23),
     "P-24": ("工具描述不得过短", p24),
+    "P-25": ("工具参数有描述", p25),
 }
 
 def main() -> int:

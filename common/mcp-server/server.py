@@ -18,6 +18,8 @@
 from __future__ import annotations
 
 import hashlib
+from typing import Annotated
+from pydantic import Field
 import json
 import os
 import re
@@ -215,7 +217,9 @@ def _engine_version() -> str:
 
 # ---- 流程库（5 工具） --------------------------------------------------------
 @mcp.tool()
-def list_process_docs(subdir: str = "") -> dict:
+def list_process_docs(
+    subdir: Annotated[str, Field(description="只看某个子目录，如 \"reviews\"；留空列整个流程库")] = "",
+) -> dict:
     """列出流程库（library/）下的文件。
 
     什么时候用：用户问「流程库里有哪些东西」「上次审视报告在哪」，
@@ -244,7 +248,11 @@ def list_process_docs(subdir: str = "") -> dict:
 
 
 @mcp.tool()
-def search_process_docs(query: str, subdir: str = "", limit: int = 50) -> dict:
+def search_process_docs(
+    query: Annotated[str, Field(description="要检索的子串（区分大小写）")],
+    subdir: Annotated[str, Field(description="限定在某个子目录里搜；留空搜整个流程库")] = "",
+    limit: Annotated[int, Field(description="最多返回多少条命中", ge=1, le=500)] = 50,
+) -> dict:
     """在流程库（library/）的文本文件里做子串检索。
 
     什么时候用：用户问「流程库里有没有提到 X」，或要在落库资料里找依据时。
@@ -280,7 +288,9 @@ def search_process_docs(query: str, subdir: str = "", limit: int = 50) -> dict:
 
 
 @mcp.tool()
-def read_process_doc(path: str) -> dict:
+def read_process_doc(
+    path: Annotated[str, Field(description="相对流程库根（library/）的文件路径，如 \"员工调动流程/README.md\"")],
+) -> dict:
     """读取流程库（library/）里的一个文本文件。
 
     什么时候用：拿到 `list_process_docs` 或 `search_process_docs` 给出的路径后，
@@ -302,7 +312,11 @@ def read_process_doc(path: str) -> dict:
 
 
 @mcp.tool()
-def write_process_doc(path: str, content: str, overwrite: bool = False) -> dict:
+def write_process_doc(
+    path: Annotated[str, Field(description="相对流程库根（library/）的路径；父目录会自动创建")],
+    content: Annotated[str, Field(description="文件正文（UTF-8 文本）")],
+    overwrite: Annotated[bool, Field(description="目标已存在时是否覆盖；默认 false 拒绝，防止误覆盖")] = False,
+) -> dict:
     """写入流程库（library/）的文本文件。
 
     什么时候用：把方法论、索引、复盘结论等**长期有用**的内容落库。
@@ -326,7 +340,10 @@ def write_process_doc(path: str, content: str, overwrite: bool = False) -> dict:
 
 
 @mcp.tool()
-def save_review_report(name: str, content: str) -> dict:
+def save_review_report(
+    name: Annotated[str, Field(description="报告文件名（不含 .md 也可）；同名覆盖，建议带日期以留历史")],
+    content: Annotated[str, Field(description="报告正文 markdown")],
+) -> dict:
     """保存审视报告到 library/reviews/<name>.md（同名覆盖）。
 
     什么时候用：做完流程审视（诊断 / 编写 / 审视三项能力中的「审视」）后，
@@ -346,7 +363,10 @@ def save_review_report(name: str, content: str) -> dict:
 
 # ---- 出稿流水线（6 工具） ----------------------------------------------------
 @mcp.tool()
-def doc_build(output: str = "", doc_version: str = "") -> dict:
+def doc_build(
+    output: Annotated[str, Field(description="产物 docx 的完整路径；留空则写到数据根 output/ 下的默认文件名")] = "",
+    doc_version: Annotated[str, Field(description="文首版本号，如 V1.4；留空取 doc_content 里登记的值")] = "",
+) -> dict:
     """按固定七段结构生成流程文件 docx。
 
     **能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。
@@ -389,7 +409,9 @@ def doc_validate() -> dict:
 
 
 @mcp.tool()
-def link_check(support_xlsx: str = "") -> dict:
+def link_check(
+    support_xlsx: Annotated[str, Field(description="支撑文件 xlsx 路径；留空用数据根 assets 下的默认模板")] = "",
+) -> dict:
     """校验 links.json 记录的版本 与 源表（支撑 xlsx）最新版本是否漂移。
 
     什么时候用：出稿前、或怀疑「正文引用的表格版本和实际表格对不上」时。
@@ -405,7 +427,9 @@ def link_check(support_xlsx: str = "") -> dict:
 
 
 @mcp.tool()
-def link_render(part: str = "7") -> dict:
+def link_render(
+    part: Annotated[str, Field(description="渲染哪一段：\"3.1\" 场景清单 / \"7\" 支撑文件 / \"all\" 两段都渲染")] = "7",
+) -> dict:
     """渲染正文里的「引用段落」markdown（带超链接）。
 
     什么时候用：需要把流程支撑文件 / 场景清单的链接放进正文或回复时。
@@ -421,7 +445,9 @@ def link_render(part: str = "7") -> dict:
 
 
 @mcp.tool()
-def figure_status(flow: str = "") -> dict:
+def figure_status(
+    flow: Annotated[str, Field(description="流程名，按名精确匹配规范图 3.2-<流程>.png；留空取当前流程")] = "",
+) -> dict:
     """3.2 流程图插槽状态：当前流程的规范图是否就位。
 
     **按流程名精确匹配，不取「字典序第一张」。**
@@ -461,8 +487,13 @@ def figure_status(flow: str = "") -> dict:
 
 
 @mcp.tool()
-def doc_publish(docx: str = "", flow: str = "", version: str = "",
-                backend: str = "", rebind: bool = False) -> dict:
+def doc_publish(
+    docx: Annotated[str, Field(description="要发布的 docx 路径；留空则现场出稿再发")] = "",
+    flow: Annotated[str, Field(description="流程名；留空取数据里登记的当前流程")] = "",
+    version: Annotated[str, Field(description="交付版本号，如 V1.4；留空沿用上次")] = "",
+    backend: Annotated[str, Field(description="交付后端名：localfs（本地文件）/ 在线文档后端。留空沿用注册表已绑定的后端")] = "",
+    rebind: Annotated[bool, Field(description="一条流程只绑一个后端；要换后端必须置 true 并在留痕里说明，否则返回错误")] = False,
+) -> dict:
     """发交付：一条流程绑定一个渠道。docx 留空则现场出稿。
 
     backend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。
@@ -547,7 +578,10 @@ def doc_publish(docx: str = "", flow: str = "", version: str = "",
 
 # ---- 图形引擎（2 工具） ------------------------------------------------------
 @mcp.tool()
-def figure_build(spec: str, outdir: str = "") -> dict:
+def figure_build(
+    spec: Annotated[str, Field(description="流程图 spec JSON 的路径（定义节点、泳道、连线与分支）")],
+    outdir: Annotated[str, Field(description="图形输出目录；留空写到数据根 figures/")] = "",
+) -> dict:
     """由流程 spec 生成泳道图与 routes/audit 中间件（flowgen）。
 
     出图后跑 figure_audit；审计 PASS 会把规范图 3.2-<L4>.png 绑到
@@ -617,7 +651,9 @@ def figure_build(spec: str, outdir: str = "") -> dict:
 
 
 @mcp.tool()
-def figure_audit(outdir: str) -> dict:
+def figure_audit(
+    outdir: Annotated[str, Field(description="图形目录（含 3.2*.png 与 routes/audit 中间件）")],
+) -> dict:
     """跑图形判据，返回 pass/fail 两整数与判据明细。
 
     判据条数以实跑为准（不写死数字，见 capabilities 返回值）。
@@ -775,7 +811,11 @@ def _render_reply_md(flow: str) -> tuple[str, dict]:
 
 
 @mcp.tool()
-def set_reply_note(flow: str, completed: list = [], pending: list = []) -> dict:
+def set_reply_note(
+    flow: Annotated[str, Field(description="流程名")],
+    completed: Annotated[list, Field(description="本次完成项，每项 {chapter, content}")] = [],
+    pending: Annotated[list, Field(description="待澄清/确认项，每项 {chapter, clarify, confirm}")] = [],
+) -> dict:
     """把「本次完成／修改」与「待澄清／确认」结构化写入回复上下文。
 
     completed 每项 {"chapter": "章节名", "content": "人话一句"}；
@@ -808,7 +848,9 @@ def set_reply_note(flow: str, completed: list = [], pending: list = []) -> dict:
 
 
 @mcp.tool()
-def reply_render(flow: str = "") -> dict:
+def reply_render(
+    flow: Annotated[str, Field(description="流程名；留空取当前流程。须先跑过 doc_publish 或 set_reply_note")] = "",
+) -> dict:
     """按四段模板程序化拼装交付回复 markdown（不重新发布）。
 
     返回 reply_md：模型把 reply_md **原文照发**，不增删改一个字。
