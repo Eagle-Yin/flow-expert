@@ -49,7 +49,7 @@ def _find_engine():
         c = up / "common" / "engine" / "pelint-flow"
         if (c / "fg_common.py").exists():
             return c
-    return HOME / "tools" / "pelint-flow"
+    return HOME / "tools" / "pelint-flow"   # 迁移前布局（兜底）
 
 
 ENG = _find_engine()

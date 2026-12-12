@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T22:31:00",
+  "generated_at": "2026-12-12T22:45:53",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -40,7 +40,7 @@
       "scripts/errata_check.py": "5df00fbfcd23524b1945fcd51151d2e0994b260808fec854a32a1e6e1e381dfe",
       "scripts/fact_check.py": "d8df90aef0f81524b7f62e6cc18f45fa76b425c92808d32eaed6dfbedc05e1d5",
       "scripts/feishu_sync.py": "e219b30ef583e2569db25badeae4e85143a95e476b1e9431520c7a2e177bd8e3",
-      "scripts/fig_pixel_check.py": "46847a8ae06a656e299dba7e4f454d7dd4d3cc665d7404943025189e4498476c",
+      "scripts/fig_pixel_check.py": "f3e758552e2ef516b2d955d47864ddd6d61e4f6ee5c7d8f61595b18eb34c1754",
       "scripts/fig_spec.py": "dd916c9bae5724bff1b6e7b44c1d7074def5a03f4a152110560c57844325bd36",
       "scripts/fill_support.py": "66e63e3f5ac544da0a79c38ddb4b51956aa0b76ec4a98e6d28ad7e469610cca9",
       "scripts/host_paths.py": "757726d383f093bbd2acce7558e8d571d8b5a5f207f0ab0f0f63e8823ec94664",
@@ -58,7 +58,7 @@
       "scripts/spec_kcp.py": "7d8b3e54b3574ba3785aea812858dd4d36d8695b90dd069acdc3e213c85d49a4",
       "scripts/spec_kpi.py": "a0b28993f0477808c7055117cff062a48eb295ef16ad4f1089e898264b2e9258",
       "scripts/spec_roles.py": "644ab23531ec9d0c281a6d227d8a52e18fb16a0e3917065d0abb8dcdf1d2a9e7",
-      "scripts/spec_sketch.py": "e7956dd059233b5f9c497aa49dcbb9836f24a381b13e5d305d6bd45d8dec42f0",
+      "scripts/spec_sketch.py": "d8822b97a8e0ab812943114866c9832458c9d1aecdf98d8dc18d72dba2813724",
       "scripts/support_links.py": "654a38e286f82fdec030377674a8552e3ffe0506d99073b3325defb9f547247c",
       "scripts/support_version_append.py": "de0881ebff6dd7ac15d6d11be290a1890cf28a5457858fc799dd429d3aa9b94e",
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",

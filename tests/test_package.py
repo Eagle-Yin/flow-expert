@@ -905,6 +905,78 @@ def p15():
     return True, "正向 pass；注入跨表错误正确判红"
 
 
+def p16():
+    """P-16 迁移完整性：代码里不许残留指向「已不存在的旧布局」的活路径。
+
+    背景：迁移到 common/ + adapters/ 布局后，同一个遗漏散落在三处——
+      fact_check      引擎路径停在 _HOME/tools/pelint-flow → 永远「实态推不出」
+      fig_pixel_check 同类 → 永远「读不到颜色常量」
+      _refresh_figure 同类 → **静默跳过，一直交付旧图**
+    前两个会报错，第三个不报错、只是悄悄不干活，最危险。
+
+    判据：同一模式下**全仓不再出现**旧布局的活引用。
+    注释里提到历史（「曾写死 …」）不算——那是事实记录，改了就是抹掉教训。
+    """
+    import re as _re
+
+    # (模式, 说明, 是否允许出现在注释行)
+    RULES = [
+        # 真实写法有三种：_HOME / "tools" / "pelint-flow"、
+        # skill_home()) / "tools" / "pelint-flow"、Path.home()/.../tools/pelint-flow。
+        # 只匹配 _HOME 会漏掉后两种（实测：只写 _HOME 时注入 skill_home() 版本判不出来）。
+        (_re.compile(r"""["']tools["']\s*/\s*["']pelint-flow"""),
+         "tools/pelint-flow 旧布局活引用"),
+        (_re.compile(r"architecture-review\.md"), "已改名文档 architecture-review.md"),
+        (_re.compile(r"docs/phase2-design\.md"), "已删除文档 docs/phase2-design.md"),
+        (_re.compile(r"plugin/server\.py"), "旧布局 plugin/server.py"),
+        (_re.compile(r"plugin/selftest\.py"), "旧布局 plugin/selftest.py"),
+    ]
+
+    problems = []
+    for f in sorted(ROOT.rglob("*.py")):
+        if any(x in f.parts for x in (".git", "__pycache__", "dist")):
+            continue
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        rel = str(f.relative_to(ROOT)).replace(os.sep, "/")
+        # 判据自己的规则定义块不算「残留引用」——那是模式，不是路径用法。
+        _rule_block = (0, 0)
+        if rel == "tests/test_package.py":
+            _ls = text.splitlines()
+            _a = next((i for i, x in enumerate(_ls) if x.strip().startswith("RULES = [")), None)
+            if _a is not None:
+                _b = next((i for i in range(_a, len(_ls)) if _ls[i].strip() == "]"), _a)
+                _rule_block = (_a + 1, _b + 1)
+        for ln_no, line in enumerate(text.splitlines(), 1):
+            if _rule_block[0] <= ln_no <= _rule_block[1]:
+                continue
+            s = line.strip()
+            is_comment = s.startswith("#") or s.startswith('"') or s.startswith("'")
+            for pat, desc in RULES:
+                if pat.search(line):
+                    # 放行两类（都不算「活引用」）：
+                    #   1 行内已标明是兜底/迁移前布局的候选路径
+                    #   2 纯注释里的历史陈述
+                    # 判据自身的模式定义行也放行（本函数所在的文件）。
+                    if "兜底" in line or "迁移前布局" in line:
+                        continue
+                    # 唯一源本身放在旧位置是事实，不是残留（sync 从这里拷）
+                    if rel == "packaging/sync_from_source.py":
+                        continue
+                    if is_comment and ("曾" in line or "历史" in line
+                                       or "迁移前" in line or "改名" in line
+                                       or "已删" in line):
+                        continue
+                        continue
+                    problems.append("%s:%d %s" % (rel, ln_no, desc))
+    if problems:
+        uniq = sorted(set(problems))[:5]
+        return False, "残留 %d 处旧布局活引用：%s" % (len(set(problems)), "；".join(uniq))
+    return True, "无旧布局活引用"
+
+
 CHECKS = {
 
 
@@ -923,6 +995,7 @@ CHECKS = {
     "P-13": ("发行包可真正装配", p13),
     "P-14": ("脚本可安全 import", p14),
     "P-15": ("四表勾连校验真生效", p15),
+    "P-16": ("无旧布局残留引用", p16),
 }
 
 

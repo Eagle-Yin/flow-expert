@@ -28,6 +28,9 @@ FLOW_DOC_SRC = Path(
     os.environ.get("FLOW_DOC_SRC")
     or Path.home() / "AppData" / "Local" / "hermes" / "projects" / "flow-doc"
 )
+# 图引擎的唯一源位置（这是**唯一源本身**，不是旧布局残留）：
+# 引擎目前不在 flow-doc 下，而在 hermes/tools/pelint-flow。同步把它拷进
+# common/engine/pelint-flow。可用 PELINT_SRC 覆盖。
 PELINT_SRC = Path(
     os.environ.get("PELINT_SRC")
     or Path.home() / "AppData" / "Local" / "hermes" / "tools" / "pelint-flow"
