@@ -150,6 +150,38 @@ def emit_agent_plugins(out: Path, platform: str = "") -> dict:
     }
     _write(d / "mcp.json", mcp)
 
+    # 这个包**不含 MCP 服务本体**（common/ 不在包里），只带插件身份
+    # （plugin.json）+ 技能 + 连接器配置。宿主按 mcp.json 拉起服务时，
+    # ${PLUGIN_ROOT} 指的是**完整仓库的安装根**，不是本包解压目录。
+    # 实测过：把包单独解到临时目录、按 mcp.json 启动 → 找不到 server.py。
+    # 这条必须写在包里，否则用户会以为解压即可用。
+    _write(d / "README.md", """# 流程专家 · Agent Plugins 包
+
+本包含三样东西：
+
+| 文件 | 作用 |
+|---|---|
+| `plugin.json` | 插件身份（名称 / 版本 / 描述） |
+| `skills/process-expert/` | 技能（方法论，含 13 篇参考） |
+| `mcp.json` | 连接器配置（stdio） |
+
+## 必读：`${PLUGIN_ROOT}` 指什么
+
+**指完整仓库的安装根目录，不是本包的解压目录。**
+
+本包**不包含 MCP 服务本体**（`common/mcp-server/`、`common/app/`、`common/engine/`
+都在完整仓库里）。所以：
+
+1. 先拿到完整仓库（`git clone` 或发布包），装到某个目录，记为 `<安装根>`；
+2. 再让宿主用本包的 `mcp.json`，并把 `${PLUGIN_ROOT}` 解析为 `<安装根>`；
+3. 装完必须验证：让 agent 调 `capabilities`，核对
+   `tool_count=17`、`surface_sha256` 与 `common/mcp-server/tools.json` 一致、
+   `paths.data_root` 指向预期数据目录。
+
+**只解压本包是跑不起来的** —— 这是包的设计，不是缺陷。需要「解压即用」的
+单目录配置请用 `dist/v3/connector/connector.json`（本机部署用，含绝对路径）。
+""")
+
     for extra in ("LICENSE", "CHANGELOG.md"):
         if (ROOT / extra).exists():
             shutil.copy2(ROOT / extra, d / extra)

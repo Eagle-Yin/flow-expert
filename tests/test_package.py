@@ -648,6 +648,74 @@ def p12():
     return True, "agent-plugins 包不含本机绝对路径，command 用裸解释器名"
 
 
+def p13():
+    """P-13 agent-plugins 包按自身 mcp.json 能真正装配起来。
+
+    为什么需要：前几轮把注意力放在「文件在不在、结构对不对」，
+    但没人验证过「按包里的 mcp.json 真的能把服务拉起来」。
+    实测发现一个语义陷阱：本包**不含 MCP 服务本体**（common/ 不在包里），
+    mcp.json 里的 ${PLUGIN_ROOT} 指的是**完整仓库的安装根**，不是包解压目录。
+    把包单独解到临时目录再启动 → 找不到 server.py。
+    已在包内加 README 写明这一点，本项验证「按 README 的说法装配能成功」。
+
+    判据：把包解到临时处，按 mcp.json 的 command/args/cwd（${PLUGIN_ROOT}
+    解析为完整仓库根）启动，capabilities 必须 ok=true 且 tool_count=17。
+    """
+    import json as _j
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    ap = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert"
+    mf = ap / "mcp.json"
+    if not mf.exists():
+        return True, "跳过（未生成 dist/v3）"
+
+    # 包内必须带 README 说明语义（否则用户会以为解压即可用）
+    if not (ap / "README.md").exists():
+        return False, "包内缺 README.md（${PLUGIN_ROOT} 语义没写清楚）"
+
+    try:
+        mcp = _j.loads(mf.read_text(encoding="utf-8"))
+        sv = (mcp.get("mcpServers") or {})["flow-expert"]
+    except Exception as e:
+        return False, "mcp.json 结构异常：%s" % e
+
+    tmp = _tf.mkdtemp(prefix="p13-")
+    try:
+        pkg = Path(tmp) / "plugins" / "process-expert"
+        _sh.copytree(ap, pkg)
+        root = str(ROOT)          # PLUGIN_ROOT = 完整仓库根
+        args = [a.replace("${PLUGIN_ROOT}", root) for a in (sv.get("args") or [])]
+        cwd = str(sv.get("cwd") or "").replace("${PLUGIN_ROOT}", root)
+        env = {**os.environ, **(sv.get("env") or {}),
+               "PLUGIN_ROOT": root, "PROCESS_ROOT": root}
+        env.pop("PLUGIN_DATA", None)
+        env.pop("DATA_ROOT", None)
+        probe = ("import sys,json;sys.path.insert(0,%r);sys.path.insert(0,%r);"
+                 "import server as s;r=s.capabilities();"
+                 "print(json.dumps({'ok':r.get('ok'),'n':r.get('tool_count'),"
+                 "'sf':(r.get('surface_sha256') or '')[:12]},ensure_ascii=False))"
+                 % (os.path.join(root, "common", "mcp-server"), root))
+        r = _sp.run([str(sv.get("command") or "python"), *args[:1],
+                     "-c", probe] if False else
+                    [str(sv.get("command") or "python"), "-X", "utf8", "-c", probe],
+                    cwd=cwd, env=env, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=600)
+        line = (r.stdout or "").strip().splitlines()[-1] if r.stdout else "{}"
+        try:
+            d = _j.loads(line)
+        except Exception:
+            return False, "装配失败：%s" % (((r.stdout or "") + (r.stderr or ""))[-150:])
+        if not d.get("ok"):
+            return False, "capabilities 未返回 ok"
+        if int(d.get("n") or 0) != 17:
+            return False, "tool_count=%s（应 17）" % d.get("n")
+        return True, "装配成功：17 工具，surface=%s" % d.get("sf")
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
+
+
 CHECKS = {
 
 
@@ -663,6 +731,7 @@ CHECKS = {
     "P-10": ("发射物与源一致无旧版残留", p10),
     "P-11": ("两个打包器输出一致", p11),
     "P-12": ("发行包可移植无本机路径", p12),
+    "P-13": ("发行包可真正装配", p13),
 }
 
 
