@@ -443,36 +443,67 @@ def r9_reply_shape() -> tuple[bool, str]:
     """R-9 交付回复形状：必须是四段 bullet，不得有表格。
 
     历史痛点：reply-template 改三版、铁律加三遍，回复仍是表格+散文。
-    本项直接检查工具产出的 reply_md 形状。
-    """
-    import os as _os
-    import sys as _sys
-    _os.environ.update({"PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
-                        "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)})
-    for p in (str(ROOT / "common" / "mcp-server"), str(ROOT)):
-        if p not in _sys.path:
-            _sys.path.insert(0, p)
-    try:
-        import importlib
-        srv = importlib.import_module("server")
-        r = srv.doc_publish(flow=srv._flow_name(""), backend="localfs", rebind=True)
-    except Exception as e:
-        return False, "调 doc_publish 失败：%s" % str(e)[:140]
-    if not r.get("ok"):
-        return False, "doc_publish 未成功：%s" % str(r.get("stage") or r.get("msg"))[:140]
-    md = r.get("reply_md") or ""
-    if not md:
-        return False, "reply_md 为空"
-    if "|" in md:
-        return False, "reply_md 含表格符号 |"
-    if "•" not in md:
-        return False, "reply_md 不是 bullet 列表"
-    need = [k for k in ("✅", "❓", "规范自检") if k not in md]
-    if need:
-        return False, "reply_md 缺段：%s" % need
-    return True, "bullet 四段，长度 %d，sha=%s" % (
-        len(md), (r.get("reply_md_sha256") or "")[:12])
 
+    实现要点：**在独立子进程里跑**，并把 PLUGIN_DATA/DATA_ROOT 指到临时数据根。
+    为什么必须隔离：doc_publish 用的 DATA/DAPP 是模块级常量，一旦在测试进程里
+    import 过就被锁死；直接调用会把**生产注册表**写成测试数据根的 URL。
+    """
+    import json as _json
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    tmp = Path(_tf.mkdtemp(prefix="r9-"))
+    try:
+        # 造一个可跑的最小数据根：只读资产 + 数据 + 产物
+        for sub in ("assets", "docs", "scripts", "iron"):
+            s = APP / sub
+            if s.is_dir():
+                _sh.copytree(s, tmp / sub, dirs_exist_ok=True)
+        for sub in ("data", "spec", "figures", "rendered", "output", "library"):
+            (tmp / sub).mkdir(parents=True, exist_ok=True)
+        if DEPLOY.exists():
+            for f in (DEPLOY / "data").glob("*.json"):
+                if ".bak" not in f.name:
+                    _sh.copy2(f, tmp / "data" / f.name)
+            for f in (DEPLOY / "spec").glob("*.json"):
+                if ".bak" not in f.name:
+                    _sh.copy2(f, tmp / "spec" / f.name)
+            for f in (DEPLOY / "figures").glob("*.png"):
+                _sh.copy2(f, tmp / "figures" / f.name)
+
+        code = (
+            "import sys,json;"
+            "sys.path.insert(0,%r);sys.path.insert(0,%r);"
+            "import server as s;"
+            "r=s.doc_publish(flow=s._flow_name(''),backend='localfs',rebind=True);"
+            "print(json.dumps({'ok':r.get('ok'),'md':r.get('reply_md') or '',"
+            "'sha':r.get('reply_md_sha256') or ''},ensure_ascii=False))"
+            % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+               "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+               "PLUGIN_DATA": str(tmp), "DATA_ROOT": str(tmp)}
+        r = _sp.run([PY, "-X", "utf8", "-c", code], capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=900, env=env)
+        try:
+            d = _json.loads((r.stdout or "").strip().splitlines()[-1])
+        except Exception:
+            return False, "子进程调用失败：%s" % ((r.stdout or "") + (r.stderr or ""))[-160:]
+        if not d.get("ok"):
+            return False, "doc_publish 未成功"
+        md = d.get("md") or ""
+        if not md:
+            return False, "reply_md 为空"
+        if "|" in md:
+            return False, "reply_md 含表格符号 |"
+        if "•" not in md:
+            return False, "reply_md 不是 bullet 列表"
+        need = [k for k in ("✅", "❓", "规范自检") if k not in md]
+        if need:
+            return False, "reply_md 缺段：%s" % need
+        return True, "bullet 四段，长度 %d，sha=%s" % (len(md), (d.get("sha") or "")[:12])
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
 
 def r10_selfcheck_negative() -> tuple[bool, str]:
     """R-10 判据自检：故意造坏文档，内容校验必须判红。
