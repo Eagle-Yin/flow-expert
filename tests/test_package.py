@@ -408,16 +408,33 @@ def p9():
     历史文档（CHANGELOG / RETROSPECTIVE）允许提到已删文件——那是事实陈述。
     """
     import re as _re
-    docs = ["README.md", "DESIGN.md", "DESIGN-v2.md", "CONTRIBUTING.md",
-            "ARCHITECTURE-PRINCIPLES.md", "DEV-DEPLOY-PROCESS.md",
-            "DEV-DEPLOY-SEPARATION.md", "RETROSPECTIVE.md",
-            "common/skill/process-expert/SKILL.md"]
+    # 覆盖**全部** md 文档，不只顶层那几份。
+    # 为什么：技能 references（13 篇）和引擎文档此前从没被任何判据扫过，
+    # 它们却是模型必读的方法论——里面的失效引用会直接误导执行。
+    docs = []
+    for p in sorted(ROOT.rglob("*.md")):
+        if ".git" in p.parts or "__pycache__" in p.parts or "dist" in p.parts:
+            continue
+        docs.append(str(p.relative_to(ROOT)).replace(os.sep, "/"))
     # 只查**带路径分隔符**的引用（如 common/app/scripts/render_docx.py）。
     # 裸文件名（SKILL.md、server.py）在正文里多为泛指，拿去比对仓库根会全是误报。
     pat = _re.compile(r"((?:[A-Za-z0-9_\-]+/)+[A-Za-z0-9_\-]+\.(?:py|md|json|ya?ml))")
     # 这些文档本就在描述「旧路径 -> 新路径」的迁移或历史设计，
     # 提到不存在的旧路径是**内容本身**，不算失效引用。
-    allow_hist = {"CHANGELOG.md", "RETROSPECTIVE.md", "DESIGN.md", "DESIGN-v2.md"}
+    # 这些文档本就在描述「旧路径 -> 新路径」的迁移或历史设计，
+    # 提到不存在的旧路径是**内容本身**，不算失效引用。
+    allow_hist = {"CHANGELOG.md", "RETROSPECTIVE.md", "DESIGN.md", "DESIGN-v2.md",
+                  "SPEC.md"}
+    # 运行时才产生的路径（流程库里的文件、数据根下的产物），仓库里本就不该有
+    runtime_prefix = ("library/", "rules/", "output/", "rendered/", "figures/",
+                      "data/", "spec/", "cache")
+    # 版本化的历史命令示例（v8/、v7/ …）：SPEC 里记录当年怎么跑的命令
+    hist_ver = _re.compile(r"(?:^|/)(?:v\d+|\d+)/")
+    # 文档里三类看起来像路径、实际不是「仓库内文件」的东西：
+    #   1 URL（opencode.ai/config.json 是 $schema 的网址）
+    #   2 用户机器上的绝对路径示例（~/.config/… 、C:/Users/<你>/…）
+    #   3 带尖括号的占位符（<安装根>/…）
+    not_repo = _re.compile(r"^[a-z]+://|<|>|^~/|^[A-Za-z]:/Users/|/Users/<")
     problems = []
     for rel in docs:
         f = ROOT / rel
@@ -428,10 +445,28 @@ def p9():
             ref = m.group(1)
             if ref.startswith(("http", "//")):
                 continue
+            # 匹配可能只是某个 URL / 用户机器路径的**尾部片段**
+            #    https://opencode.ai/config.json     → 截出 "ai/config.json"
+            #    ~/.config/opencode/opencode.json   → 截出 "config/opencode/opencode.json"
+            #    C:/Users/<你>/flow-expert/...       → 截出 "flow-expert/..."
+            # 按**整行**判断比按字符窗口可靠：这一行若含 ~ 、<你>、盘符用户目录
+            # 或 URL，则其中的片段都不是「仓库内文件」。
+            _ls = text.rfind("\n", 0, m.start()) + 1
+            _le = text.find("\n", m.start())
+            _line = text[_ls:_le if _le > 0 else len(text)]
+            if ("//" in _line or "~/" in _line or "<你>" in _line
+                    or "/Users/" in _line or "\\\\Users\\\\" in _line
+                    or "绝对路径" in _line):
+                continue
             # 引用可能是**片段**（mcp-server/server.py 实际是 common/mcp-server/server.py）。
             # 判定：任一层父目录拼上该引用后存在，就算有效；全都不存在才报。
             cands = [ROOT / ref, f.parent / ref]
             if not any(c.exists() for c in cands):
+                # 运行时产物 / 历史版本命令示例，不算失效引用
+                if ref.startswith(runtime_prefix) or hist_ver.search(ref):
+                    continue
+                if not_repo.search(ref):
+                    continue
                 found = False
                 for base in ROOT.rglob("*/"):
                     try:

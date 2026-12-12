@@ -10,8 +10,8 @@
   `@mcp.tool()` 注册表导出，`--check` 漂移即红。
 - 每个工具的 `input_schema` 字段就是其 JSON Schema（`type` / `properties` /
   `title`），无需另立副本。
-- 自检（`selftest.py`）、部署验证（`deploy/install_hermes.py verify`）、
-  文档数字自检（`tests/test_package.py` P-2/P-8）统一读它。
+- 自检（`common/mcp-server/selftest.py`）、装配验证（`adapters/assembly/verify.py`）、
+  文档数字自检（`tests/test_package.py` P-8）统一读它。
 
 ## 为什么不在本目录放 tools.schema.json
 
