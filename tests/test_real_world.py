@@ -103,6 +103,62 @@ def _has_seven(heads) -> list[str]:
     return [s for s in SEVEN if s not in heads]
 
 
+# 四张表应有的表头（生成器硬编码保证，不看模板）
+EXPECT_HEADERS = [
+    ["活动编号", "活动名称", "质量与风险控制要求", "配套PPI"],
+    ["序号", "角色名称", "角色职责"],
+    ["编号", "活动名称", "活动描述", "责任角色"],
+    ["序号", "指标名称", "指标定义"],
+]
+
+
+def _content_ok(path: Path) -> list[str]:
+    """内容正确性校验（不只是「有没有」，还要「对不对」）。
+
+    为什么需要：先前的 R-1/R-2/R-3/R-5 只查「出稿了、章节齐、表数>=4」，
+    属于存在性检查。文档可能出了但内容是空的/错位的，照样判绿。
+    """
+    from docx import Document
+    issues: list[str] = []
+    d = Document(str(path))
+
+    # 1) 四张表表头必须与生成器口径一致
+    if len(d.tables) < 4:
+        issues.append("表格数不足 %d" % len(d.tables))
+    else:
+        for i, want in enumerate(EXPECT_HEADERS):
+            got = [c.text.strip().replace("\n", "") for c in d.tables[i].rows[0].cells]
+            got_n = [g.replace("/", "") for g in got]
+            if [w for w in want if w not in "".join(got_n)]:
+                issues.append("表%d 表头不符：%s" % (i + 1, got[:4]))
+
+    # 2) 每张表至少要有数据行（不能只有表头）
+    for i, tb in enumerate(d.tables[:4]):
+        if len(tb.rows) < 2:
+            issues.append("表%d 只有表头没有数据" % (i + 1))
+
+    # 3) L5 活动说明的行数应与正文声明一致（非空且 >5）
+    if len(d.tables) >= 3:
+        n_l5 = len(d.tables[2].rows) - 1
+        if n_l5 < 5:
+            issues.append("L5 活动数过少：%d" % n_l5)
+
+    # 4) 正文七章不得为空段落
+    heads = [p.text.strip() for p in d.paragraphs if p.text.strip()
+             and ("Heading" in (p.style.name or "") or "标题" in (p.style.name or ""))]
+    miss = [s for s in SEVEN if s not in heads]
+    if miss:
+        issues.append("缺章节：%s" % miss)
+
+    # 5) 不得出现占位/异常标记
+    full = "\n".join(p.text for p in d.paragraphs)
+    for bad in ("None", "Traceback", "???", "undefined"):
+        if bad in full:
+            issues.append("正文含异常标记：%s" % bad)
+
+    return issues
+
+
 # ---------------------------------------------------------------- 场景
 def r1_clean() -> tuple[bool, str]:
     """R-1 数据齐全：应出完整稿，且不应有质量提示。"""
@@ -113,11 +169,9 @@ def r1_clean() -> tuple[bool, str]:
         if not out.exists():
             return False, "未产出 docx（rc=%d）：%s" % (rc, log[-200:])
         st = _structure(out)
-        miss = _has_seven(st["heads"])
-        if miss:
-            return False, "缺章节：%s" % miss
-        if st["tables"] < 4:
-            return False, "表格数不足：%d" % st["tables"]
+        bad = _content_ok(out)
+        if bad:
+            return False, "内容不合规：%s" % "；".join(bad[:3])
         adv = 0
         try:
             j = json.loads(log.strip().splitlines()[-1])
@@ -141,10 +195,10 @@ def r2_no_hitl() -> tuple[bool, str]:
         if not out.exists():
             return False, "未确认状态下没出稿（rc=%d）：%s" % (rc, log[-260:])
         st = _structure(out)
-        miss = _has_seven(st["heads"])
-        if miss:
-            return False, "缺章节：%s" % miss
-        return True, "已出稿 %d 字节，章节 %d" % (st["bytes"], len(st["heads"]))
+        bad = _content_ok(out)
+        if bad:
+            return False, "内容不合规：%s" % "；".join(bad[:3])
+        return True, "已出稿 %d 字节，章节 %d，内容合规" % (st["bytes"], len(st["heads"]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -158,9 +212,9 @@ def r3_no_spec() -> tuple[bool, str]:
         if not out.exists():
             return False, "无 spec 时没出稿（rc=%d）：%s" % (rc, log[-260:])
         st = _structure(out)
-        miss = _has_seven(st["heads"])
-        if miss:
-            return False, "缺章节：%s" % miss
+        bad = _content_ok(out)
+        if bad:
+            return False, "内容不合规：%s" % "；".join(bad[:3])
         # 骨架必须落在数据根
         sk = list((root / "spec").glob("*.json"))
         return True, "已出稿 %d 字节，章节 %d，骨架 %d 份" % (
@@ -207,7 +261,11 @@ def r5_bad_tables() -> tuple[bool, str]:
         if not out.exists():
             return False, "表头异常时没出稿（rc=%d）：%s" % (rc, log[-260:])
         st = _structure(out)
-        return True, "已出稿 %d 字节，章节 %d" % (st["bytes"], len(st["heads"]))
+        # 模板表头被改坏，但生成器硬编码表头，产出的表头必须仍然正确
+        bad = _content_ok(out)
+        if bad:
+            return False, "模板坏导致内容不合规：%s" % "；".join(bad[:3])
+        return True, "已出稿 %d 字节，章节 %d，表头仍正确" % (st["bytes"], len(st["heads"]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -337,9 +395,9 @@ def r8_feishu_equivalent() -> tuple[bool, str]:
     if not out.exists():
         return False, "飞书等效环境下未出稿（rc=%d）：%s" % (r.returncode, err[-260:])
     st = _structure(out)
-    miss = _has_seven(st["heads"])
-    if miss:
-        return False, "缺章节：%s" % miss
+    cbad = _content_ok(out)
+    if cbad:
+        return False, "内容不合规：%s" % "；".join(cbad[:3])
     # 不许出现权限类报错
     bad = [k for k in ("Permission denied", "PermissionError", "只读", "Access is denied")
            if k in err]
@@ -384,6 +442,69 @@ def r9_reply_shape() -> tuple[bool, str]:
         len(md), (r.get("reply_md_sha256") or "")[:12])
 
 
+def r10_selfcheck_negative() -> tuple[bool, str]:
+    """R-10 判据自检：故意造坏文档，内容校验必须判红。
+
+    为什么需要：R-1/R-2/R-3/R-5/R-8 都依赖 _content_ok 判绿。
+    如果 _content_ok 本身是空壳（永远返回空列表），那五项全绿也是假的。
+    本项就是给 _content_ok 做反向验证——**判据自己也要被验证**。
+    """
+    import tempfile as _tf
+    from docx import Document as _Doc
+
+    tmp = Path(_tf.mkdtemp(prefix="r10-"))
+    bad_found = 0
+    try:
+        # 坏样本 1：章节齐、四表齐，但表头全错
+        d = _Doc()
+        for s in SEVEN:
+            d.add_heading(s, level=1)
+        for rows, cols in ((4, 4), (16, 5), (19, 6), (5, 14)):
+            tb = d.add_table(rows=rows, cols=cols)
+            for c in range(cols):
+                tb.cell(0, c).text = "错误列%d" % c
+            for r in range(1, rows):
+                for c in range(cols):
+                    tb.cell(r, c).text = "d%d%d" % (r, c)
+        p1 = tmp / "bad_header.docx"
+        d.save(str(p1))
+        if any("表头不符" in x for x in _content_ok(p1)):
+            bad_found += 1
+
+        # 坏样本 2：只有表头没有数据
+        d2 = _Doc()
+        for s in SEVEN:
+            d2.add_heading(s, level=1)
+        for rows, cols in ((1, 4), (1, 5), (1, 6), (1, 14)):
+            d2.add_table(rows=rows, cols=cols)
+        p2 = tmp / "empty_rows.docx"
+        d2.save(str(p2))
+        if any("只有表头没有数据" in x for x in _content_ok(p2)):
+            bad_found += 1
+
+        # 坏样本 3：正文含异常标记
+        d3 = _Doc()
+        for s in SEVEN:
+            d3.add_heading(s, level=1)
+        for rows, cols in ((3, 4), (3, 5), (3, 6), (3, 14)):
+            tb = d3.add_table(rows=rows, cols=cols)
+            for r in range(1, rows):
+                for c in range(cols):
+                    tb.cell(r, c).text = "x"
+        d3.add_paragraph("出错了 Traceback undefined None")
+        p3 = tmp / "trace_polluted.docx"
+        d3.save(str(p3))
+        if any("异常标记" in x for x in _content_ok(p3)):
+            bad_found += 1
+    finally:
+        import shutil as _sh
+        _sh.rmtree(tmp, ignore_errors=True)
+
+    if bad_found < 3:
+        return False, "内容校验只抓到 %d/3 种坏样本——判据不够强" % bad_found
+    return True, "3/3 坏样本全部抓到（表头错/空数据/异常标记）"
+
+
 TESTS = [
     ("R-1", "数据齐全出完整稿", r1_clean),
     ("R-2", "无定稿留痕仍出稿", r2_no_hitl),
@@ -394,6 +515,7 @@ TESTS = [
     ("R-7", "自建无关流程仍成立", r7_synthetic),
     ("R-8", "飞书等效环境出稿", r8_feishu_equivalent),
     ("R-9", "交付回复 bullet 四段", r9_reply_shape),
+    ("R-10", "判据自检（坏样本必红）", r10_selfcheck_negative),
 ]
 
 
