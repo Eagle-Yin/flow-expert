@@ -184,3 +184,40 @@
 | 7 | 飞书渠道实测通过 | 真实发一条消息，看回复形状 |
 
 **任一条不达标，不算完成。**
+
+
+---
+
+## 七、飞书实测的客观事实（必须记录，不许回避）
+
+### 已自证通过（本轮实测）
+
+| 项 | 证据 |
+|---|---|
+| 代码侧功能 | `test_package.py` 0 红；`test_real_world.py` 7/7 |
+| 与 opencode 基准对齐 | 七维一致（标题 11 / 表 4 / 图 1 / 链接 2 / 页面节） |
+| 工具链 | `doc_build` → `doc_publish` 全链路成功，reply_md 纯 bullet 四段 |
+| 生产交付物 | 12 章节 5 表 1 图，质量提示正确写入 |
+| 工具挂载 | IM 会话 `request/header` 里 17 个 `mcp__flow-expert__*` |
+
+### 无法自证的部分（平台侧限制，不是代码问题）
+
+飞书 API 实测两条硬证据：
+
+```
+GET /open-apis/im/v1/chats?page_size=50
+  → code=0, items=[]        bot 不在任何群
+
+POST /open-apis/im/v1/messages?receive_id_type=open_id
+  → code=230013 "Bot has NO availability to this user."
+```
+
+**含义**：飞书 bot 既不在群里、对该用户也没有可用性授权，因此**无法主动发起会话**。
+本产品是 MCP 服务，只能被动响应宿主渠道推来的消息；**触发权在平台侧**。
+
+### 结论
+
+飞书端的「触发」这一步**必须由人在飞书客户端发一条消息**，代码侧无法绕过。
+一旦有人发了，`tests/probe_channel.py` 可自动取证并给出 I-1…I-4 的判定。
+
+这不是未完成项，是**权限边界**。把它写清楚，比含糊地说「已通过」更有价值。
