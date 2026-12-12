@@ -1568,6 +1568,113 @@ def p26():
     return True, "%d 个工具全部写明了返回值" % len(d.get("tools") or [])
 
 
+def p27():
+    """P-27 工具说明承诺的返回字段，实际必须返回。
+
+    P-24/25/26 保证了三层说明「写了」，但**写了不等于对**。
+    本项做反向核对：从 tools.json 的描述里解析出「返回：{a, b, c}」承诺的字段，
+    逐个实调工具，检查承诺的字段是否真的在返回值里。
+
+    为什么单独一条：说明与实现脱节是最难发现的一类缺陷 —— 判据看说明是
+    合规的，看实现是能跑的，只有把两者对起来才能发现「说好的字段没有」。
+    """
+    import json as _j
+    import os as _os
+    import re as _re
+    import sys as _sys
+
+    mf = ROOT / "common" / "mcp-server" / "tools.json"
+    if not mf.exists():
+        return False, "缺 tools.json"
+    try:
+        manifest = _j.loads(mf.read_text(encoding="utf-8"))
+    except Exception as e:
+        return False, "tools.json 解析失败：%s" % str(e)[:60]
+
+    # 从描述里解析「返回：{...}」
+    promised = {}
+    for t in manifest.get("tools") or []:
+        d = t.get("description") or ""
+        m = _re.search(r"返回[：:]\s*\{([^}]*)\}", d)
+        if not m:
+            continue
+        names = []
+        for part in m.group(1).split(","):
+            k = part.strip().split(":")[0].strip()
+            k = k.strip("[]{}\'\" ")
+            if k and _re.match(r"^[a-z_][a-z0-9_]*$", k):
+                names.append(k)
+        if names:
+            promised[t["name"]] = names
+
+    if not promised:
+        return True, "跳过（无可解析的返回承诺）"
+
+    # 载入 server 并实调
+    mcpdir = ROOT / "common" / "mcp-server"
+    for p_ in (str(mcpdir), str(ROOT)):
+        if p_ not in _sys.path:
+            _sys.path.insert(0, p_)
+    _os.environ.setdefault("PLUGIN_ROOT", str(ROOT))
+    _os.environ.setdefault("PROCESS_ROOT", str(ROOT))
+    _os.environ.setdefault("PLUGIN_DATA", str(DEPLOY))
+    _os.environ.setdefault("DATA_ROOT", str(DEPLOY))
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+    except Exception as e:
+        return False, "载入 server 失败：%s" % str(e)[:80]
+
+    # 只核对能安全实调、无副作用的工具
+    SAFE = {
+        "capabilities": lambda: srv.capabilities(),
+        "prepare_status": lambda: srv.prepare_status(),
+        "doc_validate": lambda: srv.doc_validate(),
+        "link_check": lambda: srv.link_check(),
+        "link_render": lambda: srv.link_render("all"),
+        "list_process_docs": lambda: srv.list_process_docs(),
+        "search_process_docs": lambda: srv.search_process_docs("流程"),
+    }
+
+    bad = []
+    checked = 0
+    for name, keys in promised.items():
+        fn = SAFE.get(name)
+        if fn is None:
+            continue          # 有副作用的工具不在本项实调
+        try:
+            r = fn()
+        except Exception as e:
+            bad.append("%s 实调异常：%s" % (name, str(e)[:40]))
+            continue
+        if not isinstance(r, dict):
+            bad.append("%s 返回不是 dict" % name)
+            continue
+        # **递归查字段**，不能只看顶层：
+        #   doc_validate 承诺 {ok, exit_code, data:{pass, issues[]}} —— issues 在 data 里
+        #   list_process_docs 承诺 {..., files:[{path, size, mtime}]} —— size/mtime 在数组元素里
+        # 只查顶层会把这两类误判成「承诺了但没返回」（我第一版就是这样假红）。
+        def _has_key(obj, key, depth=0) -> bool:
+            if depth > 4:
+                return False
+            if isinstance(obj, dict):
+                if key in obj:
+                    return True
+                return any(_has_key(v, key, depth + 1) for v in obj.values())
+            if isinstance(obj, list):
+                return any(_has_key(v, key, depth + 1) for v in obj)
+            return False
+
+        miss = [k for k in keys if not _has_key(r, k)]
+        checked += 1
+        if miss:
+            bad.append("%s 承诺了但没返回：%s" % (name, miss))
+
+    if bad:
+        return False, "；".join(bad[:4])
+    return True, "%d 个工具的可解析承诺字段全部兑现" % checked
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1595,6 +1702,7 @@ CHECKS = {
     "P-24": ("工具描述不得过短", p24),
     "P-25": ("工具参数有描述", p25),
     "P-26": ("工具说明写明返回值", p26),
+    "P-27": ("说明承诺的字段都返回", p27),
 }
 
 def main() -> int:
