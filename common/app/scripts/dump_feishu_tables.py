@@ -28,18 +28,27 @@ def env():
     return d
 
 
-E = env()
-req = urllib.request.Request(BASE + "/auth/v3/tenant_access_token/internal",
-                             data=json.dumps({"app_id": E["FEISHU_APP_ID"],
-                                              "app_secret": E["FEISHU_APP_SECRET"]}).encode(),
-                             method="POST")
-req.add_header("Content-Type", "application/json; charset=utf-8")
-TOK = json.load(urllib.request.urlopen(req, timeout=30))["tenant_access_token"]
+_TOK = None
+
+
+def token():
+    """按需取 tenant_access_token（import 本模块时不联网）。"""
+    global _TOK
+    if _TOK:
+        return _TOK
+    E = env()
+    req = urllib.request.Request(BASE + "/auth/v3/tenant_access_token/internal",
+                                 data=json.dumps({"app_id": E["FEISHU_APP_ID"],
+                                                  "app_secret": E["FEISHU_APP_SECRET"]}).encode(),
+                                 method="POST")
+    req.add_header("Content-Type", "application/json; charset=utf-8")
+    _TOK = json.load(urllib.request.urlopen(req, timeout=30))["tenant_access_token"]
+    return _TOK
 
 
 def api(path):
     r = urllib.request.Request(BASE + path)
-    r.add_header("Authorization", "Bearer " + TOK)
+    r.add_header("Authorization", "Bearer " + token())
     try:
         return json.load(urllib.request.urlopen(r, timeout=60))
     except urllib.error.HTTPError as e:

@@ -350,7 +350,10 @@ def _refresh_figure():
             if out_tmp.exists():
                 _sh.rmtree(out_tmp, ignore_errors=True)
 
-_refresh_figure()
+# 只在真出稿（作为脚本运行）时刷新图，import 时不刷。
+import __main__ as _om
+if getattr(_om, "__file__", "") == __file__:
+    _refresh_figure()
 
 FIG_DIR = data_dir("figures")
 # 图名必须从「当前流程的 spec meta.name」精确对位，不能用 glob 排序取第一张——

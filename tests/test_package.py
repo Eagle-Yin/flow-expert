@@ -766,6 +766,47 @@ def p13():
         _sh.rmtree(tmp, ignore_errors=True)
 
 
+def p14():
+    """P-14 所有产品脚本都能被安全 import（模块无副作用）。
+
+    为什么需要：import 一个模块不该联网、不该读文件、不该执行主流程。
+    实测发现 4 个脚本违反：
+      cmp_support / fill_support / dump_feishu_tables 在**模块级**取飞书 token，
+        没 .env 时 import 即 FileNotFoundError / KeyError
+      validate_structure 在模块级直接跑 main()，import 就会输出 JSON 并 sys.exit
+    后果：这些脚本无法被复用、无法被测试、也无法被别的工具安全调用
+    （同目录其余脚本早就有 main() + if __name__ 保护，只有它们漏了）。
+
+    判据：逐个在子进程里 import，必须全部成功且无 stderr 输出。
+    用子进程是因为 import 有缓存，同进程连测会互相影响。
+    """
+    import subprocess as _sp
+
+    scr = ROOT / "common" / "app" / "scripts"
+    files = sorted(f.name for f in scr.glob("*.py"))
+    if not files:
+        return False, "找不到任何脚本"
+
+    bad = []
+    for f in files:
+        name = f[:-3]
+        code = ("import sys;sys.path.insert(0,%r);import %s;print('__OK__')"
+                % (str(scr), name))
+        r = _sp.run([sys.executable, "-X", "utf8", "-c", code],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=180,
+                    env={**os.environ, "PYTHONUTF8": "1",
+                         "PYTHONIOENCODING": "utf-8"})
+        out = (r.stdout or "")
+        err = (r.stderr or "").strip()
+        if r.returncode != 0 or "__OK__" not in out or err:
+            tail = (err or out).strip().splitlines()
+            bad.append("%s: %s" % (name, tail[-1][:70] if tail else "rc=%d" % r.returncode))
+    if bad:
+        return False, "%d 个脚本 import 有副作用：%s" % (len(bad), "；".join(bad[:3]))
+    return True, "%d 个脚本均可安全 import" % len(files)
+
+
 CHECKS = {
 
 
@@ -782,6 +823,7 @@ CHECKS = {
     "P-11": ("两个打包器输出一致", p11),
     "P-12": ("发行包可移植无本机路径", p12),
     "P-13": ("发行包可真正装配", p13),
+    "P-14": ("脚本可安全 import", p14),
 }
 
 

@@ -189,10 +189,17 @@ def app_file_map() -> dict:
     # .bak 备份不进锁：spec_kcp/spec_roles 出稿自动生成的 *.bak-* 是回滚点，非包装产物。
     # cache_*.xlsx 不进锁：sheet_spec 场景清单校验从飞书在线表导出的运行时快照（与
     # flow-doc .gitignore 的 cache_*.xlsx 对齐），发布时会被刷新，非包装产物（2026-12-10 实测）。
+    # 另外三处运行时产物也不进锁（2026-12-12 实测）：P-3/P-14 这类会真的
+    # 跑脚本的判据，跑完就把 output/ 里的 .build 临时件、figures/ 里重渲的图
+    # 刷新一遍，锁于是「漂移」——那是运行结果，不是包装产物在变。
+    #   output/    出稿临时件与成品
+    #   rendered/  自检渲染产物
+    #   figures/   引擎重渲的图（每次出稿都会变）
+    _RUNTIME_DIRS = ("data/", "output/", "rendered/", "figures/")
     return {
         k: v
         for k, v in file_map(APP).items()
-        if not k.startswith("data/")
+        if not k.startswith(_RUNTIME_DIRS)
         and ".bak" not in k
         and not k.startswith("cache_")
     }
