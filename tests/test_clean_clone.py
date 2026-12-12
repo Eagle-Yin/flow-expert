@@ -85,15 +85,32 @@ def run(keep: bool = False) -> tuple[list[dict], str]:
            "追踪 %d / 克隆 %d" % (n_tracked, n_clone))
 
         # C-2 关键源码文件
-        must = [
-            "common/app/scripts/_paths.py",
-            "common/app/scripts/render_docx.py",
-            "adapters/__init__.py",
-            "adapters/delivery/__init__.py",
-            "adapters/delivery/localfs.py",
-            "common/mcp-server/server.py",
-            "common/skill/process-expert/SKILL.md",
-        ]
+        # 关键文件清单**动态推导**，不再硬编码 7 个。
+        # 历史缺陷：原先只列 7 个，而产品实际还依赖另外 14 个（各脚本、两份模板
+        # xlsx、tools.json、引擎 flowgen/flowaudit/VERSION）。这些若从版本库丢失，
+        # C-2 发现不了 —— 与 `.gitignore` 误伤 `_paths.py` 是同一类问题。
+        # 关键文件清单：**从「产品必需的类别」推导，而不是从任何一侧的目录列举**。
+        # 走过的两个坑：
+        #   1 硬编码 7 个 -> 覆盖不到实际依赖的 40+ 个
+        #   2 从 top（源仓库）列举 -> 清单天然齐全，判据自我指涉，永远绿
+        #   3 从 dest（克隆体）列举 -> 缺失的文件不在 dest 里，同样永远绿
+        # 正确做法：按**类别规则**列出「应当存在的文件」，再逐个检查 dest。
+        must = []
+        # 1) 产品脚本与引擎：目录下所有 .py 都必需
+        for _d in ("common/app/scripts", "common/engine/pelint-flow",
+                   "common/mcp-server"):
+            _p = top / _d            # 用源仓库列举「应该有哪些」
+            if _p.is_dir():
+                must += [str(x.relative_to(top)).replace(os.sep, "/")
+                         for x in sorted(_p.glob("*.py"))]
+        # 2) 适配器包入口
+        must += ["adapters/__init__.py", "adapters/delivery/__init__.py"]
+        # 3) 数据与资产：写死必须存在的几份（它们不在任何 .py 目录里）
+        must += ["common/app/assets/流程文件模版.xlsx",
+                 "common/app/assets/流程支撑文件.xlsx",
+                 "common/mcp-server/tools.json",
+                 "common/engine/pelint-flow/VERSION",
+                 "common/skill/process-expert/SKILL.md"]
         miss = [m for m in must if not (dest / m).exists()]
         ck("C-2", "关键源码文件齐全", not miss, "缺 %s" % miss[:4] if miss else "全部在位")
 
