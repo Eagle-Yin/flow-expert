@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T22:02:54",
+  "generated_at": "2026-12-12T22:10:45",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -64,7 +64,7 @@
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",
       "scripts/update_sheets.py": "2c2dfe76b186ec0717931777abe865ab17b83f848ffd9615b1b5bad3e2c26060",
-      "scripts/validate_structure.py": "42a22d85bf2154ea03451a8402551c9fd58f941729c97a4ec073e26a3d419fe6",
+      "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
       "skill/references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
       "skill/references/delivery-pipeline.md": "53e502d9ce8837d8fb7a1654fd975e574d4ee0fa01d45f25ebbe8339d0247359",
       "skill/references/diagnosis-checklist.md": "8dae2340ab1025169f834069c0081c91f173fe4abd25ca4bb93e063bceac1316",

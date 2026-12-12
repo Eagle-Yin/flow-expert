@@ -807,6 +807,68 @@ def p14():
     return True, "%d 个脚本均可安全 import" % len(files)
 
 
+def p15():
+    """P-15 四表勾连校验必须真的生效（正向 + 反向）。
+
+    为什么需要：SKILL.md「四表勾连不改」写了四条承诺，并注明
+    「由 doc_validate 的主键与表头校验兜住」。实测发现四条**一条都没实现**：
+    把 6 章某行的责任角色改成角色表里没有的名字，validate_structure 照样
+    pass:true。承诺是空的。
+    本项既验正向（真实数据必须 pass），也验反向（注入跨表错误必须判红）。
+    """
+    import json as _j
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    from openpyxl import load_workbook as _lw
+
+    vs = ROOT / "common" / "app" / "scripts" / "validate_structure.py"
+    if not vs.exists():
+        return False, "缺 validate_structure.py"
+
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+           "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)}
+
+    # 正向
+    r = _sp.run([sys.executable, "-X", "utf8", str(vs)], capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=600, env=env)
+    try:
+        d = _j.loads((r.stdout or "").strip().splitlines()[-1])
+    except Exception:
+        return False, "validate_structure 无结构化输出"
+    if not d.get("pass"):
+        return False, "真实数据竟然不通过：%s" % (d.get("issues") or [])[:2]
+
+    # 反向：KPI 责任角色改成不存在的名字
+    tmp = _tf.mkdtemp(prefix="p15-")
+    try:
+        pkg = Path(tmp) / "app"
+        _sh.copytree(ROOT / "common" / "app", pkg,
+                     ignore=_sh.ignore_patterns("__pycache__", "data", "output",
+                                                "rendered", "figures"))
+        bad = pkg / "assets" / "流程文件模版.xlsx"
+        wb = _lw(bad)
+        ws = wb["流程绩效指标"]
+        hdr = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        ci = next((i for i, h in enumerate(hdr) if h and "角色" in str(h)), None)
+        if ci is None:
+            return False, "KPI 表找不到责任角色列"
+        ws.cell(row=2, column=ci + 1).value = "【P15-不存在的角色】"
+        wb.save(bad)
+
+        r2 = _sp.run([sys.executable, "-X", "utf8", str(pkg / "scripts" / "validate_structure.py")],
+                     capture_output=True, text=True, encoding="utf-8",
+                     errors="replace", timeout=600, env=env)
+        out2 = (r2.stdout or "")
+        caught = r2.returncode != 0 and "不在 4 章角色表" in out2
+        if not caught:
+            return False, "注入跨表错误后仍判绿（判据没生效）：rc=%d" % r2.returncode
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
+    return True, "正向 pass；注入跨表错误正确判红"
+
+
 CHECKS = {
 
 
@@ -824,6 +886,7 @@ CHECKS = {
     "P-12": ("发行包可移植无本机路径", p12),
     "P-13": ("发行包可真正装配", p13),
     "P-14": ("脚本可安全 import", p14),
+    "P-15": ("四表勾连校验真生效", p15),
 }
 
 
