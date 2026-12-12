@@ -512,6 +512,72 @@ def r10_selfcheck_negative() -> tuple[bool, str]:
     return True, "3/3 坏样本全部抓到（表头错/空数据/异常标记）"
 
 
+def r11_spec_and_figure() -> tuple[bool, str]:
+    """R-11 规范自检与图形审计：两项都要真跑出结论，不许是「未执行」。
+
+    为什么需要：这两项长期被路径问题掩盖——
+    spec_check 只认 rendered/ 而 doc_build 写 output/，永远报「没有 docx」；
+    图形审计读 DATA/output/figure 而实际在 DATA/figures，永远报「目录不存在」。
+    结果交付时自检数字一直是「未执行」，而没人发现。
+
+    判定：
+      · spec_check 必须 ran=true 且有 total>0（不是 0/0）
+      · 图形审计必须 ran=true 且 fail=0
+      · 允许的失败：仅「定稿留痕」（需真人签字）
+    """
+    import subprocess
+    import json as _json
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+           "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+           "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)}
+
+    # --- spec_check ---
+    r = subprocess.run([PY, "-X", "utf8", str(APP / "scripts" / "spec_check.py")],
+                       cwd=str(APP), env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=900)
+    # 输出可能混有前置日志，逐个尝试解析，取第一个含 total 的 JSON 行
+    j = None
+    for _ln in reversed((r.stdout or "").strip().splitlines()):
+        _ln = _ln.strip()
+        if not _ln.startswith("{"):
+            continue
+        try:
+            _cand = _json.loads(_ln)
+        except Exception:
+            continue
+        if isinstance(_cand, dict) and "total" in _cand:
+            j = _cand
+            break
+    if j is None:
+        return False, "spec_check 无结构化输出：%s" % (r.stdout or r.stderr or "")[-160:]
+    # 注意：spec_check 成功时输出里**没有 ran 字段**（只在失败时给 ran=false）。
+    # 所以判据应为「有 total 且 total>0」，不能要求 ran is True。
+    if j.get("ran") is False:
+        return False, "spec_check 未执行：%s" % str(j.get("reason"))[:100]
+    total = int(j.get("total") or 0)
+    passed = int(j.get("passed") or 0)
+    if total <= 0:
+        return False, "spec_check 分母为 0（0/0 不是通过）"
+    fails = [f.get("item") for f in (j.get("fails") or [])]
+    # 只允许「定稿留痕」这一项失败（需真人签字，产品无法自证）
+    hard = [f for f in fails if "定稿留痕" not in str(f)]
+    if hard:
+        return False, "spec_check %d/%d，硬失败：%s" % (passed, total, hard[:3])
+
+    # --- 图形审计 ---
+    audit = DEPLOY / "figures" / "audit.json"
+    if not audit.exists():
+        return False, "缺 figures/audit.json（图形判据未跑）"
+    try:
+        aj = _json.loads(audit.read_text(encoding="utf-8"))
+    except Exception as e:
+        return False, "audit.json 解析失败：%s" % e
+    if int(aj.get("fail") or 0) != 0:
+        return False, "图形判据有 %s 项不合格" % aj.get("fail")
+    return True, "spec %d/%d（仅定稿留痕待签）；图形判据 %d/%d" % (
+        passed, total, aj.get("pass"), int(aj.get("pass") or 0) + int(aj.get("fail") or 0))
+
+
 TESTS = [
     ("R-1", "数据齐全出完整稿", r1_clean),
     ("R-2", "无定稿留痕仍出稿", r2_no_hitl),
@@ -523,6 +589,7 @@ TESTS = [
     ("R-8", "飞书等效环境出稿", r8_feishu_equivalent),
     ("R-9", "交付回复 bullet 四段", r9_reply_shape),
     ("R-10", "判据自检（坏样本必红）", r10_selfcheck_negative),
+    ("R-11", "规范自检与图形审计真跑", r11_spec_and_figure),
 ]
 
 
