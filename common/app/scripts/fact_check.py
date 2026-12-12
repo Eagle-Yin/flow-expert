@@ -19,18 +19,39 @@ from pathlib import Path
 
 PKG = Path(__file__).resolve().parents[1]
 _HOME = Path(skill_home())
-PELINT = _HOME / "tools" / "pelint-flow"
+
+# 引擎位置：**仓库内 common/engine/pelint-flow** 为准。
+# 历史缺陷：这里曾写死 _HOME/"tools"/"pelint-flow"（迁移前布局），
+# 迁移后那个目录不存在，于是 _engine_checks() 恒返回 0、_engine_version() 恒返回 ''，
+# 本脚本永远报「实态推不出」，而没人发现——因为它不在任何验收判据里。
+# 保留旧位置作兜底，便于在安装态仍能工作。
+# 仓库根 = 自 PKG 向上找到第一个含 common/engine 的目录。
+# 不能写死 parents[1]：测试会把 common/app 拷到临时目录，
+# 那里层级与仓库不同，写死层级就会找不到引擎。
+def _repo_root() -> Path:
+    for up in [PKG] + list(PKG.parents):
+        if (up / "common" / "engine" / "pelint-flow").is_dir():
+            return up
+    return PKG.parents[1] if len(PKG.parents) > 1 else PKG
+
+
+_ROOT = _repo_root()
+_ENGINE_CANDS = [
+    _ROOT / "common" / "engine" / "pelint-flow",   # 仓库布局
+    _HOME / "tools" / "pelint-flow",                # 迁移前布局（兜底）
+]
+PELINT = next((c for c in _ENGINE_CANDS if c.is_dir()), _ENGINE_CANDS[0])
 
 # 文档层要扫描的文件（只扫会手写判据数/版本号的文档，不扫数据文件与历史快照）
+# 迁移后这些文档分散在仓库根与 common/skill 下；不存在的自动跳过。
 DOC_FILES = [
+    _ROOT / "README.md",
+    _ROOT / "DESIGN.md",
+    _ROOT / "ARCHITECTURE-PRINCIPLES.md",
+    _ROOT / "common" / "skill" / "process-expert" / "SKILL.md",
+    _ROOT / "common" / "skill" / "process-expert" / "references" / "flow-figure-mapping.md",
     PKG / "README.md",
     PKG / "AGENTS.md",
-    PKG / "docs" / "qa.md",
-    PKG / "docs" / "test-scripts.md",
-    PKG / "docs" / "architecture-review.md",
-    PKG / "docs" / "phase2-design.md",
-    PKG / "skill" / "SKILL.md",
-    PKG / "skill" / "references" / "flow-figure-mapping.md",
 ]
 
 
@@ -80,7 +101,11 @@ def main():
         if not f.exists():
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
-        rel = str(f.relative_to(PKG)).replace("\\", "/")
+        # 文档可能不在 PKG 之下（仓库根、common/skill），用仓库根做基准。
+        try:
+            rel = str(f.relative_to(_ROOT)).replace("\\", "/")
+        except ValueError:
+            rel = str(f).replace("\\", "/")
         # 1) 引擎判据数：文档里写死的 N 条/判据 若 != eng（历史快照带「当时/历史/快照/→/~~删除线~~」语境自动豁免）
         for m in re.finditer(r"(?:判据|审计)\s*(\d+)\s*条|PASS\s+(\d+)\s*/", text):
             val = int(m.group(1) or m.group(2))

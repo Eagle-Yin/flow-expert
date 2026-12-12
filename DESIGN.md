@@ -29,7 +29,7 @@
 | 上一代 `process-expert-doubao`（2026-11） | 跨平台部署已实测：skill zip、STDIO 连接器、5→20 个流程库工具、`verify_connector.py`、部署手册 | 部署形态、连接器字段与三个坑、流程库 5 工具、`MCP_TRANSPORT` 双传输 | 旧的 12 段模板与旧判据；与现役 47 判据冲突的方法层内容 |
 | 现役 `projects/flow-doc` + `tools/pelint-flow`（2026-12） | 49 判据引擎 v3.1.4、docx 生成器、6 个 flow-doc 工具、四道提交前自检、合成沙箱、错题集 91 条、定位闸 | 全部判据与生成器、四道质量自检、沙箱与反向验证、references 方法层 | 对 Hermes 渠道/飞书注册表的硬编码；对宿主插件的依赖 |
 
-**铁律：现役 `flow-doc` 仍是唯一事实源。** 跨平台包不手写第二份判据，由 `packaging/sync_from_source.py` 从唯一源同步并写 `engine.lock`（版本+哈希），同步后校验 `VERSION=3.1.4`、`fa_checks_b.py` 含 A49。
+**铁律：现役 `flow-doc` 仍是唯一事实源。** 跨平台包不手写第二份判据，由 `packaging/sync_from_source.py` 从唯一源同步并写 `engine.lock`（版本+哈希），同步后校验 `VERSION`（以 `engine.lock` 实际值为准，不在此写死）、`fa_checks_b.py` 含 A49。
 
 ## 4. 目标架构（四层，依赖单向）
 

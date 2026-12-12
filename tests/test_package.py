@@ -137,6 +137,15 @@ def p3() -> str:
         shutil.rmtree(app)
     shutil.copytree(ROOT / "common" / "app", app, ignore=IGNORE)
 
+    # fact_check 要按仓库布局找引擎（PKG.parents[1]/common/engine/pelint-flow）。
+    # 临时目录里也照这个相对位置放一份，否则它报「实态推不出」——
+    # 那是环境缺件，不是产品缺陷。
+    _eng_dst = app.parent / "common" / "engine" / "pelint-flow"
+    _eng_src = ROOT / "common" / "engine" / "pelint-flow"
+    if _eng_src.is_dir() and not _eng_dst.exists():
+        _eng_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(_eng_src, _eng_dst, ignore=IGNORE)
+
     # 干净 clone 下 common/app/data 是空的（真实数据不进版本库）。
     # 产品自检需要这些输入文件，用 packaging/examples 里的示例补齐，
     # 否则 P-3 在干净机器上必然红——那是环境缺失，不是产品缺陷。
@@ -161,6 +170,10 @@ def p3() -> str:
         ("sandbox", [app / "scripts" / "sandbox_test.py"], app, {}, "SANDBOX PASS"),
         ("errata", [app / "scripts" / "errata_check.py"], app, {}, "ERRATA PASS"),
         ("position", [app / "scripts" / "positioning_check.py"], app, {}, "POSITION PASS"),
+        # fact_check 此前**从未被任何判据跑过**，于是它内部的路径写的是迁移前布局
+        # （_HOME/tools/pelint-flow），恒返「实态推不出」，而没人发现。
+        # 修好后纳入本项，防回退。
+        ("fact", [app / "scripts" / "fact_check.py"], app, {}, "FACT PASS"),
         ("skill", [app / "scripts" / "sync_skill_refs.py", "--check"], app,
          {"SKILL_HOME": str(home)}, "SKILL PASS"),
     ]

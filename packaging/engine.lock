@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T22:10:45",
+  "generated_at": "2026-12-12T22:19:28",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -37,8 +37,8 @@
       "scripts/_paths.py": "9b2a42ea8305073d3b66fa86cb9d1bdb255f8137da67b1af3fb2bc688b917c00",
       "scripts/cmp_support.py": "c5ea67a9c7a5d744c5e3cf4933373ab55f360398bc5beda9597b5e99e2bb5101",
       "scripts/dump_feishu_tables.py": "cf87a106e3c4cab52d1535bd7d2534fafd1a6c96b527c794c7180ffd3914a9b8",
-      "scripts/errata_check.py": "759075fd6e1903929871e862eb02baa963138cd0c2bc16b6a39327a95471ce8e",
-      "scripts/fact_check.py": "e6dd372d36a2947f7214d761a311c547ea405119cd4cb6f80cb3803a2189d716",
+      "scripts/errata_check.py": "5df00fbfcd23524b1945fcd51151d2e0994b260808fec854a32a1e6e1e381dfe",
+      "scripts/fact_check.py": "d8df90aef0f81524b7f62e6cc18f45fa76b425c92808d32eaed6dfbedc05e1d5",
       "scripts/feishu_sync.py": "e219b30ef583e2569db25badeae4e85143a95e476b1e9431520c7a2e177bd8e3",
       "scripts/fig_pixel_check.py": "1d79d95b545d5ade417129d1e0a40a087b85a4accb982da98061c08c12d5f8e5",
       "scripts/fig_spec.py": "dd916c9bae5724bff1b6e7b44c1d7074def5a03f4a152110560c57844325bd36",

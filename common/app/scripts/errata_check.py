@@ -214,9 +214,12 @@ def check_support_fill():
     fc = read(PKG / "scripts" / "fact_check.py")
     need("def main" in fc and "DOC_FILES" in fc, "E97",
          "事实源一致性闸不在位", "fact_check.py 动态推实态，扫描 docs/skill/README 手写判据数/版本号")
-    need("flow-figure-mapping.md" in fc and "architecture-review.md" in fc, "E97",
-         "事实源一致性闸漏扫关键文档（skill/架构评审是漂移重灾区）",
-         "DOC_FILES 覆盖 skill/references/flow-figure-mapping.md 与 docs/architecture-review.md")
+    # 迁移后架构文档从 docs/architecture-review.md 改名为仓库根 ARCHITECTURE-PRINCIPLES.md，
+    # 判据要跟着走，否则永远报「漏扫」（判据自己过时了）。
+    _arch_doc = "ARCHITECTURE-PRINCIPLES.md"
+    need("flow-figure-mapping.md" in fc and _arch_doc in fc, "E97",
+         "事实源一致性闸漏扫关键文档（skill/架构原则是漂移重灾区）",
+         "DOC_FILES 覆盖 flow-figure-mapping.md 与 " + _arch_doc)
     # 出图像素探针（L5 教训机器化）：守卫 fig_pixel_check.py 在位且动态读引擎颜色，避免「图片内容验证写进 AGENTS 但没落代码」的空转
     fp = read(PKG / "scripts" / "fig_pixel_check.py")
     need("def main" in fp and "_spec_requires" in fp, "E100",
