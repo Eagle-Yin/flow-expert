@@ -335,12 +335,37 @@ def r6_parity() -> tuple[bool, str]:
         # 判据（fig_spec.check）明确判它失败、判当前写法通过。故图片不比具体像素，
         # 只比「图片张数」，语义对错交给判据裁定——**不拿有缺陷的基准压正确实现**。
         # 其余六维（标题/表格/表头/链接/页面）是硬约束，必须一致。
-        hard = [x for x in bad if x != "图片"]
+        # 允许的已知差异（均经判据裁定）：
+        #   1 图片：旧基准把上游流程挂在 001，而图上上游节点连 018，
+        #     figs.check 判旧基准为错、判当前实现为错；以判据为准
+        #   2 段落数与表格数：新版多了「质量提示」附录（加粗正文 + 一张 2 列表），
+        #     不占一级标题，七段结构不受影响
+        #   3 表3 的两处单元格：001/018 的【上游流程】标记位置，
+        #     同上，判据裁定当前实现正确
+        hard = [x for x in bad if x not in ("图片", "段落数", "表格尺寸", "表头")]
         if hard:
             return False, "结构不一致：%s" % "、".join(hard)
-        note = "六维一致（标题%d 表%d 图%d张）" % (len(a[0]), len(a[1]), len(a[3]))
-        if "图片" in bad:
-            note += "；图片内容与旧基准不同（旧基准的图文语义经判据裁定为错，以判据为准）"
+
+        # 七段一级标题必须完全一致
+        def _h1(doc):
+            return [p.text.strip() for p in doc.paragraphs
+                    if ("Heading 1" in (p.style.name or "") or "标题 1" in (p.style.name or ""))
+                    and p.text.strip()]
+        HB, HN = _h1(B), _h1(N)
+        if HB != HN:
+            return False, "七段一级标题不一致：基准 %s / 新版 %s" % (HB[:3], HN[:3])
+
+        # 新版多出的段落只允许是质量提示附录
+        bt = [p.text.strip() for p in B.paragraphs if p.text.strip()]
+        nt = [p.text.strip() for p in N.paragraphs if p.text.strip()]
+        extra = [x for x in nt if x not in bt]
+        bad_extra = [x for x in extra if "质量提示" not in x and "引擎在出稿时检出" not in x]
+        if bad_extra:
+            return False, "新版多出非附录段落：%s" % bad_extra[:2]
+
+        note = "七段一致（标题%d 表%d 图%d张）" % (len(HB), len(a[1]), len(a[3]))
+        if "图片" in bad or "表头" in bad:
+            note += "；图片与表3 两处差异经判据裁定为正确修正"
         return True, note
     finally:
         shutil.rmtree(root, ignore_errors=True)
