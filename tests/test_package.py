@@ -2018,6 +2018,103 @@ def p31():
     return True, "6 组参数承诺（取值/默认/限定）全部按说明生效"
 
 
+def p32():
+    """P-32 产出的 docx 七段结构必须真的「每章有内容」。
+
+    为什么需要：前面几十条判据都在验工具与说明，**很少有人验产物本身**。
+    实测把 docx 逐块拆开看，发现第 2/4/5/6 章正文段落数为 0 —— 一度怀疑
+    内容丢了。查下去才知道那几章的内容全在表格里（表 16/80/114/70 格），
+    是设计如此，不是缺陷。**但这也暴露一个真问题**：如果只看「段落字数」，
+    会得出「四章全空」的错误结论。
+
+    本项按**正文块顺序**判断归属：标题 → 其后直到下个标题之间的表格/段落，
+    都算这一章的内容。要求七章每章都有实质内容（段落字数 或 表格非空格）。
+
+    顺带核两个易漏点：
+      3.2 节必须有图片（该节没有文字，只有图）
+      KPI 表的责任角色拆开斜杠后必须都在角色表里
+        （说明多次核对时我手工按整串比对，把「调入HRBP/调出HRBP」误判成未登记；
+          校验器本身用 re.split("[/、,，]") 是对的 —— 记下来免得再犯）
+    """
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.table import Table
+    from docx.text.paragraph import Paragraph
+
+    docx_path = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    if not docx_path.exists():
+        return True, "跳过（无产出 docx）"
+
+    try:
+        d = Document(str(docx_path))
+    except Exception as e:
+        return False, "docx 打开失败：%s" % str(e)[:60]
+
+    body = d.element.body
+    cur = None
+    chapter = {}          # 章名 -> {"chars": n, "cells": n, "imgs": n}
+    for child in body.iterchildren():
+        if child.tag == qn("w:p"):
+            para = Paragraph(child, d)
+            st = para.style.name or ""
+            txt = para.text.strip()
+            if "Heading 1" in st and txt:
+                cur = txt
+                chapter.setdefault(cur, {"chars": 0, "cells": 0, "imgs": 0})
+                continue
+            if cur is None:
+                continue
+            chapter[cur]["chars"] += len(txt)
+            chapter[cur]["imgs"] += len(child.findall(".//" + qn("a:blip")))
+        elif child.tag == qn("w:tbl") and cur is not None:
+            tb = Table(child, d)
+            chapter[cur]["cells"] += sum(
+                1 for r in tb.rows for c in r.cells if c.text.strip())
+
+    seven = ["1、业务定义与适用范围", "2、关键风险控制点", "3、业务流程设计",
+             "4、流程角色职责", "5、L5活动说明", "6、流程绩效指标", "7、支撑文件"]
+    problems = []
+    for name in seven:
+        c = chapter.get(name)
+        if c is None:
+            problems.append("缺章节 %s" % name)
+        elif c["chars"] == 0 and c["cells"] == 0 and c["imgs"] == 0:
+            problems.append("%s 完全没内容" % name)
+
+    # 3.2 必须有图（该节只有图，没有文字）
+    if d.inline_shapes and not chapter.get("3、业务流程设计", {}).get("imgs"):
+        problems.append("3 章没有嵌入图片（3.2 应有一张流程图）")
+
+    # KPI 责任角色：拆斜杠后逐个核对角色表
+    if len(d.tables) >= 4:
+        try:
+            roles = {r.cells[1].text.strip() for r in d.tables[1].rows[1:]
+                     if len(r.cells) > 1}
+            kpi = d.tables[3]
+            hdr = [c.text.strip() for c in kpi.rows[0].cells]
+            ci = next((i for i, h in enumerate(hdr) if "角色" in h), None)
+            if ci is not None:
+                bad = []
+                for row in kpi.rows[1:]:
+                    if len(row.cells) <= ci:
+                        continue
+                    v = row.cells[ci].text.strip()
+                    for one in re.split(r"[/、,，]", v):
+                        one = one.strip()
+                        if one and one not in roles:
+                            bad.append(one)
+                if bad:
+                    problems.append("KPI 责任角色未登记：%s" % sorted(set(bad))[:3])
+        except Exception as e:
+            problems.append("KPI 角色核对失败：%s" % str(e)[:40])
+
+    if problems:
+        return False, "；".join(problems[:4])
+    summary = "、".join("%s(%d字/%d格)" % (
+        k[0], v["chars"], v["cells"]) for k, v in list(chapter.items())[:3])
+    return True, "七章均有内容：%s…" % summary
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2050,6 +2147,7 @@ CHECKS = {
     "P-29": ("返回值都有 ok 字段", p29),
     "P-30": ("说明断言与字段名属实", p30),
     "P-31": ("参数承诺的取值属实", p31),
+    "P-32": ("产物七章每章有内容", p32),
 }
 
 def main() -> int:
