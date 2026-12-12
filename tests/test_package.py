@@ -371,8 +371,62 @@ def p8() -> str:
         "一致" if ok else "漂移 %d: %s" % (len(problems), problems[:5]))
 
 
+def p9():
+    """P-9 文档引用的文件必须真实存在。
+
+    为什么需要：删掉门禁体系后，多个文档仍引用 check_*.py / run_gates.py。
+    说的是不存在的东西，会误导维护者去调用空路径。
+    只查**写成文件路径**的引用（形如 xxx.py / xxx.md），不做宽松匹配。
+    历史文档（CHANGELOG / RETROSPECTIVE）允许提到已删文件——那是事实陈述。
+    """
+    import re as _re
+    docs = ["README.md", "DESIGN.md", "DESIGN-v2.md", "CONTRIBUTING.md",
+            "ARCHITECTURE-PRINCIPLES.md", "DEV-DEPLOY-PROCESS.md",
+            "DEV-DEPLOY-SEPARATION.md", "RETROSPECTIVE.md",
+            "common/skill/process-expert/SKILL.md"]
+    # 只查**带路径分隔符**的引用（如 common/app/scripts/render_docx.py）。
+    # 裸文件名（SKILL.md、server.py）在正文里多为泛指，拿去比对仓库根会全是误报。
+    pat = _re.compile(r"((?:[A-Za-z0-9_\-]+/)+[A-Za-z0-9_\-]+\.(?:py|md|json|ya?ml))")
+    # 这些文档本就在描述「旧路径 -> 新路径」的迁移或历史设计，
+    # 提到不存在的旧路径是**内容本身**，不算失效引用。
+    allow_hist = {"CHANGELOG.md", "RETROSPECTIVE.md", "DESIGN.md", "DESIGN-v2.md"}
+    problems = []
+    for rel in docs:
+        f = ROOT / rel
+        if not f.exists():
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for m in pat.finditer(text):
+            ref = m.group(1)
+            if ref.startswith(("http", "//")):
+                continue
+            # 引用可能是**片段**（mcp-server/server.py 实际是 common/mcp-server/server.py）。
+            # 判定：任一层父目录拼上该引用后存在，就算有效；全都不存在才报。
+            cands = [ROOT / ref, f.parent / ref]
+            if not any(c.exists() for c in cands):
+                found = False
+                for base in ROOT.rglob("*/"):
+                    try:
+                        if (base / ref).exists():
+                            found = True
+                            break
+                    except OSError:
+                        continue
+                if found:
+                    continue
+                if Path(rel).name in allow_hist:
+                    continue
+                problems.append("%s -> %s" % (rel, ref))
+    if problems:
+        uniq = sorted(set(problems))[:6]
+        return False, "文档引用不存在的文件 %d 处：%s" % (len(set(problems)), "；".join(uniq))
+    return True, "文档文件引用全部有效"
+
+
 CHECKS = {
-    "P-1": ("锁与唯一源一致", p1),
+
+
+"P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
     "P-3": ("产品质量自检全绿", p3),
     "P-4": ("反向验证：正过反红", p4),
@@ -380,7 +434,10 @@ CHECKS = {
     "P-6": ("二次发布就地更新", p6),
     "P-7": ("技能副本一致", p7),
     "P-8": ("文档数字与清单/判据一致", p8),
+    "P-9": ("文档引用的文件都存在", p9),
 }
+
+
 
 
 def main() -> int:
