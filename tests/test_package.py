@@ -1675,6 +1675,63 @@ def p27():
     return True, "%d 个工具的可解析承诺字段全部兑现" % checked
 
 
+def p28():
+    """P-28 交付工具失败时必须给出 stage / reason / hint。
+
+    为什么需要：`doc_publish` 的说明里写了
+        「**失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**」
+    但实测该工具 4 条失败返回路径里，**只有 1 条**（出稿失败）带这三个字段；
+    rebind 冲突、交付层不可用、后端异常这三条都只给一个 error。
+    模型拿到 ok=false 却找不到 stage/reason/hint，只能回到「自行推测」老路
+    —— 而「把失败归因成沙箱权限」正是多平台实测里反复出现的误判。
+
+    判据：构造一次必然失败的发布（指定与注册表不符的后端、且不 rebind），
+    返回值必须同时含 stage、reason、hint 三个非空字段。
+    """
+    import json as _j
+    import os as _os
+    import sys as _sys
+
+    mcpdir = ROOT / "common" / "mcp-server"
+    for p_ in (str(mcpdir), str(ROOT)):
+        if p_ not in _sys.path:
+            _sys.path.insert(0, p_)
+    _os.environ.setdefault("PLUGIN_ROOT", str(ROOT))
+    _os.environ.setdefault("PROCESS_ROOT", str(ROOT))
+    _os.environ.setdefault("PLUGIN_DATA", str(DEPLOY))
+    _os.environ.setdefault("DATA_ROOT", str(DEPLOY))
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+    except Exception as e:
+        return False, "载入 server 失败：%s" % str(e)[:80]
+
+    flow = srv._flow_name("")
+    # 找一个与当前绑定**不同**的后端，制造必然的 rebind 冲突
+    reg_path = DEPLOY / "data" / "registry.json"
+    bound = ""
+    if reg_path.exists():
+        try:
+            reg = _j.loads(reg_path.read_text(encoding="utf-8"))
+            bound = ((reg.get("flows") or {}).get(flow) or {}).get("backend") or ""
+        except Exception:
+            pass
+    other = "localfs" if bound != "localfs" else "feishu"
+
+    try:
+        r = srv.doc_publish(flow=flow, backend=other, rebind=False)
+    except Exception as e:
+        return False, "doc_publish 实调异常：%s" % str(e)[:80]
+    if r.get("ok"):
+        # 恰好没有绑定冲突（首次发布），无法构造该场景 —— 不判红
+        return True, "跳过（无已绑定后端可制造冲突）"
+
+    missing = [k for k in ("stage", "reason", "hint") if not r.get(k)]
+    if missing:
+        return False, "失败但缺 %s（说明承诺了这三个字段）" % missing
+    return True, "失败返回含 stage=%r，reason/hint 均非空" % (r.get("stage"),)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1703,6 +1760,7 @@ CHECKS = {
     "P-25": ("工具参数有描述", p25),
     "P-26": ("工具说明写明返回值", p26),
     "P-27": ("说明承诺的字段都返回", p27),
+    "P-28": ("失败必给 stage/reason/hint", p28),
 }
 
 def main() -> int:

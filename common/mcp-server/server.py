@@ -563,6 +563,24 @@ def doc_publish(
     res = be.publish(docx=docx, flow=flow, version=version, rebind=rebind)
     res.setdefault("flow", flow)
     res.setdefault("version", version)
+
+    # 说明里承诺「失败时先读 stage / reason / hint 三个字段」，
+    # 但后端返回的失败形状五花八门（只有 error / 只有 bound_backend …）。
+    # 这里统一补齐，让承诺在所有失败路径上都成立 —— 否则模型读到 ok=false
+    # 却找不到 stage/reason/hint，只能回到「自行推测」的老路。
+    if not res.get("ok"):
+        if not res.get("stage"):
+            if res.get("bound_backend"):
+                res["stage"] = "channel-conflict"
+                res["reason"] = "该流程已绑定后端 %r，本次要求换到 %r" % (
+                    res.get("bound_backend"), backend)
+                res["hint"] = ("一条流程只绑一个交付后端。确要换后端，请置 rebind=true "
+                               "并在留痕里说明原因；否则沿用已绑定的后端（backend 留空）。")
+            else:
+                res["stage"] = "publish-failed"
+                res["reason"] = str(res.get("error") or "")[:500]
+                res["hint"] = ("按 reason 修正后重试；不要归因为沙箱权限或文件只读，"
+                               "除非 reason 明说。可用 prepare_status 看前置条件。")
     # 交付成功后**冻结事实**（一次实跑，落库），再程序化拼装回复。
     # 顺序不能反：先冻结后渲染，渲染期不再重测（R-02 ①）。
     if res.get("ok"):
