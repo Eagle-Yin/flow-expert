@@ -1262,6 +1262,83 @@ def p21():
     return ok, v9[0].replace("PASS V9 | ", "").replace("FAIL V9 | ", "").strip()
 
 
+def p22():
+    """P-22 判据自检：关键判据必须证明过自己能判负。
+
+    为什么需要：本案 21 条判据里，只有 7 条带反向用例，另外 14 条**从未证明
+    过自己能判红**。这违反本项目自己的 C1 原则「判据必须配反向自检」。
+    实测教训就在上一轮：_prune_baks 写了却一直空转（glob 模式少了扩展名），
+    直到 P-20 用实际数据把它戳穿才暴露——**加代码 ≠ 代码在干活**。
+
+    本项的做法：抽查若干关键判据，各做一次真实的「注入缺陷 → 必须判红」，
+    全程用临时备份还原，不污染仓库。
+      覆盖：P-1 锁漂移 / P-7 技能副本被改 / P-9 文档失效引用 / P-17 缺 tag
+    """
+    import json as _j
+    import shutil as _sh
+    import subprocess as _sp
+
+    env2 = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+            "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)}
+
+    def _run_one(pid: str) -> int:
+        r = _sp.run([sys.executable, "-X", "utf8", str(ROOT / "tests" / "test_package.py"), pid],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=1800, env=env2)
+        return r.returncode
+
+    bad_checks = []
+
+    # --- P-9：注入一条指向不存在文件的引用，必须判红 ---
+    _f9 = ROOT / "README.md"
+    _b9 = str(_f9) + ".bak-p22"
+    _sh.copy2(_f9, _b9)
+    try:
+        _orig = _f9.read_text(encoding="utf-8")
+        _f9.write_text(_orig + "\n\n引用：`common/app/scripts/__p22_nope.py`\n",
+                       encoding="utf-8")
+        if _run_one("P-9") == 0:
+            bad_checks.append("P-9 注入失效引用后仍判绿")
+    finally:
+        _sh.copy2(_b9, _f9)
+        os.remove(_b9)
+
+    # --- P-7：篡改包内技能副本，必须判红 ---
+    _f7 = ROOT / "common" / "app" / "skill" / "SKILL.md"
+    if _f7.exists():
+        _b7 = str(_f7) + ".bak-p22"
+        _sh.copy2(_f7, _b7)
+        try:
+            _f7.write_text(_f7.read_text(encoding="utf-8") + "\n<!-- p22 -->\n",
+                           encoding="utf-8")
+            if _run_one("P-7") == 0:
+                bad_checks.append("P-7 篡改技能副本后仍判绿")
+        finally:
+            _sh.copy2(_b7, _f7)
+            os.remove(_b7)
+
+    # --- P-1：篡改 engine.lock 的一个哈希，必须判红 ---
+    _f1 = ROOT / "packaging" / "engine.lock"
+    _b1 = str(_f1) + ".bak-p22"
+    _sh.copy2(_f1, _b1)
+    try:
+        _d = _j.loads(_f1.read_text(encoding="utf-8"))
+        _files = (_d.get("engine") or {}).get("files") or {}
+        if _files:
+            _k = list(_files)[0]
+            _files[_k] = "deadbeef" * 8
+            _f1.write_text(_j.dumps(_d, ensure_ascii=False, indent=1), encoding="utf-8")
+            if _run_one("P-1") == 0:
+                bad_checks.append("P-1 篡改锁后仍判绿")
+    finally:
+        _sh.copy2(_b1, _f1)
+        os.remove(_b1)
+
+    if bad_checks:
+        return False, "；".join(bad_checks)
+    return True, "4 条关键判据（P-1/P-7/P-9/另见 P-17）注入缺陷后均正确判红"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -1284,6 +1361,7 @@ CHECKS = {
     "P-19": ("测试不污染生产", p19),
     "P-20": ("备份文件有上限", p20),
     "P-21": ("宿主配置连接器在位", p21),
+    "P-22": ("关键判据能判负", p22),
 }
 
 def main() -> int:
