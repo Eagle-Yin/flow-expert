@@ -123,7 +123,7 @@ python packaging/build_skill_zip.py           # 生成 dist/process-expert-<ver>
 python packaging/build_skill_zip.py --check   # 校验 zip 结构（YAML 头 / references）
 ```
 
-> 工具面的唯一事实源是 `common/mcp-server/server.py` 的 `@mcp.tool()` 注册表；`common/mcp-server/tools.json` 只是导出快照，供自检、验收、部署验证与文档数字门禁读取。
+> 工具面的唯一事实源是 `common/mcp-server/server.py` 的 `@mcp.tool()` 注册表；`common/mcp-server/tools.json` 只是导出快照，供自检、验收与部署验证读取。
 
 ## 8. 已知限制
 

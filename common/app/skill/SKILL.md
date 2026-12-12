@@ -150,7 +150,7 @@ description: Use when 流程诊断、流程梳理、写流程、SOP、流程文�
 | `quality-review-rubric.md` | 审视六维 100 分与报告结构 |
 | `writing-workflow.md` | 编写八步与出口判据 |
 | `process-file-template.md` | 七段模板与字段规则 |
-| `business-rules-protocol.md` | 业务规则库与自审门禁 |
+| `business-rules-protocol.md` | 业务规则库与自审校验 |
 | `delivery-pipeline.md` | 出稿/校验/出图/交付细节 |
 | `reply-template.md` | md 四段交付回复 |
 | `scene-sheet-spec.md` | 场景清单表结构与样式 |
