@@ -2120,11 +2120,35 @@ def p32():
         problems.append("3 章没有嵌入图片（3.2 应有一张流程图）")
 
     # KPI 责任角色：拆斜杠后逐个核对角色表
-    if len(d.tables) >= 4:
+    # **按表头找表，不按位置取**。历史隐患：这里写死 d.tables[1] 当角色表、
+    # d.tables[3] 当 KPI 表 —— 一旦插了新表或顺序变了，会**静默取错表**，
+    # 查的是错的表而且照样绿。实测当前 5 张表依次是：
+    #   活动编号/活动名称/质量与风险控制要求/配套PPI   <- 风险控制点
+    #   序号/角色名称/角色职责/对应岗位/授权规则        <- 角色职责
+    #   编号/活动名称/活动描述/责任角色/输入/输出        <- L5 说明
+    #   序号/指标名称/指标定义/...                      <- 绩效指标
+    #   环节/问题                                       <- 质量提示
+    def _find_table(pred):
+        for _tb in d.tables:
+            if not _tb.rows:
+                continue
+            _hdr = " ".join(c.text.strip() for c in _tb.rows[0].cells)
+            if pred(_hdr):
+                return _tb
+        return None
+
+    _role_tb = _find_table(lambda h: ("角色名称" in h) and ("角色职责" in h))
+    _kpi_tb = _find_table(lambda h: ("指标名称" in h) and ("责任角色" in h))
+    if _role_tb is None:
+        problems.append("找不到角色职责表（表头应含「角色名称」「角色职责」）")
+    if _kpi_tb is None:
+        problems.append("找不到绩效指标表（表头应含「指标名称」「责任角色」）")
+
+    if _role_tb is not None and _kpi_tb is not None:
         try:
-            roles = {r.cells[1].text.strip() for r in d.tables[1].rows[1:]
+            roles = {r.cells[1].text.strip() for r in _role_tb.rows[1:]
                      if len(r.cells) > 1}
-            kpi = d.tables[3]
+            kpi = _kpi_tb
             hdr = [c.text.strip() for c in kpi.rows[0].cells]
             ci = next((i for i, h in enumerate(hdr) if "角色" in h), None)
             if ci is not None:
