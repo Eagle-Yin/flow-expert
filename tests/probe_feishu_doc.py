@@ -43,6 +43,16 @@ CRED = Path.home() / ".dsh" / ".credentials.yaml"
 APP_ID = "cli_a91e8de18c389bdf"
 
 
+def _j_flow() -> str:
+    """当前流程名（从 doc_content.json 的 l4_name 取，与渲染端同源）。"""
+    import json as _jj
+    _p = DEPLOY / "data" / "doc_content.json"
+    try:
+        return (_jj.loads(_p.read_text(encoding="utf-8")).get("l4_name") or "")
+    except Exception:
+        return ""
+
+
 def _token() -> str | None:
     """取 tenant_access_token：优先数据根 .env，退回 DSH 凭证库。"""
     secret = None
@@ -307,6 +317,62 @@ def main() -> int:
     _cells9 = [i for i in items if i.get("block_type") == 32]
     _ne9 = [_t9(c["block_id"]).strip() for c in _cells9]
     _ne9 = [x for x in _ne9 if x]
+    # D-12 格式必须保留：标题加粗、单元格内换行（多条要求）不能被压平。
+    # 为什么单列：D-9 只查「格子里有没有字」，**不查格式**。
+    # 实测踩过：D-9 一开始以为线上表格是空的，查下去是单元格文字在子块里；
+    # 同理，如果同步把多个段落压成一个，字还在但「• 1、… • 2、…」会连成一行，
+    # 评审人看不清有几条 —— 而所有判据仍然全绿。
+    _heads = [i for i in items if i.get("block_type") in (3, 4, 5)]
+    _bold_n = 0
+    for _h in _heads:
+        for _k, _v in _h.items():
+            if isinstance(_v, dict) and "elements" in _v:
+                for _el in (_v.get("elements") or []):
+                    _st = ((_el.get("text_run") or {}).get("text_element_style") or {})
+                    if _st.get("bold"):
+                        _bold_n += 1
+    ck("D-12", "标题加粗保留", _heads and _bold_n >= len(_heads),
+       "%d 个标题块，%d 个加粗" % (len(_heads), _bold_n))
+
+    # 单元格内多段落：至少要有一定比例保留换行
+    _multi = 0
+    _cells_all = [i for i in items if i.get("block_type") == 32]
+    for _c in _cells_all:
+        _kids = (_c.get("children") or [])
+        _paras = 0
+        for _kid in _kids:
+            _kb = _byid.get(_kid) or {}
+            if _kb.get("block_type") == 2:
+                _paras += 1
+        if _paras > 1:
+            _multi += 1
+    # 阈值不能只写「>= 10」：实测当前是 56，若压平一半（28）仍 > 10 会漏判。
+    # 改为**与本地 docx 的多段落单元格数比对**（允许 20% 损耗），
+    # 这样「压平」和「本来就没那么多」能分开。
+    _local_multi = None
+    _ld = DEPLOY / "output" / ((_j_flow() or "") + "流程文件.docx")
+    if _ld.exists():
+        try:
+            from docx import Document as _D3
+            _dd3 = _D3(str(_ld))
+            _cnt = 0
+            for _tb in _dd3.tables:
+                for _row in _tb.rows:
+                    for _c3 in _row.cells:
+                        _txt3 = (_c3.text or "")
+                        if "\n" in _txt3.strip():
+                            _cnt += 1
+            _local_multi = _cnt
+        except Exception:
+            _local_multi = None
+    if _local_multi is not None and _local_multi > 0:
+        _ok = _multi >= _local_multi * 0.8
+        _note = "%d 个单元格多段落（本地 %d，允许损耗 20%%）" % (_multi, _local_multi)
+    else:
+        _ok = _multi >= 10
+        _note = "%d 个单元格保留多段落（共 %d）" % (_multi, len(_cells_all))
+    ck("D-12b", "单元格换行保留", _ok, _note)
+
     ck("D-9", "表格有真实内容", len(_ne9) >= 100,
        "%d 个单元格有字（共 %d）" % (len(_ne9), len(_cells9)))
 
