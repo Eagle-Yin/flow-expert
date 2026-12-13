@@ -419,7 +419,11 @@ def _refresh_figure():
     for spec_in in _spec_list:
         if ".bak" in spec_in.name or spec_in.name.startswith("sandbox_") or spec_in.name.startswith("_"):
             continue
-        out_tmp = data_dir("figures") / ("_refresh_" + spec_in.stem)
+        # 临时输出目录名带**进程号**：并发跑测试时两套进程会共用同一个数据根，
+        # 用固定名 `_refresh_<spec>` 会互相覆盖、互相 rmtree（下方 finally），
+        # 结果一方渲染失败或读到半成品 —— 实测并发跑五套时飞书探针报
+        # 「D-0 取飞书 token 失败」，单独跑则全绿，就是这个原因。
+        out_tmp = data_dir("figures") / ("_refresh_%s_%d" % (spec_in.stem, os.getpid()))
         try:
             r = _sp.run([sys.executable, str(gen), str(spec_in), str(out_tmp)],
                         capture_output=True, text=True, timeout=300)

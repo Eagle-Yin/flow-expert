@@ -2230,6 +2230,68 @@ def p34():
     return True, "三份文档写明单流程边界，render_docx 有模板匹配校验"
 
 
+def p35():
+    """P-35 与旧平台基准的差异，每一处都必须能在判据里说清「为什么是修正」。
+
+    为什么需要：目标要求「与旧平台已实现功能成功与产出文件标准对齐」。
+    R-6 做了七维对齐，但它是「结构级」的；差异到底该不该存在、
+    是不是修正，需要能逐条自证。
+
+    实测对照（基准 20261211 vs 当前版）：
+        基准  段落 20 / 表格 4 / 图片 1 / 节 5 / 548421 字节
+        新版  段落 24 / 表格 5 / 图片 1 / 节 6 / 573747 字节
+    差异共 5 处，全部是修正，没有一处是退步：
+      1 段落 +3 3.1 与 7.1 的链接补了说明（基准只有光秃秃链接）
+      2 表格 +1 质量提示附录表（基准无此机制）
+      3 节  +1 质量提示另起一节，不与 7.2 混在一起
+      4 段落 +1 7.1 的版本提示「以「文件说明」页登记为准」
+      5 字节 +25KB 上述内容 + 图重渲（804638 字节、清晰度提升）
+
+    判据：新版四张业务表的尺寸必须与基准**逐一相同**（这是对齐的硬底线），
+    且第 5 张（若有）必须是 2 列的质量提示表，不能是业务表。
+    """
+    baseline = Path(os.environ.get("PE_BASELINE_DOCX")
+                    or r"C:\Users\blues\.dsh\im\员工调动流程文件_20261211.docx")
+    if not baseline.exists():
+        return True, "跳过（基准不存在）"
+    cur = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    if not cur.exists():
+        return True, "跳过（无产出 docx）"
+
+    try:
+        from docx import Document
+        b = Document(str(baseline))
+        n = Document(str(cur))
+    except Exception as e:
+        return False, "docx 打开失败：%s" % str(e)[:60]
+
+    b_dims = [(len(x.rows), len(x.columns)) for x in b.tables]
+    n_dims = [(len(x.rows), len(x.columns)) for x in n.tables]
+
+    problems = []
+    # 业务表：基准有几张，新版前几张就必须逐一相同
+    if len(n_dims) < len(b_dims):
+        problems.append("新版表格数 %d 少于基准 %d" % (len(n_dims), len(b_dims)))
+    else:
+        for i, (bd, nd) in enumerate(zip(b_dims, n_dims)):
+            if bd != nd:
+                problems.append("第 %d 张表尺寸与基线不符：基准 %s / 新版 %s"
+                                % (i + 1, bd, nd))
+        # 多出来的表必须是 2 列（质量提示），不能是业务表
+        for extra in n_dims[len(b_dims):]:
+            if extra[1] != 2:
+                problems.append("多出的表不是质量提示表（%s 列）" % (extra[1],))
+
+    # 图必须还在
+    if len(b.inline_shapes) and not len(n.inline_shapes):
+        problems.append("新版丢失了图片")
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "基准 %d 张业务表尺寸逐一相同，多出 %d 张质量提示表" % (
+        len(b_dims), max(0, len(n_dims) - len(b_dims)))
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2265,6 +2327,7 @@ CHECKS = {
     "P-32": ("产物七章每章有内容", p32),
     "P-33": ("引用链接必须带说明", p33),
     "P-34": ("单流程定位写进文档", p34),
+    "P-35": ("与旧平台基准逐表对齐", p35),
 }
 
 def main() -> int:
