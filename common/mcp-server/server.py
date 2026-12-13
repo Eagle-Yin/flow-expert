@@ -1125,11 +1125,36 @@ def capabilities() -> dict:
         if p.stem not in ("__init__",)
     ) if adapters_dir.exists() else []
     surf = tool_surface()
-    lib_count, lib_fp = _library_fingerprint()
+    _droot_issues = []
+    try:
+        if not DATA.exists():
+            _droot_issues.append("数据根不存在：%s" % DATA)
+        elif not os.access(str(DATA), os.W_OK):
+            _droot_issues.append("数据根不可写：%s" % DATA)
+        else:
+            _probe = DATA / (".write_probe_%d" % os.getpid())
+            try:
+                _probe.write_text("x", encoding="utf-8")
+                _probe.unlink()
+            except Exception as _e:
+                _droot_issues.append("数据根写入失败：%s（%s）" % (DATA, str(_e)[:60]))
+    except Exception as _e:
+        _droot_issues.append("数据根检查异常：%s" % str(_e)[:60])
+    if DATA.resolve() == ROOT.resolve():
+        _droot_issues.append(
+            "数据根等于代码根（未设 PLUGIN_DATA / DATA_ROOT）—— "
+            "产物会写进代码目录，开发与部署混在一起")
+    lib_fp = _library_fingerprint()
     server_py = Path(__file__)
     skill_md = SKILL / "SKILL.md"
+    lib_count, lib_fp = _library_fingerprint()
+    # capabilities 仍报 ok=true、data_root 就是那个坏路径 —— 用户会以为一切正常，
+    # 实际后续读写全会失败或落到别处。装配阶段最该被发现的正是这种问题。
+    # 只**报告**不阻断（能出就出），问题放进 data_root_ok / data_root_issues。
     return {
         "ok": True,
+        "data_root_ok": not _droot_issues,
+        "data_root_issues": _droot_issues,
         "name": "flow_expert",
         "version": _engine_version() or "0",
         "tools": [t["name"] for t in surf["tools"]],

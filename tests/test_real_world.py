@@ -452,7 +452,33 @@ def r8_feishu_equivalent() -> tuple[bool, str]:
                if k in err]
         if bad:
             return False, "出现权限类错误：%s" % bad
-        return True, "cwd=im 出稿 %d 字节，章节 %d，表 %d" % (
+        # **还要走 MCP 工具层**：用户实际是通过工具调用的，不是直接跑脚本。
+        # 历史缺口：R-8 只跑了 render_docx.py（脚本层），工具层在飞书 cwd 下
+        # 从没被验过。两者读配置的路径不同（工具层经 server.py 解析
+        # PLUGIN_ROOT / PLUGIN_DATA，脚本层直接读），只验脚本层等于验错了入口。
+        code_mcp = (
+            "import sys,json;"
+            "sys.path.insert(0,%r);sys.path.insert(0,%r);"
+            "import server;"
+            "r=server.prepare_status();"
+            "print(json.dumps({'ok':r.get('ok'),'ready':r.get('ready')},ensure_ascii=False))"
+            % (str(ROOT / "common" / "mcp-server"), str(ROOT))
+        )
+        rm = subprocess.run([PY, "-X", "utf8", "-c", code_mcp], cwd=str(im), env=env,
+                            capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", timeout=600)
+        mcp_ok = False
+        try:
+            _j2 = json.loads((rm.stdout or "").strip().splitlines()[-1])
+            mcp_ok = bool(_j2.get("ok"))
+        except Exception:
+            mcp_ok = False
+        if not mcp_ok:
+            return False, ("工具层在飞书 cwd 下没跑通（rc=%d）：%s"
+                           % (rm.returncode,
+                              ((rm.stderr or "") + (rm.stdout or ""))[-200:]))
+
+        return True, "cwd=im 出稿 %d 字节，章节 %d，表 %d；工具层 ok" % (
             st["bytes"], len(st["heads"]), st["tables"])
     finally:
         try:

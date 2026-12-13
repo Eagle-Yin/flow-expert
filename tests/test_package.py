@@ -2720,6 +2720,74 @@ def p41():
     return True, "文档未写死判据编号范围（条数以 CHECKS 为准）"
 
 
+def p42():
+    """P-42 capabilities 必须报出数据根是否可用，不能静默接受坏路径。
+
+    为什么需要：实测把 PLUGIN_DATA 指到不存在的目录，capabilities 仍报
+    ok=true、data_root 就是那个坏路径 —— 用户以为一切正常，实际后续读写
+    全会失败或落到别处。装配阶段最该被发现的正是这种问题。
+
+    另外还发现一个副作用：`_library_fingerprint()` 第一行就
+    `LIBRARY.mkdir(parents=True, exist_ok=True)`，**只读的 capabilities
+    会顺手建目录**，于是「不存在的路径」被悄悄创建，反过来让存在性检查失效。
+    校验必须排在取指纹之前。
+
+    判据（三种场景都要判对）：
+      正常数据根        → data_root_ok = true
+      不存在的路径      → data_root_ok = false，issues 里说明
+      数据根 == 代码根  → data_root_ok = false，issues 里说明
+    """
+    import json as _j
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    mcpdir = ROOT / "common" / "mcp-server"
+    code = ("import sys,json;"
+            "sys.path.insert(0,%r);sys.path.insert(0,%r);"
+            "import server;c=server.capabilities();"
+            "print(json.dumps({'ok':c.get('ok'),"
+            "'data_root_ok':c.get('data_root_ok'),"
+            "'issues':c.get('data_root_issues'),"
+            "'dr':c['paths']['data_root'],'root':c['paths']['root']},ensure_ascii=False))"
+            % (str(mcpdir), str(ROOT)))
+
+    tmp = Path(_tf.mkdtemp(prefix="p42-"))
+    missing = tmp / "definitely_not_here" / "deeper"
+    problems = []
+    try:
+        cases = [
+            ("正常数据根", str(DEPLOY), True),
+            ("不存在路径", str(missing), False),
+            ("等于代码根", str(ROOT), False),
+        ]
+        for label, dr, want_ok in cases:
+            env2 = {**os.environ, "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+                    "PLUGIN_DATA": dr, "DATA_ROOT": dr,
+                    "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+            r = _sp.run([sys.executable, "-X", "utf8", "-c", code],
+                        capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", timeout=600, env=env2)
+            try:
+                d = _j.loads((r.stdout or "").strip().splitlines()[-1])
+            except Exception:
+                problems.append("%s 场景实调失败：%s"
+                                % (label, ((r.stderr or "") + (r.stdout or ""))[-100:]))
+                continue
+            got = d.get("data_root_ok")
+            if got is not want_ok:
+                problems.append("%s：data_root_ok=%r，应为 %r（issues=%s）"
+                                % (label, got, want_ok, (d.get("issues") or [])[:1]))
+            if (not want_ok) and not (d.get("issues") or []):
+                problems.append("%s：判为不可用却没给 issues" % label)
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "三种数据根场景（正常/不存在/等于代码根）判定均正确"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2762,6 +2830,7 @@ CHECKS = {
     "P-39": ("判据之间不互相污染", p39),
     "P-40": ("示例数据可直接跑通", p40),
     "P-41": ("文档不写死判据范围", p41),
+    "P-42": ("数据根可用性可自证", p42),
 }
 
 def main() -> int:
