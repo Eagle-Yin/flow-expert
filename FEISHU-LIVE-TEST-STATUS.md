@@ -173,3 +173,37 @@ python -X utf8 tests/test_package.py
 `~/.dsh/skills/process-expert/SKILL.md` 与唯一源不一致（56B793E2 vs 5C5751DB）
 —— 之前的改动同步到了包内副本，但没同步到**实际安装位**。
 这说明「改了源」和「部署到位」是两件事，中间漏了一步。
+
+## 生产 UAT 记录 2026-12-13 13:21（v6.52.0）
+
+**部署动作**
+- sync_from_source.py：SYNCED engine=3.2.0 app=56 skill=14
+- emitters/emit.py：ok
+- 技能同步到安装位 ~/.dsh/skills/process-expert/（SKILL.md 5C5751DB，与唯一源一致）
+- MCP 重启（新 PID 33936 / 2196 / 39448）
+
+**capabilities 实测**
+| 项 | 值 |
+|---|---|
+| data_root_ok | **true**（本轮新增字段） |
+| data_root_issues | [] |
+| server_sha256 | 23ad14e0…（与代码根一致） |
+| skill_sha256 | 5c5751db…（与唯一源一致） |
+| paths.root | C:\Users\blues\flow-expert |
+| paths.data_root | C:\Users\blues\.dsh\im\process-expert-run |
+| **data_root ≠ root** | **是** |
+
+**飞书 UAT**
+- doc_publish(backend=feishu) → ok=true, mode=updated
+- 文档 https://my.feishu.cn/docx/UvK4dNVfhoEz5fxfPOuckYPFnlg
+- sync.ok=true, images=1, docx_blocks=24, spec 23/24（仅「定稿留痕」未过，需人工签字）
+- reply_md 分项口径生效：74/75（规范自检 23/24 + 图形判据 51/51）
+
+**部署后回归（5 套并行）**
+| 套件 | 结果 |
+|---|---|
+| test_package | RESULT PASS (0 红) |
+| test_real_world | RESULT PASS (0 红) |
+| test_tools_all | 19/19 通过 |
+| probe_feishu_doc | 10/10 通过 |
+| test_clean_clone | 8/8 通过 |
