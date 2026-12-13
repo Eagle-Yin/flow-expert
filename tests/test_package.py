@@ -3376,6 +3376,68 @@ def p51():
     return True, "%d 条必备探针齐全（实际 %d 条）" % (len(REQUIRED), len(have))
 
 
+def p52():
+    """P-52 与旧平台的脚本与模板必须逐字节一致（不只是「文件都在」）。
+
+    为什么需要：目标要求「与旧平台已实现的满足要求标准规范的功能成功」。
+    此前只验过结构级（P-35 表尺寸对齐、R-6 七维对齐），
+    **从没验过脚本本身是否一致**。
+
+    实测（本轮）：
+      旧平台 scripts/*.py  31 个 —— 与本仓 common/app/scripts 逐字节**全部一致**
+      assets/流程文件模版.xlsx      19560 字节，一致
+      assets/流程支撑文件.xlsx      19923 字节，一致
+    差异只有旧平台的 .bak-* 备份（不该带进仓库）和一个
+    只在注释里被提到的 流程文件模版.docx（非运行时依赖）。
+
+    判据：旧平台存在时逐文件比哈希；任一个不一致或缺失即判红。
+    旧平台目录不存在时跳过（CI 环境是常态）。
+    """
+    import hashlib as _h
+
+    SRC = Path.home() / "AppData" / "Local" / "hermes" / "projects" / "flow-doc"
+    if not SRC.exists():
+        return True, "跳过（无旧平台目录）"
+
+    def _sha(p):
+        return _h.sha256(p.read_bytes()).hexdigest()
+
+    problems = []
+
+    # 1 脚本逐文件
+    src_scripts = SRC / "scripts"
+    dst_scripts = ROOT / "common" / "app" / "scripts"
+    if src_scripts.is_dir():
+        cnt = 0
+        for f in sorted(src_scripts.glob("*.py")):
+            b = dst_scripts / f.name
+            if not b.exists():
+                problems.append("缺脚本 %s" % f.name)
+            elif _sha(f) != _sha(b):
+                problems.append("脚本不一致 %s" % f.name)
+            else:
+                cnt += 1
+        if cnt == 0 and not problems:
+            problems.append("旧平台 scripts 为空，无法比对")
+
+    # 2 模板逐文件（只看 .xlsx，.bak-* 与 .docx 说明性文件不算）
+    src_assets = SRC / "assets"
+    dst_assets = ROOT / "common" / "app" / "assets"
+    if src_assets.is_dir():
+        for f in sorted(src_assets.glob("*.xlsx")):
+            if ".bak" in f.name:
+                continue
+            b = dst_assets / f.name
+            if not b.exists():
+                problems.append("缺模板 %s" % f.name)
+            elif _sha(f) != _sha(b):
+                problems.append("模板不一致 %s" % f.name)
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "脚本与模板均与旧平台逐字节一致"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3428,6 +3490,7 @@ CHECKS = {
     "P-49": ("门禁确实已删干净", p49),
     "P-50": ("工作区干净才可定版", p50),
     "P-51": ("握手探针清单完整", p51),
+    "P-52": ("与旧平台逐字节一致", p52),
 }
 
 def main() -> int:
