@@ -3250,6 +3250,18 @@ def p50():
     except Exception as e:
         return True, "跳过（git status 失败：%s）" % str(e)[:40]
 
+    # **只在「当前仓库就是开发者工作区」时判**。
+    # C-5 会在临时 clone 里跑本文件做产品自检，而那个 clone 刚刚被
+    # sync_from_source.py 和 emit.py 改过（44 处改动）—— 那是**测试步骤自己造成的**，
+    # 不是开发者忘了提交。不跳过就会把正常流程判成失败。
+    # 判据自身也要在对应场景下才有意义。
+    try:
+        _canon = (Path.home() / "flow-expert").resolve()
+        if ROOT.resolve() != _canon:
+            return True, "跳过（当前不是开发者工作区，clone/临时树不比）"
+    except Exception:
+        return True, "跳过（路径解析失败）"
+
     lines_out = [ln for ln in (r2.stdout or "").splitlines() if ln.strip()]
     # 忽略运行时产物（不进版本库是设计如此）
     IGNORE = ("__pycache__", ".pyc", "dist/", "dist\\")
