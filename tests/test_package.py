@@ -1718,10 +1718,24 @@ def p28():
             pass
     other = "localfs" if bound != "localfs" else "feishu"
 
+    # `doc_publish` **会先出稿再发布**，即使最终因 rebind 冲突失败，
+    # 产物也已经被重写了。而 P-32/P-33 要检查那份产物 ——
+    # 不还原的话，测试顺序会影响结论（实测：往产物注入缺陷后跑全量，
+    # P-33 判绿，因为 P-28 先把产物重写成了正常稿）。
+    import shutil as _sh
+    _prod = DEPLOY / "output" / ("%s流程文件.docx" % flow)
+    _bk28 = None
+    if _prod.exists():
+        _bk28 = str(_prod) + ".bak-p28"
+        _sh.copy2(_prod, _bk28)
     try:
         r = srv.doc_publish(flow=flow, backend=other, rebind=False)
     except Exception as e:
         return False, "doc_publish 实调异常：%s" % str(e)[:80]
+    finally:
+        if _bk28:
+            _sh.copy2(_bk28, _prod)
+            os.remove(_bk28)
     if r.get("ok"):
         # 恰好没有绑定冲突（首次发布），无法构造该场景 —— 不判红
         return True, "跳过（无已绑定后端可制造冲突）"
@@ -1873,8 +1887,12 @@ def p30():
     except Exception as e:
         return False, "tools.json 解析失败：%s" % str(e)[:60]
 
+    # doc_build 一律写**临时目录**：它会重新生成 docx 并落到数据根 output/，
+    # 而 P-32/P-33 要检查那份产物。判据之间互相覆盖 = 测试顺序影响结果。
+    # 实测：往产物里注入缺陷后跑全量，P-33 却判绿 —— 因为 P-30/P-31 先把产物重写了。
+    _tmp_out = str(TMP / "_p30_doc.docx")
     CALLS = {
-        "doc_build": lambda: srv.doc_build(),
+        "doc_build": lambda: srv.doc_build(output=_tmp_out),
         "figure_status": lambda: srv.figure_status(srv._flow_name("")),
         "list_process_docs": lambda: srv.list_process_docs(),
         "search_process_docs": lambda: srv.search_process_docs("流程"),
@@ -1922,7 +1940,7 @@ def p30():
             break
 
     # 恒真断言：doc_build 的 ok=true 时 docx 必须真存在
-    rb = srv.doc_build()
+    rb = srv.doc_build(output=str(TMP / "_p30_check.docx"))
     if rb.get("ok") is True:
         dx = rb.get("docx")
         if not dx:
@@ -1999,10 +2017,26 @@ def p31():
         problems.append("list subdir=reviews 列到了子目录之外的文件")
 
     # doc_build 默认产物位置
-    rb = srv.doc_build()
-    dx = rb.get("docx") or ""
-    if rb.get("ok") and not str(dx).startswith(str(DEPLOY)):
-        problems.append("doc_build 默认产物不在数据根下：%s" % dx[:60])
+    # 这一条要验的是「**留空**时写到数据根下」，必须真的留空调用；
+    # 而落点就是数据根 output/ —— 会覆盖 P-32/P-33 要检查的那份产物。
+    # 做法：先备份原产物，跑完立刻还原。
+    # （实测过的坑：不还原时，往产物注入缺陷再跑全量，P-33 会判绿 ——
+    #   因为 P-30/P-31 先把产物重写成了正常稿。）
+    import shutil as _sh
+    _orig = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    _bk = None
+    if _orig.exists():
+        _bk = str(_orig) + ".bak-p31"
+        _sh.copy2(_orig, _bk)
+    try:
+        rb = srv.doc_build()
+        dx = rb.get("docx") or ""
+        if rb.get("ok") and not str(dx).startswith(str(DEPLOY)):
+            problems.append("doc_build 默认产物不在数据根下：%s" % dx[:60])
+    finally:
+        if _bk:
+            _sh.copy2(_bk, _orig)
+            os.remove(_bk)
 
     # doc_publish 留空沿用已绑定后端
     reg = DEPLOY / "data" / "registry.json"
@@ -2454,6 +2488,20 @@ def p38():
     if not inst_dir.exists():
         return True, "跳过（本机无安装位）"
 
+    # **只在「当前仓库就是安装位对应的那份源」时才比**。
+    # 为什么：C-5 会在临时 clone 里跑本文件做产品自检，那时 ROOT 是 clone、
+    # 而安装位仍是用户机器上那份 —— 两者本来就该不同（clone 是待验证的新代码，
+    # 装的是线上那份）。不跳过就会把「clone 与安装位不同步」误判成缺陷，
+    # 而这个性质恰恰是正常的。实测：C-5/C-7 因此连红。
+    # 判据自身也要在「安装位自己的源」下才有意义。
+    _canon = Path.home() / "flow-expert" / "common" / "skill" / "process-expert"
+    try:
+        _same_repo = src_dir.resolve() == _canon.resolve()
+    except Exception:
+        _same_repo = False
+    if not _same_repo:
+        return True, "跳过（当前 ROOT 不是安装位对应的源，clone/临时树不比）"
+
     def _sha(p):
         return _h.sha256(p.read_bytes()).hexdigest()
 
@@ -2519,6 +2567,50 @@ def p38():
     return True, "安装位 SKILL.md 与 references 均与唯一源一致"
 
 
+def p39():
+    """P-39 判据之间不得互相污染：写生产产物的判据必须备份还原。
+
+    为什么需要：实测注入 2 个缺陷（README 工具数写错 + 删掉产物里 3.1 的说明段），
+    全量跑却只报 1 个 —— P-33 判绿了。
+
+    查下去：P-28/P-30/P-31 都会实调 doc_publish / doc_build，**它们会重新出稿
+    并写到数据根 output/**，而 P-32/P-33 检查的正是那份产物。
+    判据顺序变成 P-28 → ... → P-33 时，前者先把产物重写成了正常稿，
+    后者自然看不到注入的缺陷。
+
+    危害：**测试顺序会影响结论**。单跑 P-33 判红、全量跑判绿 ——
+    这种判据比没有判据更危险，因为它给出的是假绿灯。
+
+    判据：会调 doc_publish / doc_build 的判据，必须在调用前后做备份还原
+    （源码里要能看到对应的 .bak 处理）。这是静态检查，跑得快且稳定。
+    """
+    src = ROOT / "tests" / "test_package.py"
+    if not src.exists():
+        return False, "缺 test_package.py"
+    txt = src.read_text(encoding="utf-8", errors="replace")
+
+    import re as _re
+    problems = []
+    for fn_name in ("p28", "p30", "p31"):
+        i = txt.find("def %s(" % fn_name)
+        if i < 0:
+            continue
+        j = txt.find("\ndef ", i + 5)
+        body = txt[i:j]
+        calls_prod = ("doc_publish(" in body) or ("doc_build(" in body)
+        if not calls_prod:
+            continue
+        # 必须有备份还原痕迹（.bak-xxx 或显式 output= 指到临时目录）
+        has_backup = (".bak-" in body) or ("output=_tmp_out" in body) \
+                     or ("output=str(TMP" in body)
+        if not has_backup:
+            problems.append("%s 会写生产产物但没有备份还原" % fn_name)
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "P-28/P-30/P-31 写产物前都做了隔离（备份还原或写临时目录）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2558,6 +2650,7 @@ CHECKS = {
     "P-36": ("自检分项与唯一源说清", p36),
     "P-37": ("连接器都给 PLUGIN_DATA", p37),
     "P-38": ("安装位与唯一源一致", p38),
+    "P-39": ("判据之间不互相污染", p39),
 }
 
 def main() -> int:
