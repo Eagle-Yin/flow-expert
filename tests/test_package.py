@@ -3096,13 +3096,63 @@ def p47():
         stripped = line_txt.lstrip()
         # 落在 docstring 区间内也允许（本条判据自己的 docstring 就在引用反例）
         _in_doc = _doc_ranges and any(a <= ln <= b for a, b in _doc_ranges)
-        if stripped.startswith((chr(35), chr(62))) or _in_doc:
+        # **测试固件的期望值也允许**：形如 want = "..." / expect = "..." 的赋值，
+        # 是「断言应该得到什么」，天然要写具体名字。
+        # 实测：P-48 里 `want = "内部荣誉评选流程流程文件.docx"` 被 P-47 判成违规 ——
+        # 那是**测试固件**，不是产品代码的硬编码，判据要能区分两者。
+        _is_expect = bool(_re.match(r"(want|expect|expected|target|_want)\s*=", stripped))
+        if stripped.startswith((chr(35), chr(62))) or _in_doc or _is_expect:
             continue
         bad.append("行%d: %r" % (ln, lit))
 
     if bad:
         return False, "判据里写死了流程产物名：%s" % "；".join(bad[:3])
     return True, "判据读产物均动态取流程名（基准文档除外）"
+
+
+def p48():
+    """P-48 换流程后，判据读产物的指针必须跟着流程名走。
+
+    为什么需要：P-47 只查「源码里有没有写死流程名」，是静态检查。
+    真正的风险是运行时：如果指针不跟着流程名走，换流程后
+    P-32/P-33/P-35 会继续检旧流程的产物，而新流程的产物完全没验，
+    且四条还是绿的。
+
+    实测：临时数据根里同时放两条流程的产物，把 doc_content.l4_name
+    改成第二条后，_flow_docx() 正确指向新的那份；若写死就指向旧的。
+
+    判据：造两条流程的产物 + 一份 l4_name，断言 _flow_docx() 指向匹配的那份。
+    """
+    import json as _j
+    import shutil as _sh
+    import tempfile as _tf
+
+    tmp = Path(_tf.mkdtemp(prefix="p48-"))
+    try:
+        (tmp / "data").mkdir(parents=True, exist_ok=True)
+        (tmp / "output").mkdir(parents=True, exist_ok=True)
+        for nm in ("员工调动流程", "内部荣誉评选流程"):
+            (tmp / "output" / ("%s流程文件.docx" % nm)).write_bytes(b"x")
+        _cfg = {"l4_name": "内部荣誉评选流程"}
+        (tmp / "data" / "doc_content.json").write_text(
+            _j.dumps(_cfg, ensure_ascii=False), encoding="utf-8")
+
+        ns = {"Path": Path, "DEPLOY": tmp}
+        src = (ROOT / "tests" / "test_package.py").read_text(encoding="utf-8")
+        i = src.find("def _flow_docx")
+        if i < 0:
+            return False, "找不到 _flow_docx()"
+        j = src.find(chr(10) * 3, i)
+        if j < 0:
+            j = src.find(chr(10) + "CHECKS", i)
+        exec(src[i:j], ns)
+        got = ns["_flow_docx"]().name
+        want = "内部荣誉评选流程流程文件.docx"
+        if got != want:
+            return False, "换流程后指向错的文件：%s（应为 %s）" % (got, want)
+        return True, "换流程后 _flow_docx() 正确跟随 l4_name"
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
 
 
 CHECKS = {
@@ -3153,6 +3203,7 @@ CHECKS = {
     "P-45": ("同步失败如实返回", p45),
     "P-46": ("拉全集必须分页", p46),
     "P-47": ("判据不写死流程名", p47),
+    "P-48": ("换流程后指针跟随", p48),
 }
 
 def main() -> int:
