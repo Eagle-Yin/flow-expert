@@ -2292,6 +2292,81 @@ def p35():
         len(b_dims), max(0, len(n_dims) - len(b_dims)))
 
 
+def p36():
+    """P-36 自检行必须写出判据分项，且 mcp-server 的唯一源要说清。
+
+    两件事，都是本轮实测发现的：
+
+    一、同一条回复里出现两个不同百分比
+       doc_publish 的 sync.spec 报 23/24，reply_md 却写 74/75 —— 两个数都对，
+       只是口径不同（24 是流程文件规范自检，51 是图形判据，合并成 75）。
+       实测自己都被绕了一下。修法：合并口径时把分项写出来
+       「74/75 通过（98%）（规范自检 23/24 + 图形判据 51/51）」。
+
+    二、上游有个废弃的 mcp 原型目录
+       ~/.hermes/projects/flow-doc/mcp/server.py 只有 71 行、2026-12-05 后未更新，
+       无任何代码引用；实际实现是本仓库 common/mcp-server/server.py（千余行）。
+       不清楚这点就会改错地方。已在 README 写明。
+
+    判据：
+      自检行含分项括号（规范自检 a/b + 图形判据 c/d）
+      README 写明 common/mcp-server 不走 sync、是唯一源
+    """
+    problems = []
+
+    # 一、自检行分项
+    import os as _os
+    import sys as _sys
+    mcpdir = ROOT / "common" / "mcp-server"
+    for p_ in (str(mcpdir), str(ROOT)):
+        if p_ not in _sys.path:
+            _sys.path.insert(0, p_)
+    _os.environ.setdefault("PLUGIN_ROOT", str(ROOT))
+    _os.environ.setdefault("PROCESS_ROOT", str(ROOT))
+    _os.environ.setdefault("PLUGIN_DATA", str(DEPLOY))
+    _os.environ.setdefault("DATA_ROOT", str(DEPLOY))
+    try:
+        import importlib
+        srv = importlib.import_module("server")
+        r = srv.reply_render()
+    except Exception as e:
+        return False, "reply_render 实调失败：%s" % str(e)[:80]
+
+    md = r.get("reply_md") or ""
+    line = next((ln for ln in md.splitlines() if "规范自检" in ln), "")
+    if not line:
+        problems.append("回复里没有规范自检行")
+    else:
+        # 有图形判据时必须有分项括号
+        import json as _j
+        facts_p = DEPLOY / "data" / "delivery_facts.json"
+        has_fig = False
+        if facts_p.exists():
+            try:
+                fd = _j.loads(facts_p.read_text(encoding="utf-8"))
+                fp = (fd.get("figure") or {}).get("pass")
+                has_fig = fp is not None
+            except Exception:
+                pass
+        if has_fig and ("规范自检 " not in line or "图形判据" not in line):
+            problems.append("自检行没写分项口径（应含「规范自检 a/b + 图形判据 c/d」）")
+
+    # 二、README 说明 mcp-server 唯一源
+    rd = ROOT / "README.md"
+    if not rd.exists():
+        problems.append("缺 README.md")
+    else:
+        txt = rd.read_text(encoding="utf-8", errors="replace")
+        if "common/mcp-server" not in txt:
+            problems.append("README 没写 common/mcp-server 的位置与唯一源身份")
+        if "不走 sync" not in txt and "独立维护" not in txt:
+            problems.append("README 没说清 mcp-server 不走 sync")
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "自检行含分项口径，README 写明 mcp-server 唯一源"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2328,6 +2403,7 @@ CHECKS = {
     "P-33": ("引用链接必须带说明", p33),
     "P-34": ("单流程定位写进文档", p34),
     "P-35": ("与旧平台基准逐表对齐", p35),
+    "P-36": ("自检分项与唯一源说清", p36),
 }
 
 def main() -> int:

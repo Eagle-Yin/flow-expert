@@ -137,7 +137,18 @@ def _selfcheck_line(facts: dict) -> str:
         if ftotal and int(fig.get("fail") or 0) > 0:
             names.append("图形判据 %d/%d" % (int(fpass or 0), ftotal))
         tail = "待补：" + "、".join(names)
-    return "%s%d/%d 通过（%d%%）%s %s" % (SEC_SELFCHECK, grand_pass, grand_total, pct, icon, tail)
+    # 分母是**两套判据合并**（流程文件规范自检 + 图形判据）。
+    # 历史困惑：doc_publish 的 sync.spec 报 23/24，而这里的回复写 74/75
+    # —— 两个数字都对，只是口径不同（24 是规范自检，51 是图形判据）。
+    # 同一条回复里出现两个不同的百分比会让人以为哪边错了，
+    # 所以合并口径时**必须把分项写出来**。
+    if ftotal:
+        basis = "（规范自检 %d/%d + 图形判据 %d/%d）" % (
+            passed, total, int(fpass or 0), ftotal)
+    else:
+        basis = ""
+    return "%s%d/%d 通过（%d%%）%s%s %s" % (
+        SEC_SELFCHECK, grand_pass, grand_total, pct, basis, icon, tail)
 
 
 def shape_check(md: str, facts: dict | None = None) -> list[str]:

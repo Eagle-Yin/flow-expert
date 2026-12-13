@@ -23,6 +23,18 @@
 
 需要同时管多条流程时，给每条流程各建一个数据根。
 
+### 关于「唯一源」
+
+`common/app/scripts`、`common/skill`、`common/app/assets` 由 `packaging/sync_from_source.py`
+从上游同步（`P-1` 锁守住，跑 `--check` 报漂移）。
+
+**`common/mcp-server/` 不走 sync**：它是本仓库内**独立维护**的代码，
+`server.py` / `reply_render.py` 等直接在这里改就是源头。
+
+> 注意：上游 `~/.hermes/projects/flow-doc/mcp/` 下还有一份 71 行的早期原型
+> `server.py`（2026-12-05 后未再动，无任何代码引用）。**它不是本产品的源**，
+> 别照它改。当前实现是 `common/mcp-server/server.py`（千余行）。
+
 ## 1. 包里有什么
 
 | 层 | 路径 | 作用 |
