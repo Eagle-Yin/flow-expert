@@ -236,6 +236,38 @@ def main() -> int:
                 break
         if first_text:
             break
+    # D-11 线上文档里的超链接必须真的在、且指向 links.json 登记的地址。
+    # 为什么单列：D-9 只查格子里有没有字；D-6 只看正文首段。
+    # **正文里的两个引用链接**（3.1 场景清单 / 7.1 支撑文件）从来没人验过 ——
+    # 如果同步时丢了 link 属性，块上的字还在，但用户点了没反应。
+    _lk_p = DEPLOY / "data" / "links.json"
+    if _lk_p.exists():
+        try:
+            _want_urls = set()
+            _lk = json.loads(_lk_p.read_text(encoding="utf-8"))
+            for _n, _e in (_lk.get("files") or {}).items():
+                _u = (_e or {}).get("url")
+                if _u:
+                    _want_urls.add(_u)
+            _got_urls = set()
+            for _it in items:
+                for _k, _v in _it.items():
+                    if isinstance(_v, dict) and "elements" in _v:
+                        for _el in (_v.get("elements") or []):
+                            _tr = _el.get("text_run") or {}
+                            _url = ((_tr.get("text_element_style") or {}).get("link") or {}).get("url")
+                            if _url:
+                                _got_urls.add(_url)
+            _miss = _want_urls - _got_urls
+            ck("D-11", "超链接指向已登记地址",
+               bool(_want_urls) and not _miss,
+               ("%d 个链接全部对得上" % len(_got_urls)) if not _miss
+               else "缺 %d 个：%s" % (len(_miss), sorted(_miss)[:2]))
+        except Exception as _e:
+            ck("D-11", "超链接指向已登记地址", False, "比对失败：%s" % str(_e)[:60])
+    else:
+        ck("D-11", "超链接指向已登记地址", True, "跳过（本地无 links.json）")
+
     ck("D-6", "正文有内容", len(first_text) > 10, first_text[:40] or "(空)")
 
     # D-7 流程图必须在线上文档里。
