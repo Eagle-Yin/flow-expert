@@ -3271,6 +3271,43 @@ def p50():
     return True, "工作区干净（%d 处改动均已忽略）" % (len(lines_out) - len(dirty))
 
 
+def p51():
+    """P-51 握手探针清单必须完整，不能只保「总数够」。
+
+    为什么需要：P-2 里有一条 `probe_checks >= 15`，而实测是 22。
+    这条判据只能保证「总数不少于 15」—— **少了 7 条以内仍然全绿**，
+    而且不知道少的是哪条。
+
+    这跟上一轮 D-12b 是同一个病：阈值拍得比事实松，判据就等于安慰剂。
+    探针守的是 MCP 握手、工具面、路径逃逸、重名保护这些硬约束，
+    丢掉任何一条都不该悄悄发生。
+
+    判据：probe.py 里 ck(...) 的名字必须覆盖下面这份必备清单。
+    新增探针不受限制（只查「不能少」，不查「不能多」）。
+    """
+    import re as _re
+
+    REQUIRED = [
+        "initialize", "tools/list", "tool_count", "tool_names", "tool_schema",
+        "capabilities", "surface_sha256", "tool_count_consistent",
+        "engine_version", "process_root", "server_sha256",
+        "library_fingerprint", "list_process_docs",
+        "write_chinese", "write_on_disk", "read_chinese", "refuse_overwrite",
+        "reject_relative_escape", "reject_absolute_escape",
+        "figure_bind", "figure_canonical", "probe_cleaned",
+    ]
+
+    f = ROOT / "common" / "mcp-server" / "probe.py"
+    if not f.exists():
+        return False, "缺 probe.py"
+    txt = f.read_text(encoding="utf-8", errors="replace")
+    have = set(_re.findall(r'ck\(\s*"([^"]+)"', txt))
+    miss = [x for x in REQUIRED if x not in have]
+    if miss:
+        return False, "握手探针缺 %d 条：%s" % (len(miss), miss[:4])
+    return True, "%d 条必备探针齐全（实际 %d 条）" % (len(REQUIRED), len(have))
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3322,6 +3359,7 @@ CHECKS = {
     "P-48": ("换流程后指针跟随", p48),
     "P-49": ("门禁确实已删干净", p49),
     "P-50": ("工作区干净才可定版", p50),
+    "P-51": ("握手探针清单完整", p51),
 }
 
 def main() -> int:
