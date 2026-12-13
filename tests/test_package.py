@@ -2428,6 +2428,97 @@ def p37():
     return True, "三处连接器配置与包内 README 都给了 PLUGIN_DATA"
 
 
+def p38():
+    """P-38 用户机器上「真正在用的那份」必须与唯一源一致。
+
+    为什么需要：这是前面几十条判据的**共同盲区**。
+    P-7 查「包内副本 vs 唯一源」、P-10 查「发射物 vs 源」、
+    P-36 查「README 是否说清唯一源」—— 全是**仓库内**的同步关系。
+
+    实测事故（2026-12-13 部署时）：~/.dsh/skills/process-expert/SKILL.md
+    哈希 56B793E2，而唯一源是 5C5751DB。改动同步进了包内副本，
+    **却没同步到实际安装位**。而当时五套测试全绿 —— 因为它们都不看安装位。
+
+    也就是说：「改了源」和「部署到位」之间隔着一步，这步之前没人验。
+
+    判据：凡是本机存在安装位（SKILL.md 在 ~/.dsh/skills/process-expert/），
+    其内容必须与唯一源逐字节一致；references/ 下每个文件也要对得上。
+    机器上没有安装位时跳过（CI/全新机器）。
+    """
+    import hashlib as _h
+
+    src_dir = ROOT / "common" / "skill" / "process-expert"
+    inst_dir = Path.home() / ".dsh" / "skills" / "process-expert"
+    if not src_dir.exists():
+        return False, "缺唯一源 %s" % src_dir
+    if not inst_dir.exists():
+        return True, "跳过（本机无安装位）"
+
+    def _sha(p):
+        return _h.sha256(p.read_bytes()).hexdigest()
+
+    problems = []
+
+    # 主文件。
+    # **安装位允许是「唯一源 + SOP 挂载块」**：ai-assistant-sop 会在技能正文里
+    # 注入一段「全局 SOP 挂载 + 沙箱实测门禁」的引用块（以 `> ` 开头、6 行左右）。
+    # 那是**另一个技能的合法注入**，不是安装位落后 —— 我第一版判据直接比整文件哈希，
+    # 把这种正常注入判成了不一致（实测连跑两次一次绿一次红，因为挂载时机不同）。
+    # 正确做法：去掉 `> ` 开头的引用块后再比正文。
+    s_main = src_dir / "SKILL.md"
+    i_main = inst_dir / "SKILL.md"
+
+    def _strip_sop(text: str) -> str:
+        keep = [ln for ln in text.splitlines()
+                if not ln.lstrip().startswith("> ")]
+        # 去掉因删行产生的连续空行
+        out, blank = [], False
+        for ln in keep:
+            if not ln.strip():
+                if blank:
+                    continue
+                blank = True
+            else:
+                blank = False
+            out.append(ln)
+        return "\n".join(out).strip()
+
+    if not i_main.exists():
+        problems.append("安装位缺 SKILL.md")
+    else:
+        s_txt = _strip_sop(s_main.read_text(encoding="utf-8", errors="replace"))
+        i_txt = _strip_sop(i_main.read_text(encoding="utf-8", errors="replace"))
+        if s_txt != i_txt:
+            # 给出可定位的差异位置
+            _sl = s_txt.splitlines()
+            _il = i_txt.splitlines()
+            _where = "行数 %d vs %d" % (len(_il), len(_sl))
+            problems.append("安装位 SKILL.md 正文与唯一源不一致（%s）" % _where)
+
+    # references/
+    s_ref = src_dir / "references"
+    i_ref = inst_dir / "references"
+    if s_ref.exists():
+        if not i_ref.exists():
+            problems.append("安装位缺 references/")
+        else:
+            s_files = {f.name: _sha(f) for f in s_ref.glob("*") if f.is_file()}
+            i_files = {f.name: _sha(f) for f in i_ref.glob("*") if f.is_file()}
+            missing = sorted(set(s_files) - set(i_files))
+            diff = sorted(n for n in (set(s_files) & set(i_files))
+                          if s_files[n] != i_files[n])
+            if missing:
+                problems.append("安装位 references 缺 %d 个：%s"
+                                % (len(missing), missing[:3]))
+            if diff:
+                problems.append("安装位 references 有 %d 个不一致：%s"
+                                % (len(diff), diff[:3]))
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "安装位 SKILL.md 与 references 均与唯一源一致"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2466,6 +2557,7 @@ CHECKS = {
     "P-35": ("与旧平台基准逐表对齐", p35),
     "P-36": ("自检分项与唯一源说清", p36),
     "P-37": ("连接器都给 PLUGIN_DATA", p37),
+    "P-38": ("安装位与唯一源一致", p38),
 }
 
 def main() -> int:
