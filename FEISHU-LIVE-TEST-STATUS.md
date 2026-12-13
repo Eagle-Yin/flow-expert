@@ -151,3 +151,25 @@ python -X utf8 tests/test_real_world.py
 # 产品内部一致性 8 项
 python -X utf8 tests/test_package.py
 ```
+
+## 部署记录 2026-12-13 10:18（v6.45.0）
+
+**部署动作**
+- 技能同步到安装位：`~/.dsh/skills/process-expert/`（SKILL.md 哈希 5c5751db 与唯一源一致）
+- MCP 进程重启，加载最新代码
+
+**部署后实测**
+| 项 | 值 |
+|---|---|
+| surface_sha256 | 27b8cfcc（与 tools.json 一致） |
+| skill_sha256 | 5c5751db（与唯一源一致） |
+| paths.root | C:\Users\blues\flow-expert |
+| paths.data_root | C:\Users\blues\.dsh\im\process-expert-run |
+| **data_root ≠ root** | **是**（开发/部署分离成立） |
+| 飞书在线文档 | 10/10 PASS，revision 884 |
+| 五套回归 | 37 / 11 / 19 / 10 / 8 全绿 |
+
+**本次部署修的部署态缺口**
+`~/.dsh/skills/process-expert/SKILL.md` 与唯一源不一致（56B793E2 vs 5C5751DB）
+—— 之前的改动同步到了包内副本，但没同步到**实际安装位**。
+这说明「改了源」和「部署到位」是两件事，中间漏了一步。
