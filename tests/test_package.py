@@ -2146,8 +2146,16 @@ def p32():
 
     if _role_tb is not None and _kpi_tb is not None:
         try:
-            roles = {r.cells[1].text.strip() for r in _role_tb.rows[1:]
-                     if len(r.cells) > 1}
+            # **按表头找「角色名称」这一列，不按序号取 cells[1]**。
+            # 同 P-32 表位置那件事：序号一变就静默取错列。
+            _rhdr = [c.text.strip() for c in _role_tb.rows[0].cells]
+            _rci = next((i for i, h in enumerate(_rhdr) if "角色名称" in h), None)
+            if _rci is None:
+                problems.append("角色表找不到「角色名称」列")
+                roles = set()
+            else:
+                roles = {r.cells[_rci].text.strip() for r in _role_tb.rows[1:]
+                         if len(r.cells) > _rci}
             kpi = _kpi_tb
             hdr = [c.text.strip() for c in kpi.rows[0].cells]
             ci = next((i for i, h in enumerate(hdr) if "角色" in h), None)

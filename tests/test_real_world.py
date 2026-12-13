@@ -138,10 +138,23 @@ def _content_ok(path: Path) -> list[str]:
             issues.append("表%d 只有表头没有数据" % (i + 1))
 
     # 3) L5 活动说明的行数应与正文声明一致（非空且 >5）
-    if len(d.tables) >= 3:
-        n_l5 = len(d.tables[2].rows) - 1
+    # **按表头找 L5 表，不按序号取**。历史隐患：这里写死 d.tables[2]，
+    # 一旦表顺序变了会静默取到别的表，行数照样"够"，这是假绿。
+    # （同一轮里 P-32 的 tables[1]/tables[3] 已改按表头，这里对齐。）
+    _l5 = None
+    for _tb in d.tables:
+        if not _tb.rows:
+            continue
+        _hdr = " ".join(c.text.strip() for c in _tb.rows[0].cells)
+        if ("活动名称" in _hdr) and ("责任角色" in _hdr):
+            _l5 = _tb
+            break
+    if _l5 is not None:
+        n_l5 = len(_l5.rows) - 1
         if n_l5 < 5:
             issues.append("L5 活动数过少：%d" % n_l5)
+    else:
+        issues.append("找不到 L5 活动说明表（表头应含「活动名称」与「责任角色」）")
 
     # 4) 正文七章不得为空段落
     heads = [p.text.strip() for p in d.paragraphs if p.text.strip()
