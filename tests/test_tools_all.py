@@ -55,8 +55,25 @@ EXPECT = {
 
 
 def _load_server():
+    # **不要指向生产数据根**。历史缺陷：这里写死 DEPLOY，于是
+    # set_reply_note 把「工具实测：17 个工具全量验证」写进了生产
+    # data/publish_note.json，之后**每次真实发布给用户的回复里都带着这条测试痕迹**
+    # （实测在 reply_md 里看到「✅ 本次完成／修改 / • 工具实测：17 个工具全量验证」）。
+    # 判据 P-19 查的是 _*.docx 残留，查不到 json 内容被改写。
+    # 改法：拷一份生产数据到临时根，在临时根上跑，生产只读。
+    import tempfile as _tf
+    _sandbox = Path(_tf.mkdtemp(prefix="tta-data-"))
+    for sub in ("data", "spec", "figures", "output", "rendered", "library"):
+        ( _sandbox / sub).mkdir(parents=True, exist_ok=True)
+    if DEPLOY.exists():
+        for f in (DEPLOY / "data").glob("*.json"):
+            shutil.copy2(f, _sandbox / "data" / f.name)
+        for f in (DEPLOY / "spec").glob("*.json"):
+            shutil.copy2(f, _sandbox / "spec" / f.name)
+        for f in (DEPLOY / "figures").glob("*.png"):
+            shutil.copy2(f, _sandbox / "figures" / f.name)
     os.environ.update({"PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
-                       "PLUGIN_DATA": str(DEPLOY), "DATA_ROOT": str(DEPLOY)})
+                       "PLUGIN_DATA": str(_sandbox), "DATA_ROOT": str(_sandbox)})
     for p in (str(ROOT / "common" / "mcp-server"), str(ROOT)):
         if p not in sys.path:
             sys.path.insert(0, p)
@@ -230,8 +247,12 @@ def run() -> tuple[list[dict], dict]:
             results.append({"tool": name, "ok": ok, "note": note})
 
         # ---- 图形 ----
-        spec = DEPLOY / "spec" / "3.2-员工调动.json"
-        figdir = DEPLOY / "figures"
+        # 用**沙箱**里的 spec/figures，与 srv 的数据根保持一致。
+        # 历史缺陷：这里写死 DEPLOY，而 srv 已改指沙箱 ->
+        # figure_build 拿到生产 spec 却往沙箱写，判据字段跑不出来。
+        _root = Path(os.environ.get("PLUGIN_DATA") or os.environ.get("DATA_ROOT") or str(DEPLOY))
+        spec = _root / "spec" / "3.2-员工调动.json"
+        figdir = _root / "figures"
         if spec.exists() and figdir.exists():
             try:
                 r = srv.figure_build(spec=str(spec), outdir=str(figdir))

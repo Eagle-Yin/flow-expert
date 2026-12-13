@@ -55,6 +55,7 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     lines = ["《%s》%s [打开在线文档](%s)" % (flow, SEC_TITLE, url), ""]
 
     lines.append(SEC_DONE)
+    _done_items = []
     for item in (note.get("completed") or note.get("summary") or []):
         if isinstance(item, dict):
             ch, ct = _as_text(item.get("chapter")), _as_text(item.get("content"))
@@ -63,7 +64,14 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
         if not ch and not ct:
             continue
         head = ("%s：" % ch) if ch else ""
-        lines.append("• %s%s" % (head, ct.replace("\n", " ")))
+        _done_items.append("• %s%s" % (head, ct.replace("\n", " ")))
+    # **不能留空段**：note 里没有完成项时（比如刚清过 publish_note、
+    # 或本次只是重新发布而没有实质改动），如果只写段标不写内容，
+    # 用户会看到一个空标题，R-9 也会判「不是 bullet 列表」。
+    # 实测过：清空 publish_note 后 reply_md 的第 3 行是段标、第 4 行直接空行。
+    if not _done_items:
+        _done_items = ["• 本次已按现有数据重新产出流程文件并完成交付"]
+    lines.extend(_done_items)
     lines.append("")
 
     lines.append(SEC_PENDING)

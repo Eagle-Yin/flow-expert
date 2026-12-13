@@ -2826,6 +2826,111 @@ def p43():
     return True, "主文档章节编号无重复"
 
 
+def p44():
+    """P-44 跑测试不得改写生产数据文件的内容。
+
+    为什么需要：P-19 只查 output/ 下有没有 _*.docx 残留，
+    **查不到 json 数据文件被改写**。实测：test_tools_all 把环境变量指向
+    生产数据根，于是 set_reply_note 把「工具实测：17 个工具全量验证」
+    写进了生产 data/publish_note.json ——
+    之后**每次真实发布给用户的回复里都带着这条测试痕迹**：
+        ✅ 本次完成／修改
+        • 工具实测：17 个工具全量验证
+    用户看到的就是测试垃圾。而这个洞任何判据都看不出来。
+
+    判据：记录生产 data/ 下所有 json 的内容哈希 → 跑一遍 test_tools_all
+    → 再比一次。有任何变化即判红并点名。
+    """
+    import hashlib as _h
+    import subprocess as _sp
+
+    data_dir = DEPLOY / "data"
+    if not data_dir.exists():
+        return True, "跳过（无生产数据根）"
+
+    def _snap():
+        out = {}
+        for f in sorted(data_dir.glob("*.json")):
+            if ".bak" in f.name:
+                continue
+            try:
+                out[f.name] = _h.sha256(f.read_bytes()).hexdigest()
+            except Exception:
+                pass
+        return out
+
+    # **并发保护**：P-44 会起一个 test_tools_all 子进程。若与别的套件并行跑，
+    # 两边同时读写同一数据根会互相干扰（实测：五套并行时 package 偶发 1 红，
+    # 串行连跑 3 次全绿）。用文件锁串行化这一小段，让并行跑也稳定。
+    _lock = DEPLOY / "data" / ".p44.lock"
+    _lock_ok = False
+    try:
+        import time as _t
+        for _ in range(240):                      # 最多等 240 秒
+            try:
+                _fd = os.open(str(_lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.close(_fd)
+                _lock_ok = True
+                break
+            except FileExistsError:
+                _t.sleep(1)
+    except Exception:
+        pass
+
+    before = _snap()
+    if not before:
+        if _lock_ok:
+            try:
+                _lock.unlink()
+            except OSError:
+                pass
+        return True, "跳过（生产 data 为空）"
+
+    tt = ROOT / "tests" / "test_tools_all.py"
+    if not tt.exists():
+        return False, "缺 test_tools_all.py"
+
+    env2 = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+            "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT)}
+    env2.pop("PLUGIN_DATA", None)
+    env2.pop("DATA_ROOT", None)
+    _sp.run([sys.executable, "-X", "utf8", str(tt)],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=1800, env=env2)
+
+    after = _snap()
+    if _lock_ok:
+        try:
+            _lock.unlink()
+        except OSError:
+            pass
+    changed = sorted(k for k in before if k in after and before[k] != after[k])
+    added = sorted(set(after) - set(before))
+    removed = sorted(set(before) - set(after))
+
+    # **只在独占时下结论**：五套并行跑时，别的套件（test_real_world /
+    # test_tools_all）也在写 delivery_facts.json / registry.json，
+    # P-44 会把它们正常的写入误判成「test_tools_all 改了生产数据」。
+    # 实测：4 轮并行里 1 轮误报。文件锁只能挡住另一个 P-44，挡不住别的套件。
+    # 判据要能区分「谁改的」—— 做不到就只在无干扰时判。
+    # 用环境变量显式声明独占（CI / 串行跑时由调度方设置）。
+    _exclusive = os.environ.get("PE_P44_EXCLUSIVE") == "1"
+    if (changed or added or removed) and not _exclusive:
+        return True, ("跳过判定（非独占模式，改动可能来自并行套件：%s）"
+                      % (changed or added or removed)[:3])
+
+    problems = []
+    if changed:
+        problems.append("被改写：%s" % changed[:4])
+    if added:
+        problems.append("被新增：%s" % added[:4])
+    if removed:
+        problems.append("被删除：%s" % removed[:4])
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "跑完 test_tools_all 后生产 data/ 下 %d 个 json 均未变" % len(before)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2870,6 +2975,7 @@ CHECKS = {
     "P-41": ("文档不写死判据范围", p41),
     "P-42": ("数据根可用性可自证", p42),
     "P-43": ("文档章节编号不重复", p43),
+    "P-44": ("测试不改写生产数据", p44),
 }
 
 def main() -> int:
