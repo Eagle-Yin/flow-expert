@@ -2023,7 +2023,7 @@ def p31():
     # （实测过的坑：不还原时，往产物注入缺陷再跑全量，P-33 会判绿 ——
     #   因为 P-30/P-31 先把产物重写成了正常稿。）
     import shutil as _sh
-    _orig = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    _orig = _flow_docx()
     _bk = None
     if _orig.exists():
         _bk = str(_orig) + ".bak-p31"
@@ -2075,7 +2075,7 @@ def p32():
     from docx.table import Table
     from docx.text.paragraph import Paragraph
 
-    docx_path = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    docx_path = _flow_docx()
     if not docx_path.exists():
         return True, "跳过（无产出 docx）"
 
@@ -2169,7 +2169,7 @@ def p33():
     from docx.text.paragraph import Paragraph
     import re as _re
 
-    docx_path = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    docx_path = _flow_docx()
     if not docx_path.exists():
         return True, "跳过（无产出 docx）"
     try:
@@ -2288,7 +2288,7 @@ def p35():
                     or r"C:\Users\blues\.dsh\im\员工调动流程文件_20261211.docx")
     if not baseline.exists():
         return True, "跳过（基准不存在）"
-    cur = DEPLOY / "output" / "员工调动流程流程文件.docx"
+    cur = _flow_docx()
     if not cur.exists():
         return True, "跳过（无产出 docx）"
 
@@ -3024,6 +3024,87 @@ def p46():
         len(MUST_PAGINATE), len(ALLOW_SINGLE))
 
 
+def _flow_docx() -> Path:
+    """当前流程的产出 docx 路径（**动态取流程名，不写死**）。
+
+    历史隐患：P-31/32/33/35 四处都硬编码了「员工调动流程流程文件.docx」。
+    当前恰好是这条流程，所以看不出问题；一旦换流程，这四条会**查错文件**
+    —— 查的还是旧流程的产物，而新流程的产物根本没被验。
+    流程名从 data/doc_content.json 的 l4_name 取，与渲染端同源。
+    """
+    import json as _j
+    name = ""
+    cfg = DEPLOY / "data" / "doc_content.json"
+    if cfg.exists():
+        try:
+            name = _j.loads(cfg.read_text(encoding="utf-8")).get("l4_name") or ""
+        except Exception:
+            name = ""
+    if not name:
+        # 兜底：从 output/ 里按「*流程文件.docx」找唯一的那个
+        cands = [f for f in (DEPLOY / "output").glob("*流程文件.docx") if not f.name.startswith("_")]
+        return cands[0] if cands else _flow_docx()
+    return DEPLOY / "output" / ("%s流程文件.docx" % name)
+
+
+def p47():
+    """P-47 判据读产物时必须动态取流程名，不许写死某条流程的 docx。
+
+    为什么需要：P-31/32/33/35 四处原本都硬编码
+    `DEPLOY / "output" / "员工调动流程流程文件.docx"`。
+    当前恰好是这条流程，所以看不出问题；但一旦换流程，
+    这四条会**继续检旧流程的产物**，新流程的产物完全没被验 ——
+    而且四条都还是绿的，因为旧文件还在。
+
+    这类「判据盯着错对象」的错，比判据报红更危险：
+    它给的是假绿灯，而假绿灯不会引起任何人注意。
+
+    例外：R-6 的基准文档路径可以写死 —— 那是旧平台的基准文件，
+    换流程时没有对应基准可比，写死是对的。
+
+    判据：tests/test_package.py 里不许出现
+    形如 "<具体流程名>流程文件.docx" 的产物路径字面量
+    （基准文档 `_2026xxxx.docx` 不算）。
+    """
+    import re as _re
+
+    f = ROOT / "tests" / "test_package.py"
+    if not f.exists():
+        return False, "缺 test_package.py"
+    txt = f.read_text(encoding="utf-8", errors="replace")
+
+    bad = []
+    # 计算 docstring 区间：三引号成对出现之间的行都算
+    _doc_ranges = []
+    _open = None
+    for _n, _ln in enumerate(txt.splitlines(), 1):
+        _c = _ln.count(chr(34) * 3) + _ln.count(chr(39) * 3)
+        if _c % 2 == 1:
+            if _open is None:
+                _open = _n
+            else:
+                _doc_ranges.append((_open, _n))
+                _open = None
+    _lines = txt.splitlines()
+    for m in _re.finditer(r'"([^"]*流程文件\.docx)"', txt):
+        lit = m.group(1)
+        # 允许四类：模板化 %s / glob 或基准 *_ 开头 / 示例数据 / 注释与 docstring
+        if (chr(37) + 's' in lit) or lit.startswith((chr(42), chr(95))) or ('示例' in lit):
+            continue
+        ln = txt[:m.start()].count(chr(10)) + 1
+        line_txt = _lines[ln - 1] if ln - 1 < len(_lines) else ""
+        stripped = line_txt.lstrip()
+        # 落在 docstring 区间内也允许（本条判据自己的 docstring 就在引用反例）
+        _in_doc = _doc_ranges and any(a <= ln <= b for a, b in _doc_ranges)
+        if stripped.startswith((chr(35), chr(62))) or _in_doc:
+            continue
+        bad.append("行%d: %r" % (ln, lit))
+
+    if bad:
+        return False, "判据里写死了流程产物名：%s" % "；".join(bad[:3])
+    return True, "判据读产物均动态取流程名（基准文档除外）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3071,6 +3152,7 @@ CHECKS = {
     "P-44": ("测试不改写生产数据", p44),
     "P-45": ("同步失败如实返回", p45),
     "P-46": ("拉全集必须分页", p46),
+    "P-47": ("判据不写死流程名", p47),
 }
 
 def main() -> int:
