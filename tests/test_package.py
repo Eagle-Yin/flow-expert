@@ -3520,6 +3520,60 @@ def p53():
     return True, "%d 个运维脚本在位、可 import、入口完整" % len(OPS)
 
 
+def p54():
+    """P-54 开发者本机上，不应有判据长期处于「跳过」状态。
+
+    为什么需要：有 5 条判据带跳过分支（P-35/P-38/P-40/P-44/P-50），
+    跳过条件都是「本机没有这个对象」（无基准 / 无安装位 / 无 examples /
+    非 git 仓库 / 非开发者工作区）—— 这些在设计上是合理的。
+
+    但危险在于：**跳过 = 静默变绿**。如果哪天某个跳过条件意外成立
+    （路径改了、目录被误删、环境变量变了），那条判据就不再检任何东西，
+    而输出仍然是 PASS，没人会注意到。
+
+    本条只做一件事：把「当前有几条在跳过」显式报出来，
+    并在**开发者本机**（基准/安装位/examples/生产数据/开发者仓库都在）
+    的情况下，断言跳过数为 0。
+
+    取真值的方式：跑一遍全量，数结果行里有「跳过」的条数。
+    为避免递归（本判据会被自己的全量跑进去），用环境变量隔开。
+    """
+    import subprocess as _sp
+
+    if os.environ.get("PE_P54_INNER") == "1":
+        return True, "跳过（内层调用，避免递归）"
+
+    # 只在开发者本机判：这几个对象都在，没有理由跳过
+    _objs = {
+        "旧平台基准": Path.home() / "AppData" / "Local" / "hermes" / "projects" / "flow-doc",
+        "安装位": Path.home() / ".dsh" / "skills" / "process-expert",
+        "examples": ROOT / "packaging" / "examples",   # 与 P-40 同一路径，不是仓库根的 examples
+        "生产数据根": DEPLOY / "data",
+    }
+    _absent = [k for k, p in _objs.items() if not p.exists()]
+    if _absent:
+        return True, "跳过（本机缺 %s，不算开发者环境）" % "、".join(_absent)
+
+    env2 = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+            "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+            "PE_P54_INNER": "1"}
+    env2.pop("PLUGIN_DATA", None)
+    env2.pop("DATA_ROOT", None)
+    r = _sp.run([sys.executable, "-X", "utf8", str(ROOT / "tests" / "test_package.py")],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=3600, env=env2)
+    out = (r.stdout or "")
+    # **排除自己**：内层那次跑会再执行一遍 P-54，它因 PE_P54_INNER=1 报「跳过」，
+    # 会被外层当成「有判据在跳过」而假红。判据检查自己时必须把自己摘出去
+    # ——这条规矩在本机已被栽过六次，这里显式遵守。
+    skipped = [ln.strip() for ln in out.splitlines()
+               if "跳过" in ln and " P" in ln and "P-54" not in ln]
+    if skipped:
+        return False, "%d 条判据在跳过（本机对象齐全，不该跳）：%s" % (
+            len(skipped), skipped[:2])
+    return True, "开发者本机上 0 条判据处于跳过状态"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3574,6 +3628,7 @@ CHECKS = {
     "P-51": ("握手探针清单完整", p51),
     "P-52": ("与旧平台逐字节一致", p52),
     "P-53": ("运维脚本能力不丢", p53),
+    "P-54": ("开发者本机无跳过", p54),
 }
 
 def main() -> int:
