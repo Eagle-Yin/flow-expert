@@ -2611,6 +2611,70 @@ def p39():
     return True, "P-28/P-30/P-31 写产物前都做了隔离（备份还原或写临时目录）"
 
 
+def p40():
+    """P-40 只用 packaging/examples 就能跑通全流程，且不报误导性告警。
+
+    为什么需要：C-6 只验「能用示例数据出稿」。但用户第一次接触产品时，
+    正是照 packaging/examples 初始化数据根的 —— 那一步的体验就是第一印象。
+
+    实测：只用 examples 建数据根能出稿（ok=true，7 条 advisory），
+    但 stderr 里跳出「模板与流程告警：模板里的活动与流程名
+    '示例流程' 不像同一条流程」。
+    **示例数据与模板天然不同源，这是首次跑示例的正常现象**，
+    报红字会让用户以为产品坏了。
+
+    判据：
+      只用 examples 建的数据根能出稿
+      stderr 里不得出现「模板与流程告警」
+    """
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    ex = ROOT / "packaging" / "examples"
+    if not ex.exists():
+        return True, "跳过（无 examples）"
+    ex_files = list(ex.glob("*.example.json"))
+    if not ex_files:
+        return True, "跳过（examples 为空）"
+
+    tmp = Path(_tf.mkdtemp(prefix="p40-"))
+    try:
+        for sub in ("data", "spec", "figures", "output", "rendered",
+                    "library", "assets"):
+            (tmp / sub).mkdir(parents=True, exist_ok=True)
+        assets = ROOT / "common" / "app" / "assets"
+        if assets.exists():
+            for f in assets.iterdir():
+                if f.is_file():
+                    _sh.copy2(f, tmp / "assets" / f.name)
+        for f in ex_files:
+            dst = f.name.replace(".example.json", ".json")
+            _sh.copy2(f, tmp / "data" / dst)
+
+        env2 = {**os.environ, "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
+                "PLUGIN_DATA": str(tmp), "DATA_ROOT": str(tmp),
+                "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        out = tmp / "output" / "ex.docx"
+        r = _sp.run([sys.executable, "-X", "utf8",
+                     str(ROOT / "common" / "app" / "scripts" / "render_docx.py"),
+                     "-o", str(out)],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=900, env=env2,
+                    cwd=str(ROOT / "common" / "app"))
+        problems = []
+        if not out.exists():
+            problems.append("示例数据没能出稿：%s"
+                            % ((r.stderr or "") + (r.stdout or ""))[-160:])
+        if "模板与流程告警" in (r.stderr or ""):
+            problems.append("示例数据触发了模板与流程告警（用户首次使用会误以为坏了）")
+        if problems:
+            return False, "；".join(problems[:2])
+        return True, "示例数据可出稿（%d 字节），且无误导性告警" % out.stat().st_size
+    finally:
+        _sh.rmtree(tmp, ignore_errors=True)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2651,6 +2715,7 @@ CHECKS = {
     "P-37": ("连接器都给 PLUGIN_DATA", p37),
     "P-38": ("安装位与唯一源一致", p38),
     "P-39": ("判据之间不互相污染", p39),
+    "P-40": ("示例数据可直接跑通", p40),
 }
 
 def main() -> int:

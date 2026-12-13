@@ -465,7 +465,12 @@ if getattr(_om, "__file__", "") == __file__:
         for x in _TMPL_L5)
     _stem_t = _L4[:-2] if _L4.endswith("流程") else _L4
     _core_t = [w for w in (_stem_t[:4], _stem_t[:3], _stem_t[:2]) if len(w) >= 2]
-    if _TMPL_TAGS and _core_t and not any(w in _TMPL_TAGS for w in _core_t):
+    # 示例数据（doc_content.example.json 的「示例流程」）与模板天然不同源，
+    # 那是**首次跑示例**的正常现象，不该报警 —— 否则用户第一次用就看到红字，
+    # 会误以为产品坏了。只在「像真实流程名」时才校验。
+    _IS_SAMPLE = ("示例" in str(_L4)) or ("example" in str(_L4).lower())
+    if (not _IS_SAMPLE) and _TMPL_TAGS and _core_t \
+            and not any(w in _TMPL_TAGS for w in _core_t):
         print("模板与流程告警：模板里的活动与流程名 %r 不像同一条流程" % _L4, file=sys.stderr)
 
 FIG_DIR = data_dir("figures")
