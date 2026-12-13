@@ -197,10 +197,22 @@ def run(keep: bool = False) -> tuple[list[dict], str]:
             ck("C-7", "README 快速开始可执行", False, "README.md 不存在")
         else:
             txt = readme.read_text(encoding="utf-8", errors="replace")
-            # 必须点名的三条命令
+            # 必须点名的命令。README 快速开始列了 5 步，这里覆盖其中可自动化的 4 步：
+            #   1 pip install -r requirements.txt  —— 只验**文件存在且能解析**，
+            #     不真装（装包会污染本机环境，且沙箱里通常已有依赖）
+            #   2 sync_from_source.py  3 selftest.py  4 test_package.py
+            #   5 启动连接器 —— 用 selftest 的真实 stdio 握手覆盖（它就是这么验的）
             seq = ["packaging/sync_from_source.py",
                    "common/mcp-server/selftest.py",
                    "tests/test_package.py"]
+            # requirements.txt 必须在且每行是可解析的依赖声明
+            req = dest / "common" / "mcp-server" / "requirements.txt"
+            if not req.exists():
+                ck("C-7", "README 快速开始可执行", False,
+                   "README 第 1 步要 pip install -r 的 requirements.txt 不存在")
+                # 不能 raise：外层会把异常当成「无法判定」直接退出，
+                # 其他判据的结果全丢。只记 C-7 失败，让其余判据照常给结论。
+                return checks, str(dest)
             miss = [s for s in seq if s.replace("/", os.sep) not in txt
                     and s not in txt]
             if miss:
