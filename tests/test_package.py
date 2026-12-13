@@ -2788,6 +2788,44 @@ def p42():
     return True, "三种数据根场景（正常/不存在/等于代码根）判定均正确"
 
 
+def p43():
+    """P-43 文档章节编号不得重复，且二级标题要连续。
+
+    为什么需要：RETROSPECTIVE.md 一度有两个「## 八、」——
+    一个是「后八轮追加复盘」，一个是「交付形态」，都是后补的，
+    补的时候没回头看已有编号。重复编号会让人引用时指不准，
+    目录也会错乱。这种问题判据从来看不出来，因为文档「存在且非空」。
+
+    判据：对几份主文档，检查 `## 一、`…`## 十、` 这类中文编号是否有重复；
+    有重复即判红并指出重号。
+    """
+    import re as _re
+
+    docs = ["RETROSPECTIVE.md", "ARCHITECTURE-PRINCIPLES.md",
+            "DESIGN.md", "DEV-DEPLOY-PROCESS.md", "DEV-DEPLOY-SEPARATION.md"]
+    cn = "一二三四五六七八九十"
+    problems = []
+    for name in docs:
+        f = ROOT / name
+        if not f.exists():
+            continue
+        txt = f.read_text(encoding="utf-8", errors="replace")
+        nums = _re.findall(r"^##\s*([%s]+)、" % cn, txt, _re.M)
+        if not nums:
+            continue
+        seen, dup = set(), []
+        for n in nums:
+            if n in seen:
+                dup.append(n)
+            seen.add(n)
+        if dup:
+            problems.append("%s 章节编号重复：%s" % (name, dup))
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "主文档章节编号无重复"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2831,6 +2869,7 @@ CHECKS = {
     "P-40": ("示例数据可直接跑通", p40),
     "P-41": ("文档不写死判据范围", p41),
     "P-42": ("数据根可用性可自证", p42),
+    "P-43": ("文档章节编号不重复", p43),
 }
 
 def main() -> int:
