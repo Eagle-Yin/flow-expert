@@ -2367,6 +2367,67 @@ def p36():
     return True, "自检行含分项口径，README 写明 mcp-server 唯一源"
 
 
+def p37():
+    """P-37 三种连接器配置都必须给 PLUGIN_DATA，不能让数据根退化成代码根。
+
+    为什么需要：仓库里有两份同名 mcp.json，指向同一个服务，但环境变量不同：
+        adapters/doubao/mcp.json          有 PROCESS_ROOT
+        dist/v3/.../agent-plugins/mcp.json 只有 PYTHONUTF8/PYTHONIOENCODING
+    实测按后者启动（cwd=代码根、无 PLUGIN_DATA）：
+        paths.root      与 paths.data_root 完全相同（都是安装根）
+    数据会写进代码目录，违反开发/部署分离，升级插件时数据可能被覆盖。
+
+    server.py 把「未设 DATA_ROOT 时=ROOT」当作**向后兼容的默认**，
+    不能把它当成正式配置。凡是给宿主的连接器片段，都必须显式给 PLUGIN_DATA。
+
+    判据：connector.json、agent-plugins/mcp.json、doubao/mcp.json 三处
+    都必须出现 PLUGIN_DATA（或 DATA_ROOT）。
+    """
+    import json as _j
+
+    problems = []
+
+    # 1 agent-plugins 的 mcp.json
+    ap = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert" / "mcp.json"
+    if ap.exists():
+        try:
+            d = _j.loads(ap.read_text(encoding="utf-8"))
+            envd = ((d.get("mcpServers") or {}).get("flow-expert") or {}).get("env") or {}
+            if not any(k in envd for k in ("PLUGIN_DATA", "DATA_ROOT")):
+                problems.append("agent-plugins/mcp.json 的 env 缺 PLUGIN_DATA")
+        except Exception as e:
+            problems.append("agent-plugins/mcp.json 解析失败：%s" % str(e)[:40])
+
+    # 2 connector.json
+    cj = ROOT / "dist" / "v3" / "connector" / "connector.json"
+    if cj.exists():
+        try:
+            d = _j.loads(cj.read_text(encoding="utf-8"))
+            envd = ((d.get("mcpServers") or {}).get("flow-expert") or {}).get("env") or {}
+            if not any(k in envd for k in ("PLUGIN_DATA", "DATA_ROOT")):
+                problems.append("connector.json 的 env 缺 PLUGIN_DATA")
+        except Exception as e:
+            problems.append("connector.json 解析失败：%s" % str(e)[:40])
+
+    # 3 doubao 片段（可能不是标准 JSON，做文本检查）
+    db = ROOT / "adapters" / "doubao" / "mcp.json"
+    if db.exists():
+        txt = db.read_text(encoding="utf-8", errors="replace")
+        if "PLUGIN_DATA" not in txt and "DATA_ROOT" not in txt and "PROCESS_ROOT" not in txt:
+            problems.append("adapters/doubao/mcp.json 没给任何数据根变量")
+
+    # 4 包内 README 必须解释 PLUGIN_DATA
+    rm = ROOT / "dist" / "v3" / "agent-plugins" / "process-expert" / "README.md"
+    if rm.exists():
+        rt = rm.read_text(encoding="utf-8", errors="replace")
+        if "PLUGIN_DATA" not in rt:
+            problems.append("包内 README 没解释 PLUGIN_DATA")
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "三处连接器配置与包内 README 都给了 PLUGIN_DATA"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2404,6 +2465,7 @@ CHECKS = {
     "P-34": ("单流程定位写进文档", p34),
     "P-35": ("与旧平台基准逐表对齐", p35),
     "P-36": ("自检分项与唯一源说清", p36),
+    "P-37": ("连接器都给 PLUGIN_DATA", p37),
 }
 
 def main() -> int:

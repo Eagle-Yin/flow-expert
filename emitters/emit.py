@@ -147,7 +147,15 @@ def emit_agent_plugins(out: Path, platform: str = "") -> dict:
                 # 需要绝对路径的是 connector.json（本机部署配置），不是这里。
                 "command": "python",
                 "args": ["-X", "utf8", "${PLUGIN_ROOT}/common/mcp-server/server.py"],
-                "env": {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+                # **必须给 PLUGIN_DATA**。实测：不给它时 server 把 data_root 退化成
+            # ROOT（代码根，向后兼容的默认），于是产物写进代码目录，违反
+            # 开发/部署分离。agent-plugins 的 ${PLUGIN_ROOT} 只是安装根，
+            # 不是数据根，两者不能混。
+            "env": {
+                "PYTHONUTF8": "1",
+                "PYTHONIOENCODING": "utf-8",
+                "PLUGIN_DATA": "${PLUGIN_DATA}",
+            },
                 "cwd": "${PLUGIN_ROOT}",
             }
         },
@@ -184,6 +192,17 @@ def emit_agent_plugins(out: Path, platform: str = "") -> dict:
 
 **只解压本包是跑不起来的** —— 这是包的设计，不是缺陷。需要「解压即用」的
 单目录配置请用 `dist/v3/connector/connector.json`（本机部署用，含绝对路径）。
+
+## 必读：`${PLUGIN_DATA}` 指什么
+
+**指数据根（宿主管理的持久可写目录），不是安装根。** `mcp.json` 的 `env` 里给了它。
+
+不给这个变量时，服务会把数据根**退化成安装根**，于是产物写进代码目录 ——
+开发与部署混在一起，升级插件时数据可能被覆盖。实测过：只靠 `cwd` 不够，
+`paths.data_root` 会等于 `paths.root`。
+
+装完必须核对 `capabilities` 返回的 **`paths.data_root ≠ paths.root`**，
+且 `paths.data_root` 指向宿主给的可写目录。
 """)
 
     for extra in ("LICENSE", "CHANGELOG.md"):
