@@ -3543,6 +3543,18 @@ def p54():
     if os.environ.get("PE_P54_INNER") == "1":
         return True, "跳过（内层调用，避免递归）"
 
+    # **先确认「当前仓库就是开发者工作区」**。
+    # C-5 会在临时 clone 里跑本文件做产品自检，那个 clone 里
+    # P-38（安装位比对）和 P-50（工作区干净）**本来就该跳过**——
+    # 它们自己就是这么设计的（「clone/临时树不比」）。
+    # 若不加这道门，P-54 会把「正常的跳过」判成「有判据在跳过」而误红。
+    try:
+        _canon = (Path.home() / "flow-expert").resolve()
+        if ROOT.resolve() != _canon:
+            return True, "跳过（当前不是开发者工作区，clone/临时树不比）"
+    except Exception:
+        return True, "跳过（路径解析失败）"
+
     # 只在开发者本机判：这几个对象都在，没有理由跳过
     _objs = {
         "旧平台基准": Path.home() / "AppData" / "Local" / "hermes" / "projects" / "flow-doc",
@@ -3642,7 +3654,17 @@ def main() -> int:
         try:
             ok, detail = fn()
         except Exception as e:  # 测试自身异常也计红
-            ok, detail = False, "EXC %s: %s" % (type(e).__name__, e)
+            # 计红是对的（不能吞），但**必须带出错位置**。
+            # 只打 type + message 时，排查不知道错在哪一行；
+            # 历史上为此多花过好几轮。这里抽取本判据函数内最深的一帧。
+            import traceback as _tb
+            _frames = [f for f in _tb.extract_tb(e.__traceback__)
+                       if f.filename.endswith("test_package.py")]
+            _where = ""
+            if _frames:
+                _f = _frames[-1]
+                _where = " @L%d %s" % (_f.lineno, (_f.line or "").strip()[:60])
+            ok, detail = False, "EXC %s: %s%s" % (type(e).__name__, str(e)[:160], _where)
         print("%s %s %s | %s" % (key, "PASS" if ok else "FAIL", title, detail))
         fails += 0 if ok else 1
     print("RESULT %s (%d 红)" % ("PASS" if fails == 0 else "FAIL", fails))
