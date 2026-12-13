@@ -2585,8 +2585,33 @@ def p38():
     i_main = inst_dir / "SKILL.md"
 
     def _strip_sop(text: str) -> str:
-        keep = [ln for ln in text.splitlines()
-                if not ln.lstrip().startswith("> ")]
+        """去掉 ai-assistant-sop 注入的整块挂载，而不只是 `> ` 行。
+
+        实测：注入块长这样（不是每行都以 `> ` 开头）
+            ## 〇之前、沙箱实测门禁（**压过本技能一切条款，含最高原则**）
+            > 全局规定：……
+            **证据四项缺一不可**：……
+            **与「工具是唯一执行面」的关系**：……
+            ---
+        只删 `> ` 行会剩下标题和两段正文，行数 139 vs 130，被判成不一致。
+        **按整块删**：从「## 〇之前、」或「## 〇、」开头，
+        删到下一个 `## ` 标题或文件结束（含末尾的 `---`）。
+        """
+        lines_all = text.splitlines()
+        keep = []
+        skipping = False
+        for ln in lines_all:
+            s = ln.strip()
+            if s.startswith("## ") and ("沙箱实测门禁" in s or s.startswith("## 〇")):
+                skipping = True
+                continue
+            if skipping:
+                # 遇到下一个二级标题才停（`---` 分隔符属于本块，一并吃掉）
+                if s.startswith("## ") and "沙箱实测门禁" not in s and not s.startswith("## 〇"):
+                    skipping = False
+                    keep.append(ln)
+                continue
+            keep.append(ln)
         # 去掉因删行产生的连续空行
         out, blank = [], False
         for ln in keep:
@@ -3438,6 +3463,63 @@ def p52():
     return True, "脚本与模板均与旧平台逐字节一致"
 
 
+def p53():
+    """P-53 运维类脚本（不被 import 的那些）能力不能悄悄消失。
+
+    为什么需要：31 个脚本里，29 个被别处引用，2 个**从未被引用**：
+      fill_support.py            —— 只更新线上「流程支撑文件」四个页签
+      support_version_append.py  —— 在支撑文件「文件说明」页追加版本记录
+    查过：它们都是 __main__ 式的运维工具（依赖飞书 token / 上传结果），
+    **不被 import 是正常的**，不是能力丢失。
+
+    但正因为没被引用，它们**从未被任何判据验过** ——
+    哪天被误删或改坏，所有测试仍然全绿。
+
+    判据：
+      1 这两个文件必须存在
+      2 必须能安全 import（不联网、不写盘）
+      3 必须保留 __main__ 入口与核心函数
+    """
+    import importlib.util as _iu
+
+    OPS = {
+        "fill_support.py": ["main"],
+        "support_version_append.py": ["main"],
+    }
+    scripts = ROOT / "common" / "app" / "scripts"
+    problems = []
+
+    for name, funcs in OPS.items():
+        f = scripts / name
+        if not f.exists():
+            problems.append("运维脚本缺失：%s" % name)
+            continue
+        txt = f.read_text(encoding="utf-8", errors="replace")
+        if 'if __name__ == "__main__"' not in txt:
+            problems.append("%s 丢了 __main__ 入口" % name)
+        for fn in funcs:
+            if ("def %s(" % fn) not in txt:
+                problems.append("%s 丢了 %s()" % (name, fn))
+        # 能安全 import（不联网）。
+        # **必须先把 scripts 目录放进 sys.path**：这些脚本顶部写的是
+        # `from _paths import data_dir`，本来就假定同目录在路径里
+        # （直接 python scripts/xxx.py 运行时 cwd 恰好满足）。
+        # 我第一版用 spec_from_file_location 直接 exec，没插路径，
+        # 于是两个脚本都报 `No module named '_paths'` —— **是判据写错了，不是脚本坏了**。
+        try:
+            if str(scripts) not in sys.path:
+                sys.path.insert(0, str(scripts))
+            spec = _iu.spec_from_file_location("_p53_" + name[:-3], str(f))
+            mod = _iu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except Exception as e:
+            problems.append("%s import 失败：%s" % (name, str(e)[:60]))
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "%d 个运维脚本在位、可 import、入口完整" % len(OPS)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3491,6 +3573,7 @@ CHECKS = {
     "P-50": ("工作区干净才可定版", p50),
     "P-51": ("握手探针清单完整", p51),
     "P-52": ("与旧平台逐字节一致", p52),
+    "P-53": ("运维脚本能力不丢", p53),
 }
 
 def main() -> int:
