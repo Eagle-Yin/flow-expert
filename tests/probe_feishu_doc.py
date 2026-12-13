@@ -286,9 +286,22 @@ def main() -> int:
         _im0 = imgs[0].get("image") or {}
         _w, _h = _im0.get("width") or 0, _im0.get("height") or 0
         _blob = _getraw(tok, "/drive/v1/medias/%s/download" % _tk) if _tk else b""
-        _ok8 = bool(_blob) and _w >= 800 and _h >= 400
+        # **按实际图片像素判断，不按块属性尺寸**。
+        # 实测：块的 width/height 是**显示尺寸**（737x315），
+        # 而实际图片是 14918x6380、804638 字节 —— 用块属性判会把好图判成不合格。
+        _rw = _rh = 0
+        if _blob:
+            try:
+                from io import BytesIO
+                from PIL import Image
+                with Image.open(BytesIO(_blob)) as _im:
+                    _rw, _rh = _im.size
+            except Exception:
+                pass
+        _ok8 = bool(_blob) and _rw >= 800 and _rh >= 400
         ck("D-8", "线上图可下载且成图", _ok8,
-           "%d 字节，%sx%s" % (len(_blob), _w, _h) if _blob else "下载失败")
+           ("%d 字节，实际 %sx%s（块显示 %sx%s）" % (len(_blob), _rw, _rh, _w, _h))
+           if _blob else "下载失败")
     else:
         ck("D-8", "线上图可下载且成图", False, "线上无图")
 

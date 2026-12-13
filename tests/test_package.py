@@ -2931,6 +2931,44 @@ def p44():
     return True, "跑完 test_tools_all 后生产 data/ 下 %d 个 json 均未变" % len(before)
 
 
+def p45():
+    """P-45 飞书同步的「插入失败」必须如实返回失败，不能虚报成功。
+
+    为什么需要：实测线上文档**永久缺了「4、流程角色职责」这个 H1**——
+    本地 docx 有 7 个一级标题，线上只有 6 个（D-10 直到第 91 轮才抓到）。
+    追下去发现同步日志里早就有：
+        errors: ['插入失败 79: invalid param']
+    但同一次调用的 stats 里 `inserted: 1` —— 失败被当成功计数了。
+    根因是 add_blocks 无条件 `stats["inserted"] += len(children); return True`，
+    调用方以为补上了，实际没补，而且**再也不会重试**。
+
+    判据（源码级，跑得快且稳定）：
+      feishu_sync.py 里「插入失败」之后必须跟 `return False`，
+      且不能在同一分支里先 += inserted。
+    """
+    src = ROOT / "common" / "app" / "scripts" / "feishu_sync.py"
+    if not src.exists():
+        return False, "缺 feishu_sync.py"
+    txt = src.read_text(encoding="utf-8", errors="replace")
+
+    i = txt.find('"插入失败 %s: %s"')
+    if i < 0:
+        return False, "找不到「插入失败」的记录点"
+    # 取该行之后 200 字符看返回什么
+    seg = txt[i:i + 240]
+    problems = []
+    if "return False" not in seg:
+        problems.append("「插入失败」之后没有 return False（失败被当成功）")
+    # 检查 inserted 计数是否在这条失败分支里
+    after_fail = seg[:seg.find("return") if "return" in seg else len(seg)]
+    if 'stats["inserted"]' in after_fail:
+        problems.append("失败分支里仍在累加 inserted")
+
+    if problems:
+        return False, "；".join(problems[:2])
+    return True, "插入失败如实返回 False，且不累加 inserted"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2976,6 +3014,7 @@ CHECKS = {
     "P-42": ("数据根可用性可自证", p42),
     "P-43": ("文档章节编号不重复", p43),
     "P-44": ("测试不改写生产数据", p44),
+    "P-45": ("同步失败如实返回", p45),
 }
 
 def main() -> int:

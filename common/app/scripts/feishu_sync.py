@@ -395,7 +395,14 @@ def sync_inplace(h, doc, want):
         r = api("POST", "/docx/v1/documents/%s/blocks/%s/children" % (doc, doc), h,
                 json={"children": children, "index": at})
         if r.get("code") != 0:
+            # **失败必须如实返回 False 且不计数**。
+            # 历史缺陷：这里无条件 `stats["inserted"] += len(children); return True`，
+            # 于是「插入失败 79: invalid param」被当成成功——
+            # 统计里 inserted 照加，调用方以为补上了，
+            # 实际线上**永久缺了「4、流程角色职责」这个 H1**（实测线上 6 个标题、
+            # 本地 7 个，D-10 直到这一轮才抓到）。
             stats.setdefault("errors", []).append("插入失败 %s: %s" % (at, r.get("msg")))
+            return False
         stats["inserted"] += len(children)
         return True
 
