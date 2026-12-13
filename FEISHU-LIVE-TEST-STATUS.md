@@ -207,3 +207,28 @@ python -X utf8 tests/test_package.py
 | test_tools_all | 19/19 通过 |
 | probe_feishu_doc | 10/10 通过 |
 | test_clean_clone | 8/8 通过 |
+
+## 线上文档收敛记录 2026-12-13 15:36（v6.57.0）
+
+**背景**：上一轮发现线上缺「4、流程角色职责」H1，根因是同步的 `add_blocks`
+失败却返回 True（`插入失败 79: invalid param` 被当成功）。已修。
+
+**换版经过**：修复后首次发布触发 newversion，Feishu 新建文档
+`QZ0sda5jxoYequx9Fl0ck9WqnTb`（旧文档保留）。注册表已切到新文档。
+
+**线上实测**
+| 项 | 值 |
+|---|---|
+| 注册表 doc_token | QZ0sda5jxoYequx9Fl0ck9WqnTb |
+| 标题 | 员工调动流程文件（无「[旧版]」前缀） |
+| 块数（分页拉全） | 726 |
+| H1 | **7 个，完整**（1–7 章） |
+| H2 | 4 个（3.1 / 3.2 / 7.1 / 7.2） |
+| probe_feishu_doc | 10/10 PASS |
+
+**幂等验证**：再发布一次 → `inserted: 0 / deleted: 0 / patched_p: 0`，
+`errors: None`，`mode: patch`。结构已收敛，不再改动。
+
+**留痕**：排查过程中手工插入过该 H1（Feishu API），并把被标「[旧版]」的旧文档
+标题改回。之所以能手工修，是因为新文档同步后已完整；如无新文档则应由
+修好后的 add_blocks 自动补齐。
