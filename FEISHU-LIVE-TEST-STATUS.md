@@ -232,3 +232,43 @@ python -X utf8 tests/test_package.py
 **留痕**：排查过程中手工插入过该 H1（Feishu API），并把被标「[旧版]」的旧文档
 标题改回。之所以能手工修，是因为新文档同步后已完整；如无新文档则应由
 修好后的 add_blocks 自动补齐。
+
+## 目标收口验收 2026-12-13 20:42（v6.73.0）
+
+本轮用**统一验收入口**（tests/run_all.py，只看退出码）做完整 UAT。
+
+**八项要求逐项取证**
+
+| # | 要求 | 证据 |
+|---|---|---|
+| 1 | 门禁全面清除 | packaging 下 check_*.py **0 个**、run_gates.py 不存在、.githooks 不存在 |
+| 2 | 复盘与抽象提炼 | 设计文档 6 份，共 59784 字节 |
+| 3 | 测试脚本 + 自测通过 | **55 条判据**，统一入口 run_all.py 在位，5/5 passed |
+| 4 | 与旧平台对齐 | P-52 逐字节：31 个脚本 + 2 个模板全部一致 |
+| 5 | 定版 + 发布 git | 提交 116、tag 92、最新 v6.73.0、工作区干净 |
+| 6 | 完成部署 | 宿主配置含 flow-expert 与 PLUGIN_DATA、MCP 3 进程、技能安装位在 |
+| 7 | 飞书实测 | backend=feishu、13/13 全过、doc=QZ0sda5jxoYequx9Fl0ck9WqnTb |
+| 8 | 产出文件标准 | docx 573747 字节、7 个 H1、5 表、1 图、2 链接 |
+
+**飞书 UAT 实测**
+- doc_publish(backend=feishu) -> ok=true, mode=**patch**
+- inserted=0 / deleted=0 / patched_p=0 -> **结构已收敛，幂等**
+- errors: 无
+- spec 23/24（仅「定稿留痕」需业务定稿人签字，属设计内闸门）
+- reply_md 干净（无测试垃圾），shape_issues=[]
+
+**capabilities（生产态）**
+| 项 | 值 |
+|---|---|
+| ok | true |
+| data_root_ok | **true** |
+| tool_count | 17 |
+| surface_sha256 | 27b8cfcc0b848fd0 |
+| server_sha256 | 23ad14e05df7ad69（与代码根一致） |
+
+**统一验收**
+```
+[OK] package rc=0 / real_world rc=0 / tools_all rc=0
+[OK] feishu_doc rc=0 / clean_clone rc=0
+SUMMARY 5/5 passed  exit=0
+```
