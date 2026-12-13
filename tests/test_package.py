@@ -1381,9 +1381,45 @@ def p22():
             _sh.copy2(_b13, _mf)
             os.remove(_b13)
 
+    # --- P-40：**「跑一遍再看结果」类的变异必须打在输入上** ---
+    # 这一类判据（P-33/P-40 等）不是读现成产物，而是**重新出稿再看**。
+    # 因此改产物 docx 是打不中的 —— 我为此踩过四次坑（最近一次就在本轮）。
+    # 正确做法：改「出稿的输入」（模板表头 / 数据），再让它自己重跑。
+    #
+    # 选 P-40 而不是 P-33：实测确认**只有 P-31 与 P-40 会真正重新出稿**；
+    # P-32/P-33/P-35 都是读现成产物，改产物就能触发，属于另一类，
+    # 拿它们做输入侧变异会误判成「判据有漏」。
+    #
+    # 实测：把模板 L5 表的 B1「活动名称」改掉后，parse_workbook.check_header
+    # 直接拒绝解析，整轮报红 —— 产品层比判据层更早拦住，两层都成立。
+    _tpl = ROOT / "common" / "app" / "assets" / "流程文件模版.xlsx"
+    if _tpl.exists():
+        _bt = str(_tpl) + ".bak-p22"
+        _sh.copy2(_tpl, _bt)
+        try:
+            try:
+                from openpyxl import load_workbook as _lw
+                _wb = _lw(_tpl)
+                if "L5活动说明" in _wb.sheetnames:
+                    _ws = _wb["L5活动说明"]
+                    _orig_b1 = _ws.cell(1, 2).value
+                    _ws.cell(1, 2).value = "__P22_BROKEN_HEADER__"
+                    _wb.save(_tpl)
+                    if _run_one("P-40") == 0:
+                        bad_checks.append(
+                            "P-40 模板表头被改坏后仍判绿（说明这条复跑了却没读输入）")
+                    _wb2 = _lw(_tpl)
+                    _wb2["L5活动说明"].cell(1, 2).value = _orig_b1
+                    _wb2.save(_tpl)
+            except Exception as _e:
+                bad_checks.append("P-40 输入侧变异未能执行：%s" % str(_e)[:60])
+        finally:
+            _sh.copy2(_bt, _tpl)
+            os.remove(_bt)
+
     if bad_checks:
         return False, "；".join(bad_checks)
-    return True, "6 条关键判据（P-1/P-5/P-7/P-9/P-13/另见 P-17）注入缺陷后均正确判红"
+    return True, "7 条关键判据（P-1/P-5/P-7/P-9/P-13/P-40/另见 P-17）注入缺陷后均正确判红"
 
 
 def p23():
