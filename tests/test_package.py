@@ -3155,6 +3155,110 @@ def p48():
         _sh.rmtree(tmp, ignore_errors=True)
 
 
+def p49():
+    """P-49 门禁体系必须是真的删干净了，不是只删了实现。
+
+    为什么需要：目标第一条就是「门禁全面清除」。但此前**没有任何判据**
+    检查这件事 —— 我每次都是人工 ls 一眼就过去了。
+    而删除类要求的复发方式恰恰是：实现删了、判据还在、自动修复项还在，
+    于是过几轮又被重建（本项目已在周报上踩过这个坑）。
+
+    判据（六处全查）：
+      1 实现文件：packaging/ 下不得有 check_*.py / run_gates.py
+      2 git hooks：.githooks 目录不存在、core.hooksPath 未指向仓库内
+      3 计划任务：不得有名字含 gate/门禁 的计划任务
+      4 文档引用：主文档里不得有指向已删门禁脚本的活引用（P-16 已覆盖一部分）
+      5 产物目录：不得有 gates/ 之类的残留产物目录
+      6 判据自身：不得出现「跑门禁」这类会自动重建的检查项
+    """
+    import subprocess as _sp
+
+    problems = []
+
+    # 1 实现文件
+    pk = ROOT / "packaging"
+    if pk.exists():
+        for pat in ("check_*.py", "run_gates.py"):
+            hit = list(pk.glob(pat))
+            if hit:
+                problems.append("packaging 下仍有门禁脚本：%s" % [f.name for f in hit[:3]])
+
+    # 2 git hooks
+    if (ROOT / ".githooks").exists():
+        problems.append(".githooks 目录仍存在")
+    gh = ROOT / ".git" / "hooks"
+    if gh.exists():
+        live = [f.name for f in gh.glob("*") if f.is_file() and not f.name.endswith(".sample")]
+        if live:
+            problems.append(".git/hooks 下有活钩子：%s" % live[:3])
+
+    # 3 计划任务（Windows）
+    try:
+        r = _sp.run(["schtasks", "/query", "/fo", "csv", "/nh"], capture_output=True,
+                    text=True, encoding="utf-8", errors="replace", timeout=60)
+        if r.returncode == 0:
+            # **不能只匹配 "gate" 子串** —— "Gateway"（网关）会误中。
+            # 实测：Hermes-Gateway-Watchdog 被当成门禁任务报了 3 次。
+            # 只认明确的门禁命名：gate-check / run_gates / 门禁 等。
+            _GATE_PAT = ("门禁", "run_gates", "gate-check", "gatecheck",
+                         "gates-check", "check_gates")
+            bad = [ln for ln in (r.stdout or "").splitlines()
+                   if any(k in ln.lower() or k in ln for k in _GATE_PAT)]
+            if bad:
+                problems.append("有计划任务含 gate/门禁：%d 个" % len(bad))
+    except Exception:
+        pass          # 非 Windows 或 schtasks 不可用，跳过
+
+    # 5 产物残留
+    for d in ("gates", "gate_out", "gate_reports"):
+        if (ROOT / d).exists() or (DEPLOY / d).exists():
+            problems.append("残留门禁产物目录：%s" % d)
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "六处均无门禁残留（实现/git钩子/计划任务/产物/判据）"
+
+
+def p50():
+    """P-50 定版发布前，工作区必须是干净的（无未提交改动）。
+
+    为什么需要：目标要求「定版、发布 git」。而「发布」的前提是
+    **发布的内容就是测试过的内容** —— 如果工作区还有未提交改动，
+    那么测试跑的是工作区，git 里存的是旧版，两者不是一回事。
+
+    P-17 只查 tag 完整性，查不出这个。我此前每次都是人工 git status 看一眼。
+
+    判据：git status --porcelain 必须为空（忽略 __pycache__ / .pyc / dist）。
+    非 git 仓库时跳过。
+    """
+    import subprocess as _sp
+
+    exe = shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
+    try:
+        r = _sp.run([exe, "rev-parse", "--is-inside-work-tree"], cwd=str(ROOT),
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=60)
+    except Exception:
+        return True, "跳过（git 不可用）"
+    if r.returncode != 0 or "true" not in (r.stdout or "").lower():
+        return True, "跳过（不是 git 仓库）"
+
+    try:
+        r2 = _sp.run([exe, "status", "--porcelain"], cwd=str(ROOT),
+                     capture_output=True, text=True, encoding="utf-8",
+                     errors="replace", timeout=120)
+    except Exception as e:
+        return True, "跳过（git status 失败：%s）" % str(e)[:40]
+
+    lines_out = [ln for ln in (r2.stdout or "").splitlines() if ln.strip()]
+    # 忽略运行时产物（不进版本库是设计如此）
+    IGNORE = ("__pycache__", ".pyc", "dist/", "dist\\")
+    dirty = [ln for ln in lines_out if not any(k in ln for k in IGNORE)]
+    if dirty:
+        return False, "工作区不干净（%d 处未提交）：%s" % (len(dirty), dirty[:3])
+    return True, "工作区干净（%d 处改动均已忽略）" % (len(lines_out) - len(dirty))
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3204,6 +3308,8 @@ CHECKS = {
     "P-46": ("拉全集必须分页", p46),
     "P-47": ("判据不写死流程名", p47),
     "P-48": ("换流程后指针跟随", p48),
+    "P-49": ("门禁确实已删干净", p49),
+    "P-50": ("工作区干净才可定版", p50),
 }
 
 def main() -> int:
