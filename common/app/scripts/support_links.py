@@ -57,13 +57,15 @@ def cmd_render(a):
                        + md_link("流程场景清单", scene)
                        + (f"：{scene['note']}" if scene.get("note") else "") + "。\n")
         else:
-            out.append("（未登记在线链接）\n")
+            out.append("（未登记在线链接：请在 data/links.json 的 files.流程场景清单.url "
+                       "填入在线表链接后重跑；不要手写 URL 进正文，会与登记脱节）\n")
 
     support = [n for n in files if n != "流程场景清单"]
     if a.part in ("all", "7"):
         out.append("### 7.1 流程支撑文件\n")
         if not support:
-            out.append("（未登记在线链接）\n")
+            out.append("（未登记在线链接：请在 data/links.json 的 files.<支撑文件名>.url "
+                       "填入在线表链接后重跑；不要手写 URL 进正文，会与登记脱节）\n")
         for n in support:
             rec = files[n]
             purpose = rec.get("note") or ""

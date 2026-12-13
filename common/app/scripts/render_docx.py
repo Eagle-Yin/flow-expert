@@ -388,6 +388,14 @@ def _refresh_figure():
     gen = Path(eng) / "flowgen.py"
     if not gen.exists():
         print("figure 刷新跳过：引擎不在 %s" % eng, file=sys.stderr)
+        # **必须同时写进质量提示**：跳过意味着本次用的是 figures/ 里已有的图，
+        # 那张图可能是上一次 spec 的旧图。历史事故（2026-12-12）：跳过只打 stderr，
+        # 交付到飞书的就一直是旧图，判据全绿也拦不住——因为没人看到 stderr。
+        advise("3.2 流程图时效", [
+            "本次未能重渲流程图（引擎不在 %s），文档里嵌的是 figures/ 下已有的图。" % str(eng),
+            "若 spec 改过，这张图可能是旧的。请先修好引擎路径再重出一次，"
+            "或人工核对图上活动与 5 章表格是否一致。",
+        ])
         return
     _spec_dir = data_dir("spec")
     # **只刷新当前流程的 spec**，不遍历整个 spec 目录。
