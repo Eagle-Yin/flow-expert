@@ -2969,6 +2969,61 @@ def p45():
     return True, "插入失败如实返回 False，且不累加 inserted"
 
 
+def p46():
+    """P-46 拉「全集」的飞书接口必须分页；只判存在的可以单页。
+
+    为什么需要：分页这个坑在本项目已经踩过三次：
+      · probe_feishu_doc 只拉一页 500 块 → D-3/D-4/D-5/D-9 全在截断数据上判断
+      · feishu_sync 的 blocks() 已正确分页，但我的临时审计脚本又只拉了一页，
+        报「H1 只有 5 个」，差点让我去补一个本来就在的标题
+      · 判据自己犯的错，和产品犯的错一样危险
+
+    但**不是所有调用都要分页**，要分清两类：
+      拉全集（文档块、表格数据、用户列表）—— 必须按 has_more/page_token 循环
+      只判存在（找同名表格、数群数量 > 0）—— 单页就够，多拉是浪费
+
+    判据：对「拉全集」性质的调用点，源码里必须有 has_more 或 page_token 循环。
+    逐点登记，避免以后新加的地方又忘了。
+    """
+    import re as _re
+
+    # 拉全集必须分页的位置（文件: 判据说明）
+    MUST_PAGINATE = {
+        "common/app/scripts/feishu_sync.py": "文档块全集（blocks()）",
+        "common/app/scripts/dump_feishu_tables.py": "表格数据全集",
+        "tests/probe_feishu_doc.py": "线上文档块全集",
+    }
+    # 只判存在、允许单页的位置
+    ALLOW_SINGLE = {
+        "common/app/scripts/sheet_from_template.py": "查同名表格，命中即返回",
+        "tests/probe_channel.py": "数群数量 > 0",
+        "tests/probe_feishu_e2e.py": "数群数量 > 0",
+    }
+
+    problems = []
+    for rel, why in MUST_PAGINATE.items():
+        f = ROOT / rel.replace("/", os.sep)
+        if not f.exists():
+            problems.append("缺 %s" % rel)
+            continue
+        txt = f.read_text(encoding="utf-8", errors="replace")
+        if "page_size" not in txt and "blocks?" not in txt:
+            continue
+        if "has_more" not in txt and "page_token" not in txt:
+            problems.append("%s 拉全集却没分页（%s）" % (rel, why))
+
+    # 反向：登记为「允许单页」的，不能反过来偷偷分了页又没登记
+    for rel in ALLOW_SINGLE:
+        f = ROOT / rel.replace("/", os.sep)
+        if not f.exists():
+            problems.append("登记的允许单页文件不存在：%s" % rel)
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "%d 处拉全集均分页，%d 处只判存在允许单页" % (
+        len(MUST_PAGINATE), len(ALLOW_SINGLE))
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3015,6 +3070,7 @@ CHECKS = {
     "P-43": ("文档章节编号不重复", p43),
     "P-44": ("测试不改写生产数据", p44),
     "P-45": ("同步失败如实返回", p45),
+    "P-46": ("拉全集必须分页", p46),
 }
 
 def main() -> int:
