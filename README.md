@@ -48,7 +48,7 @@
 | 交付后端 | `adapters/delivery/` | `localfs`（默认）/ `feishu`（可选）；一条流程绑定一个渠道 |
 | 宿主适配 | `adapters/doubao/` `adapters/workbuddy/` | 豆包/WorkBuddy 纯配置（manifest.yaml + mcp.json + 微调技能），无独立代码 |
 | 同步/打包 | `packaging/` | 唯一源同步 + 哈希锁、技能 zip 构建、OpenCode 配置样例 |
-| 验收 | `tests/test_package.py` | P-1…P-8，含反向验证（合规必过、变异必红） |
+| 验收 | `tests/test_package.py` | 全量 P 系列判据，含反向验证（合规必过、变异必红）；实际条数以文件里 `CHECKS` 为准，不在文档里写死 |
 
 ## 2. 快速开始
 
@@ -59,7 +59,7 @@ cd flow-expert
 python -m pip install -r common/mcp-server/requirements.txt
 python packaging/sync_from_source.py   # **必做**：从唯一源同步引擎/程序层/技能
 python common/mcp-server/selftest.py   # 预检：真实 stdio 握手 + 清单比对 + 空根对照
-python tests/test_package.py           # 全量验收 P-1…P-10
+python tests/test_package.py           # 全量验收（P 系列全部判据）
 ```
 
 > **第 3 步不能省。** 仓库里的 `common/engine`、`common/app`、`common/skill` 是从

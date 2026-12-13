@@ -76,7 +76,8 @@ flow-expert/                       # 跨平台仓库（开发态，git）
 
 ## 4. 关键兼容性约束（迁移时不得破坏）
 
-- **P-1…P-8 验收全绿**是硬门槛：迁移后 `tests/test_package.py` 必须仍 `RESULT PASS (0 红)`。
+- **验收全绿**是硬门槛：迁移后 `tests/test_package.py` 必须仍 `RESULT PASS (0 红)`。
+  （判据条数以文件里 `CHECKS` 为准，不在文档里写死编号范围。）
 - **P-5 跨平台纯净**：`common/` 与 `skill/` 不得出现具体宿主平台名（由功能自检守）。
 - **`sync_from_source.py` 的路径映射要同步改**：它现在把 flow-doc 同步到 `app/`、`engine/`、`skill/`，迁移后要同步到 `common/app/`、`common/engine/`、`common/skill/`。
 - **`plugin/server.py` 的路径假设要同步改**：`ROOT`（=代码根）与 `DATA`（=数据根）的推导，从「`parents[1]`=包根」改为「`parents[1]`=仓库根，`common/mcp-server/` 上两级」。
@@ -102,10 +103,10 @@ flow-expert/                       # 跨平台仓库（开发态，git）
 3. 拆 `adapters/` → `adapters/delivery/`（迁 `__init__.py`/`localfs`/`feishu`）+ 新建 `adapters/doubao/`、`adapters/workbuddy/`（纯配置占位）。
 4. 建 `common/schema/`（schema 事实源指向）+ `common/templates/`（模板指向）——**决策变更**：不复制实体，只放 README 指向唯一事实源，避免第二事实源漂移（铁律 #5）。
 5. 改 `packaging/sync_from_source.py` 与 `gen_tools_manifest.py`、`build_skill_zip.py` 的路径映射到 `common/`。
-6. 迁 `tests/`——**决策变更**：保留 `test_package.py` 单入口（P-1…P-8 已按 mcp/skill/唯一源/反向 分层），加 `tests/README.md` 记录分层语义，不物理拆 `mcp/`+`skill-scenarios/` 两目录（拆出两套跑法各自漂移，违背单一入口）。
+6. 迁 `tests/`——**决策变更**：保留 `test_package.py` 单入口（已按 mcp/skill/唯一源/反向 分层），加 `tests/README.md` 记录分层语义，不物理拆 `mcp/`+`skill-scenarios/` 两目录（拆出两套跑法各自漂移，违背单一入口）。
 7. 移 `figures/library/output` 出仓库到 `flow-expert-data/`（保留 `.gitignore` 与空占位）。
 8. 更新 `README.md`、`DESIGN.md`（索引到 v2）、`deploy/*.md` 内部路径。
-9. 全量验收：`sync_from_source.py --check`、`selftest.py`、`test_package.py` P-1…P-8 全绿。
+9. 全量验收：`sync_from_source.py --check`、`selftest.py`、`test_package.py` 全绿。
 
 > 步骤 4、6 与原始设计（`common/schema`、`common/templates`、`tests/{mcp,skill-scenarios}`）
 > 存在执行偏差，已在上述标注「决策变更」并如实记录，避免文档漂移。

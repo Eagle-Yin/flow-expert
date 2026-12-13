@@ -2675,6 +2675,51 @@ def p40():
         _sh.rmtree(tmp, ignore_errors=True)
 
 
+def p41():
+    """P-41 文档里不许把判据「编号范围」写死 —— 会随判据增加而漂移。
+
+    为什么需要：README 里曾同时出现两处，且互相矛盾：
+        「验收 | test_package.py | P-1…P-8」
+        「python tests/test_package.py  # 全量验收 P-1…P-10」
+    而实际已有 40 条。写死范围的结果是**文档与实现必然脱节**，
+    而且每加一条判据就要改一遍文档 —— 迟早漏。
+
+    注意区分两类数字，别混：
+      「图形走线有 51 条判据」是 **flowaudit 的图形审计判据**（由引擎输出
+        `PASS n / FAIL m` 决定），写死是对的，它由引擎版本决定；
+      「P-1…P-N」是 **验收判据编号范围**，会随开发增加，不能写死。
+
+    判据：文档里凡是提到 test_package / 验收判据的地方，
+    不得出现形如 `P-1…P-数字` 的写死范围。
+    """
+    import re as _re
+
+    problems = []
+    docs = [ROOT / "README.md"]
+    sk = ROOT / "common" / "skill" / "process-expert" / "SKILL.md"
+    if sk.exists():
+        docs.append(sk)
+    # 设计文档也扫（不含 CHANGELOG：历史条目的数字是当时真实值，不该改）
+    for name in ("DESIGN.md", "DESIGN-v2.md", "ARCHITECTURE-PRINCIPLES.md"):
+        f = ROOT / name
+        if f.exists():
+            docs.append(f)
+
+    pat = _re.compile(r"P-1\s*[…\.]{1,3}\s*P-(\d+)")
+    for f in docs:
+        try:
+            txt = f.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for ln_no, ln in enumerate(txt.splitlines(), 1):
+            if pat.search(ln):
+                problems.append("%s 行%d 写死了判据范围" % (f.name, ln_no))
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "文档未写死判据编号范围（条数以 CHECKS 为准）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -2716,6 +2761,7 @@ CHECKS = {
     "P-38": ("安装位与唯一源一致", p38),
     "P-39": ("判据之间不互相污染", p39),
     "P-40": ("示例数据可直接跑通", p40),
+    "P-41": ("文档不写死判据范围", p41),
 }
 
 def main() -> int:
