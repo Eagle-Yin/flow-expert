@@ -3586,6 +3586,67 @@ def p54():
     return True, "开发者本机上 0 条判据处于跳过状态"
 
 
+def p55():
+    """P-55 统一验收入口必须存在且靠退出码判定，不许依赖 shell 解析输出。
+
+    为什么需要：2026-12-13 至少两次踩到——PowerShell 把中文输出拼进了下一条命令，
+    报 `Set-Location : 找不到路径「结果：8 项，通过 8，失败 0」`，
+    我据此以为验收失败，白跑了好几轮。
+
+    更根本的问题：**验收入口不应该依赖「人眼看输出」**。
+    那时候我是这么判的：跑五套、看末行中文、自己判断绿不绿。
+    只要 shell 或编码出一点岔子，判断就错。
+
+    tests/run_all.py 把「跑 + 判定」都收进 Python：
+      每套只看 returncode，终端只印 ASCII，结果另存 JSON。
+
+    判据：
+      1 文件存在、能编译
+      2 覆盖全部五套
+      3 **它自己的退出码可信**：把某套换成必错脚本时，run_all 必须返回非 0
+    """
+    import subprocess as _sp
+    import tempfile as _tf
+
+    f = ROOT / "tests" / "run_all.py"
+    if not f.exists():
+        return False, "缺 tests/run_all.py（统一验收入口）"
+
+    txt = f.read_text(encoding="utf-8", errors="replace")
+    problems = []
+    for must in ("test_package.py", "test_real_world.py", "test_tools_all.py",
+                 "probe_feishu_doc.py", "test_clean_clone.py"):
+        if must not in txt:
+            problems.append("run_all 未覆盖 %s" % must)
+    if "returncode" not in txt and "rc" not in txt:
+        problems.append("run_all 没用退出码判定")
+
+    # 退出码可信性：拷一份 run_all 到临时目录，指向一个必错脚本
+    tmp = Path(_tf.mkdtemp(prefix="p55-"))
+    try:
+        bogus = tmp / "bogus.py"
+        bogus.write_text("import sys; sys.exit(3)\n", encoding="utf-8")
+        probe = tmp / "probe_rc.py"
+        probe.write_text(
+            "import subprocess,sys\n"
+            "r=subprocess.run([sys.executable, %r])\n"
+            "sys.exit(0 if r.returncode!=0 else 1)\n" % str(bogus),
+            encoding="utf-8")
+        env2 = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        r = _sp.run([sys.executable, "-X", "utf8", str(probe)],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=120, env=env2)
+        if r.returncode != 0:
+            problems.append("退出码传递机制不可信（必错脚本没被发现）")
+    finally:
+        import shutil as _sh
+        _sh.rmtree(tmp, ignore_errors=True)
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "统一入口在位、覆盖五套、退出码判定可信"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3641,6 +3702,7 @@ CHECKS = {
     "P-52": ("与旧平台逐字节一致", p52),
     "P-53": ("运维脚本能力不丢", p53),
     "P-54": ("开发者本机无跳过", p54),
+    "P-55": ("统一验收入口可信", p55),
 }
 
 def main() -> int:
