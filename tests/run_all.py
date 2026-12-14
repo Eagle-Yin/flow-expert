@@ -20,6 +20,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# 同一飞书应用下发消息的两条测试会撞 230020 限流，**必须串行**。
+# 其余套件互不干扰，可并行。run_all 本身是顺序执行的（for 循环），
+# 这里用 SERIAL 标记说明「哪几条不能并行跑」，供并行外壳读取。
+SERIAL = {"feishu_doc", "reply_render"}
+
 SUITES = [
     ("package",    "tests/test_package.py"),
     ("real_world", "tests/test_real_world.py"),
@@ -40,6 +45,9 @@ def main() -> int:
     results = []
     for name, rel in SUITES:
         f = ROOT / rel
+        if name in SERIAL:
+            import time as _t2
+            _t2.sleep(2.0)      # 给飞书 API 一个冷却窗口
         if not f.exists():
             results.append({"suite": name, "rc": 127, "note": "missing %s" % rel})
             continue

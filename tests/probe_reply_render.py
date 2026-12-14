@@ -68,6 +68,21 @@ def main() -> int:
         print("跳过（无可用群）")
         return 0
 
+    # **数据根要先确定**：run_all 会清掉 PLUGIN_DATA/DATA_ROOT，
+    # 子进程就落回默认数据根；而默认根里 delivery_facts.json 未必在
+    # （清理/换根后为空），于是 reply_md 取到空 —— 实测 run_all 里就是
+    # 「FAIL reply_md 为空」，单跑却过。这里自己兜一层：
+    # 环境变量没指数据根时，指向本机生产数据根（只读用，不写）。
+    if not (os.environ.get("PLUGIN_DATA") or os.environ.get("DATA_ROOT")):
+        _dep = Path.home() / ".dsh" / "im" / "process-expert-run"
+        if _dep.exists():
+            os.environ["PLUGIN_DATA"] = str(_dep)
+            os.environ["DATA_ROOT"] = str(_dep)
+    if not os.environ.get("PLUGIN_ROOT"):
+        os.environ["PLUGIN_ROOT"] = str(ROOT)
+    if not os.environ.get("PROCESS_ROOT"):
+        os.environ["PROCESS_ROOT"] = str(ROOT)
+
     sys.path.insert(0, str(ROOT / "common" / "mcp-server"))
     sys.path.insert(0, str(ROOT))
     try:
@@ -78,7 +93,8 @@ def main() -> int:
         print("FAIL 取 reply_md 失败：%s" % str(e)[:80])
         return 1
     if not md.strip():
-        print("FAIL reply_md 为空")
+        print("FAIL reply_md 为空（数据根=%s，检查 delivery_facts.json 是否已冻结）"
+              % os.environ.get("PLUGIN_DATA"))
         return 1
 
     content = {"zh_cn": {"content": [[{"tag": "md", "text": md}]]}}
