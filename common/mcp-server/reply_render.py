@@ -19,9 +19,14 @@ import re
 
 # 四段回复的固定段标（唯一事实源，同时供 shape_check 使用）
 SEC_TITLE = "流程文件"
+# **纯文本段标**（跨平台口径，用户 2026-12-14 定）：
+# 微信只发纯文本（item_list: {type:1, text_item}），md 的 **加粗**、- 列表、表格
+# 全部会塌成裸字并露出星号。所以模板整体改用「纯文本 + 层级字符 + 全角缩进」，
+# 所有渠道同一份，不靠渠道侧降级，也不需要两套输出各自验证。
 SEC_DONE = "✅ 本次完成／修改"
 SEC_PENDING = "❓ 待澄清／确认"
 SEC_SELFCHECK = "规范自检："
+
 
 # 禁止在正文出现的追加句（错题集 E32/E85 沉淀）
 FORBIDDEN_PHRASES = [
@@ -64,15 +69,30 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     _done = _group_by_chapter(note.get("completed") or note.get("summary") or [])
     if not _done:
         # 不留空段：没有完成项时给一句实话，而不是空标题
-        lines.append("• 本次已按现有数据重新产出流程文件")
+        lines.append("- 本次已按现有数据重新产出流程文件")
+    # **飞书卡片 markdown 子集的写法规则**（官方文档「支持的语法」）：
+    #   1 加粗 `**粗体**` 前后各要留一个空格，否则不渲染、星号被吃掉
+    #     —— 实测 `• **章节**` 中间无空格时，飞书显示成 `・章节`（星号消失）
+    #   2 无序列表行首必须直接是 `- `，前面加半角空格会不成列表、`- ` 被吃掉
+    #     —— 实测 `  - 内容` 显示成裸文字「内容」
     for ch, items in _done:
         if ch:
-            lines.append("• **%s**" % ch)
+            # **飞书列表嵌套**：子项用「两个空格 + `- `」；
+            # 顶层用「行首直接 `- `」。飞书按缩进宽度判层级，
+            # 两个空格 = 二级，四个空格 = 三级。
+            # 之前写成「- 章节」+「- 内容」平级，看不出层级关系。
+            lines.append("- **%s**" % ch)
             for it in items:
                 lines.append("  - %s" % it)
         else:
             for it in items:
-                lines.append("• %s" % it)
+                lines.append("- %s" % it)
+    # **段间只留单换行，不留空行**：微信把每个 \n 渲染成段落分隔，
+    # 给 \n\n 会变成视觉上的大间隔（实测用户看到「多出两个空行」）。
+    # 用单换行分隔四段，微信/飞书/QQ 都紧凑可读。
+
+    # **段间留一个空行**：飞书 markdown 靠空行分段，
+    # 不留空行时四段会挤成一坨（上一轮我为「消除多余空行」删过头了）。
     lines.append("")
 
     # ---- ③ 待澄清：按章节罗列 ----
@@ -80,15 +100,19 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     _pend = note.get("pending") or []
     _pend = _collect_pending(_pend)
     if not _pend:
-        lines.append("• 无")
+        lines.append("- 无")
     for ch, items in _pend:
         if ch:
-            lines.append("• **%s**" % ch)
+            # **飞书列表嵌套**：子项用「两个空格 + `- `」；
+            # 顶层用「行首直接 `- `」。飞书按缩进宽度判层级，
+            # 两个空格 = 二级，四个空格 = 三级。
+            # 之前写成「- 章节」+「- 内容」平级，看不出层级关系。
+            lines.append("- **%s**" % ch)
             for it in items:
                 lines.append("  - %s" % it)
         else:
             for it in items:
-                lines.append("• %s" % it)
+                lines.append("- %s" % it)
     lines.append("")
 
     # ---- ④ 格式自检：只管格式与数量 ----

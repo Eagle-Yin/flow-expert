@@ -570,8 +570,15 @@ def r9_reply_shape() -> tuple[bool, str]:
             return False, "reply_md 为空"
         if "|" in md:
             return False, "reply_md 含表格符号 |"
-        if "•" not in md:
-            return False, "reply_md 不是 bullet 列表"
+        # **列表标记放宽**：飞书卡片 markdown 子集里，无序列表的标准写法是
+        # 行首 `- `（`• ` 会被当普通字符，且加粗前不留空格会吃掉星号）。
+        # 判据原本只认 `•`，改语法后必红 —— 判据要跟着渲染规则走。
+        _has_list = ("•" in md) or any(
+            ln.lstrip().startswith(("- ", "* ", "+ ")) or
+            (ln.lstrip()[:2].isdigit() and ". " in ln.lstrip()[:4])
+            for ln in md.splitlines())
+        if not _has_list:
+            return False, "reply_md 不是列表形式（既无 • 也无 - ）"
         need = [k for k in ("✅", "❓", "规范自检") if k not in md]
         if need:
             return False, "reply_md 缺段：%s" % need
