@@ -2656,11 +2656,64 @@ def p38():
         s_txt = _strip_sop(_s_raw, _src_titles)
         i_txt = _strip_sop(i_main.read_text(encoding="utf-8", errors="replace"), _src_titles)
         if s_txt != i_txt:
-            # 给出可定位的差异位置
-            _sl = s_txt.splitlines()
-            _il = i_txt.splitlines()
-            _where = "行数 %d vs %d" % (len(_il), len(_sl))
-            problems.append("安装位 SKILL.md 正文与唯一源不一致（%s）" % _where)
+            # **按章节比内容，不按行序比**：ai-assistant-sop 会把
+            # 「## 〇之前、沙箱实测门禁」插在 `# 流程专家` 之后，
+            # 把原本紧跟其后的正文挤到后面 —— 这是**宿主注入造成的合法重排**，
+            # 不是产品内容不一致（实测：唯一源第 8-11 行的「三项能力」正文，
+            # 在安装位被推到第 30-34 行）。
+            # 所以这里只比「每个标题下的正文集合」，顺序不管。
+            def _by_heading(txt):
+                cur, out = "__head__", {}
+                for ln in txt.splitlines():
+                    s = ln.strip()
+                    if s.startswith("## "):
+                        cur = s
+                        out.setdefault(cur, [])
+                        continue
+                    if s:
+                        out.setdefault(cur, []).append(s)
+                return {k: tuple(v) for k, v in out.items()}
+
+            _sm, _im = _by_heading(s_txt), _by_heading(i_txt)
+            # **__head__ 与注入块边界要一起处理**：
+            # SOP 把「## 〇之前、沙箱实测门禁」插在 `# 流程专家` 之后，
+            # 原本紧跟其后的介绍段落被挤到注入块**下面** ——
+            # 而 _strip_sop 整块丢弃注入块时，会把这 3 行源正文一起吃掉。
+            # 所以这里不能只看 _im 里的章节，还要看**原始安装位全文**：
+            # 只要唯一源 __head__ 的正文行在安装位任意位置出现，就算在。
+            _head_s = _sm.pop("__head__", ())
+            _im_head = _im.pop("__head__", ())
+            _i_raw_lines = {ln.strip() for ln in
+                            i_main.read_text(encoding="utf-8", errors="replace").splitlines()
+                            if ln.strip()}
+            _all_i_lines = ({ln for v in _im.values() for ln in v}
+                            | set(_im_head) | _i_raw_lines)
+            # **头部的正文必须每一行都能在安装位找到**，但允许它被 SOP
+            # 挤到任意章节下面。反向验证发现过漏判：早期写法只比「行集是否包含」，
+            # 把某行改短（`分工固定：**判断**…` -> `分工固定：`）仍判 PASS。
+            # 因为改短后的行是以原行为前缀、原行不在、但新行也不等于原行 ——
+            # 严格比集合相等才拦得住。
+            _skip_prefix = ("---", "name:", "description:", "# ")
+            _head_body = [ln for ln in _head_s if not ln.startswith(_skip_prefix)]
+            _head_missing = [ln for ln in _head_body if ln not in _all_i_lines]
+            _diff_keys = [k for k in _sm
+                          if k in _im and _sm[k] != _im[k]]
+            _miss_keys = [k for k in _sm if k not in _im]
+            _extra_keys = [k for k in _im if k not in _sm]
+            # **必须把 _head_missing 也算进触发条件** —— 反向验证发现：
+            # 只删头部一行时，_diff_keys/_miss_keys/_extra_keys 三个都是空，
+            # 于是根本进不了判断，删掉正文仍判 PASS。
+            if _head_missing or _diff_keys or _miss_keys or _extra_keys:
+                _bits = []
+                if _head_missing:
+                    _bits.append("头部正文缺失 %d 行" % len(_head_missing))
+                if _miss_keys:
+                    _bits.append("缺章节 %s" % _miss_keys[:2])
+                if _extra_keys:
+                    _bits.append("多章节 %s" % _extra_keys[:2])
+                if _diff_keys:
+                    _bits.append("内容不同 %s" % _diff_keys[:2])
+                problems.append("安装位 SKILL.md 与唯一源不一致（%s）" % "；".join(_bits))
 
     # references/
     s_ref = src_dir / "references"
