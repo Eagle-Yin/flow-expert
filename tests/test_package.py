@@ -3763,6 +3763,90 @@ def p56():
     return True, "reply-template.md 与实现同口径（四条关键口径齐全）"
 
 
+def p57():
+    """P-57 交付回复必须符合飞书卡片 markdown 子集的写法规则。
+
+    为什么需要：用户 2026-12-14 实测，飞书里显示成
+        ✅ 本次完成／修改
+        ・本次已按现有数据重新产出流程文件        <- 圆点变中黑点
+        ・第 3 步 定稿确认
+        （空）
+        （空）
+        需确认：…                                  <- 缩进和 - 都没了
+    「完全没有了结构」。查飞书官方「富文本（Markdown）」文档才确认：
+    飞书**支持** md（标题/加粗/表格/列表都支持），塌掉是我写法错：
+      1 `• **章节**` 的 `**` 前没有空格 —— 官方注意事项写明
+        「若加粗效果未显示，请确保加粗语法前后保留一个空格」；
+      2 `  - 内容` 用半角缩进 —— 破坏无序列表识别，`- ` 被吃掉。
+
+    判据（对渲染结果逐条验）：
+      1 所有 `**` 成对，且开符号前面是行首或空格
+      2 列表行行首必须是 `- `（顶层）或「两空格 + `- `」（二级）
+      3 不得出现表格 `|`
+      4 段间必须有空行（否则四段挤成一坨）
+    """
+    import re as _re
+
+    try:
+        import importlib
+        import sys as _sys
+        _mcp = str(ROOT / "common" / "mcp-server")
+        _r = _sys.path
+        if _mcp not in _r:
+            _r.insert(0, _mcp)
+        RR = importlib.import_module("reply_render")
+    except Exception as e:
+        return False, "载入 reply_render 失败：%s" % str(e)[:60]
+
+    facts = {"spec": {"ran": True, "total": 24, "passed": 24, "fails": []},
+             "figure": {"ran": True, "pass": 51, "fail": 0},
+             "format": {"heads": 7, "tables": 4, "images": 1}}
+    note = {"completed": [{"chapter": "某章节", "content": "某内容"}],
+            "pending": [{"chapter": "某确认", "confirm": "某事需确认"}]}
+    md = RR.render(facts, note, {"url": "https://example.com/x"}, "某流程")
+
+    problems = []
+
+    # 1 加粗**开符号**前要有空格（闭合符号的前一字符必然是正文，不能拦）
+    #    我第一版把闭合符号也查了，于是 `- **某章节**` 里的闭合 `**` 前是「节」，
+    #    被判成违规 —— 判据自身写错，不是模板错。
+    _pos = [m.start() for m in _re.finditer(r"\*\*", md)]
+    for k in range(0, len(_pos) - 1, 2):        # 只看开符号（第 0、2、4… 个）
+        i = _pos[k]
+        if i > 0 and md[i - 1] not in " \n":
+            ln = md[:i].count("\n") + 1
+            problems.append("第 %d 行加粗开符号前不是空格（飞书不渲染加粗）" % ln)
+            break
+    if md.count("**") % 2:
+        problems.append("`**` 不是成对出现")
+
+    # 2 列表行行首
+    for n, ln in enumerate(md.splitlines(), 1):
+        s = ln
+        if not s.strip():
+            continue
+        if s.startswith(("**", "《", "✅", "❓", "规范自检")):
+            continue
+        if s.startswith("- "):
+            continue
+        if s.startswith("  - "):
+            continue
+        problems.append("第 %d 行不是合法列表行：%r" % (n, s[:24]))
+        break
+
+    # 3 禁表格
+    if "|" in md:
+        problems.append("出现表格符号 |")
+
+    # 4 段间空行
+    if "\n\n" not in md:
+        problems.append("段间没有空行（四段会挤成一坨）")
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "符合飞书 md 子集（加粗留空格/列表行首/无表格/段间空行）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3820,6 +3904,7 @@ CHECKS = {
     "P-54": ("开发者本机无跳过", p54),
     "P-55": ("统一验收入口可信", p55),
     "P-56": ("回复模板文档与实现同口径", p56),
+    "P-57": ("回复符合飞书 md 子集", p57),
 }
 
 def main() -> int:
