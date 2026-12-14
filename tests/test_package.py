@@ -3673,6 +3673,43 @@ def p55():
     return True, "统一入口在位、覆盖五套、退出码判定可信"
 
 
+def p56():
+    """P-56 回复模板文档必须与实现同口径，不许各说各的。
+
+    为什么需要：2026-12-14 改了格式自检的口径（定稿留痕类移出、
+    已完成/待澄清改为按章节分组、禁表格），但 reply-template.md 还写着
+    旧形状「22/24 通过（92%）🔴 待补：风险控制点完整…」，
+    而且把「待补」列成了内容类项。**文档是模型照着写的依据** ——
+    文档旧了，模型就会把旧形状复现出来。
+
+    判据：reply-template.md 必须体现当前实现的四个关键口径：
+      1 已完成/待澄清是「按章节分组」（有 • **章节** 形式）
+      2 格式自检的分项口径含「格式自检 a/b + 图形判据 c/d」
+      3 明确写「定稿留痕类不进格式自检」
+      4 明确写「禁用表格」
+    """
+    f = ROOT / "common" / "skill" / "process-expert" / "references" / "reply-template.md"
+    if not f.exists():
+        return False, "缺 reply-template.md"
+    t = f.read_text(encoding="utf-8", errors="replace")
+    problems = []
+    for must, why in (
+        ("• **", "已完成/待澄清必须按章节分组（文档里没有 • **章节** 形式）"),
+        ("格式自检 a/b + 图形判据 c/d", "格式自检分项口径没写成「格式自检 a/b + 图形判据 c/d」"),
+        ("定稿留痕类不进这一段", "没写明「定稿留痕类不进格式自检」"),
+        ("禁用表格", "没写明「禁用表格」"),
+    ):
+        if must not in t:
+            problems.append(why)
+    # 反向：不许再出现旧口径
+    for bad in ("22/24 通过（92%）", "待补：风险控制点完整"):
+        if bad in t:
+            problems.append("文档里还有旧口径示例：%s" % bad)
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "reply-template.md 与实现同口径（四条关键口径齐全）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3729,6 +3766,7 @@ CHECKS = {
     "P-53": ("运维脚本能力不丢", p53),
     "P-54": ("开发者本机无跳过", p54),
     "P-55": ("统一验收入口可信", p55),
+    "P-56": ("回复模板文档与实现同口径", p56),
 }
 
 def main() -> int:
