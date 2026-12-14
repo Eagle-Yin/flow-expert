@@ -37,7 +37,11 @@ def negative_control(token, model):
     """必红变异：故意把要素列名改错，判据必须报错，否则判据是空壳。"""
     bad = copy.deepcopy(model)
     bad["element_labels"][0] = "不存在的要素"
-    return sheet_spec.check(token, bad, eng.TOK)
+    # **eng 是 sheet_from_template 模块，它只有 tok() 函数，没有 TOK 属性**。
+    # 这里原本写 eng.TOK —— 从仓库建立 Git 起就不存在，
+    # 于是 negative_control 一跑就 AttributeError，整条反向对照实测从未真正执行过。
+    # 属于「代码写了但从没跑到」的死路径，自检时才发现。
+    return sheet_spec.check(token, bad, eng.tok())
 
 
 def l5_gates():

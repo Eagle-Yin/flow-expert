@@ -25,6 +25,7 @@ SUITES = [
     ("real_world", "tests/test_real_world.py"),
     ("tools_all",  "tests/test_tools_all.py"),
     ("feishu_doc", "tests/probe_feishu_doc.py"),
+    ("reply_render", "tests/probe_reply_render.py"),
     ("clean_clone", "tests/test_clean_clone.py"),
 ]
 
