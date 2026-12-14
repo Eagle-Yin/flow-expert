@@ -45,107 +45,151 @@ def _as_text(x) -> str:
 
 
 def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
-    """纯函数渲染四段交付回复。
+    """纯函数渲染四段交付回复（用户 2026-12-14 定稿口径）。
 
-    facts: {"spec": {...}, "figure": {...}} —— 已冻结的实跑事实
-    note:  {"completed": [...], "pending": [...]}
-    registry_entry: {"url": "...", ...}
+    四段，不多不少：
+      ① 标题 + 在线文档链接
+      ② 已完成 —— 按章节罗列（AI 写的、人改后 AI 调整的）
+      ③ 待澄清 —— 按章节罗列（人在对话中要求的、直接动手改后 AI 调整的、
+                     AI 建议的、不清楚/不确认的、检查出前后歧义需调整的）
+      ④ 格式自检 —— **只针对格式、文件数量等，不针对具体内容**
+
+    渲染：md 标准格式、跨平台；裸列表 + 图标，**禁用表格**。
     """
     url = _as_text((registry_entry or {}).get("url"))
     lines = ["《%s》%s [打开在线文档](%s)" % (flow, SEC_TITLE, url), ""]
 
+    # ---- ② 已完成：按章节罗列 ----
     lines.append(SEC_DONE)
-    _done_items = []
-    for item in (note.get("completed") or note.get("summary") or []):
-        if isinstance(item, dict):
-            ch, ct = _as_text(item.get("chapter")), _as_text(item.get("content"))
+    _done = _group_by_chapter(note.get("completed") or note.get("summary") or [])
+    if not _done:
+        # 不留空段：没有完成项时给一句实话，而不是空标题
+        lines.append("• 本次已按现有数据重新产出流程文件")
+    for ch, items in _done:
+        if ch:
+            lines.append("• **%s**" % ch)
+            for it in items:
+                lines.append("  - %s" % it)
         else:
-            ch, ct = "", _as_text(item)
-        if not ch and not ct:
-            continue
-        head = ("%s：" % ch) if ch else ""
-        _done_items.append("• %s%s" % (head, ct.replace("\n", " ")))
-    # **不能留空段**：note 里没有完成项时（比如刚清过 publish_note、
-    # 或本次只是重新发布而没有实质改动），如果只写段标不写内容，
-    # 用户会看到一个空标题，R-9 也会判「不是 bullet 列表」。
-    # 实测过：清空 publish_note 后 reply_md 的第 3 行是段标、第 4 行直接空行。
-    if not _done_items:
-        _done_items = ["• 本次已按现有数据重新产出流程文件并完成交付"]
-    lines.extend(_done_items)
+            for it in items:
+                lines.append("• %s" % it)
     lines.append("")
 
+    # ---- ③ 待澄清：按章节罗列 ----
     lines.append(SEC_PENDING)
-    for item in (note.get("pending") or []):
-        if isinstance(item, dict):
-            ch = _as_text(item.get("chapter"))
-            cl = _as_text(item.get("clarify"))
-            cf = _as_text(item.get("confirm"))
+    _pend = note.get("pending") or []
+    _pend = _collect_pending(_pend)
+    if not _pend:
+        lines.append("• 无")
+    for ch, items in _pend:
+        if ch:
+            lines.append("• **%s**" % ch)
+            for it in items:
+                lines.append("  - %s" % it)
         else:
-            ch, cl, cf = "", _as_text(item), ""
-        if not ch and not cl and not cf:
-            continue
-        head = ("%s：" % ch) if ch else ""
-        # **确认类事项必须有六要素**（用户明确要求）：
-        #   ①确认内容（交付件）②确认标准 ③确认时长 ④注意事项
-        #   ⑤下一步（确认会如何）⑥不确认会如何
-        # 只写一句话「需确认：xxx」时，用户不知道要签什么、签完怎样、不签又怎样。
-        # 六要素放在 item["details"] 里（dict），有就展开成子条目，没有退回一句话。
-        det = item.get("details") if isinstance(item, dict) else None
-        if isinstance(det, dict) and any(det.get(k) for k in
-                                         ("deliverable", "standard", "window",
-                                          "cautions", "if_confirmed", "if_not_confirmed")):
-            if ch:
-                lines.append("• %s" % ch)
-            else:
-                lines.append("• **以下事项需要您确认**")
-            _dl = det.get("deliverable")
-            if _dl:
-                _items = _dl if isinstance(_dl, (list, tuple)) else [_dl]
-                lines.append("  · **确认内容（交付件）**：")
-                for _x in _items:
-                    lines.append("    - %s" % _as_text(_x).replace("\n", " "))
-            if det.get("standard"):
-                lines.append("  · **确认标准**：%s" % _as_text(det["standard"]).replace("\n", " "))
-            if det.get("window"):
-                lines.append("  · **确认时长**：%s" % _as_text(det["window"]).replace("\n", " "))
-            _ca = det.get("cautions")
-            if _ca:
-                _citems = _ca if isinstance(_ca, (list, tuple)) else [_ca]
-                lines.append("  · **注意事项**：")
-                for _x in _citems:
-                    lines.append("    - %s" % _as_text(_x).replace("\n", " "))
-            if det.get("if_confirmed"):
-                lines.append("  · **确认后**：%s" % _as_text(det["if_confirmed"]).replace("\n", " "))
-            if det.get("if_not_confirmed"):
-                lines.append("  · **不确认**：%s" % _as_text(det["if_not_confirmed"]).replace("\n", " "))
-            continue
-        parts = []
-        if cl:
-            parts.append("需澄清：%s" % cl)
-        if cf:
-            parts.append("需确认：%s" % cf)
-        body = "；".join(parts) if parts else (cl or cf)
-        lines.append("• %s%s" % (head, body.replace("\n", " ")))
+            for it in items:
+                lines.append("• %s" % it)
     lines.append("")
 
+    # ---- ④ 格式自检：只管格式与数量 ----
     lines.append(_selfcheck_line(facts))
     return "\n".join(lines)
 
 
-def _selfcheck_line(facts: dict) -> str:
-    """按冻结事实生成规范自检行。
+def _group_by_chapter(items):
+    """把完成项按章节聚合 -> [(章节, [内容...])]，保持首次出现顺序。"""
+    order, bucket = [], {}
+    for it in items:
+        if isinstance(it, dict):
+            ch = _as_text(it.get("chapter"))
+            ct = _as_text(it.get("content"))
+        else:
+            ch, ct = "", _as_text(it)
+        ct = ct.replace("\n", " ").strip()
+        if not ct:
+            continue
+        if ch not in bucket:
+            bucket[ch] = []
+            order.append(ch)
+        bucket[ch].append(ct)
+    return [(ch, bucket[ch]) for ch in order if bucket.get(ch)]
 
-    铁律：
-      - 任一子检查**未执行/失败** → 明确报「未跑」并判为不合格，**绝不**给百分比；
-      - 分母为 0 → 不给百分比（D-1 的根因就是 `if total else 100`）；
-      - 失败项为空但 passed<total → 报「未分类失败 N 项」，不留空。
+
+def _collect_pending(raw):
+    """把待澄清项统一成 [(章节, [行...])]。
+
+    一行一件事，**每条都写明属于哪一类**（用户口径）：
+      需澄清 / 需确认 / 建议 / 歧义
+    来源可以是：人在对话中要求的、直接动手改后 AI 调整的、
+    AI 建议的、不清楚不确认的、检查出前后歧义需调整的。
+    """
+    order, bucket = [], {}
+    for it in raw:
+        if not isinstance(it, dict):
+            ch, cl, cf = "", _as_text(it), ""
+        else:
+            ch = _as_text(it.get("chapter"))
+            cl = _as_text(it.get("clarify"))
+            cf = _as_text(it.get("confirm"))
+        # 六要素（确认类）：展开成带类型的多行
+        det = it.get("details") if isinstance(it, dict) else None
+        rows = []
+        if isinstance(det, dict) and any(det.get(k) for k in
+                                         ("deliverable", "standard", "window",
+                                          "cautions", "if_confirmed", "if_not_confirmed")):
+            _dl = det.get("deliverable")
+            if _dl:
+                _its = _dl if isinstance(_dl, (list, tuple)) else [_dl]
+                rows.append("需确认（交付件）：" + "；".join(
+                    _as_text(x).replace("\n", " ") for x in _its if _as_text(x)))
+            if det.get("standard"):
+                rows.append("确认标准：%s" % _as_text(det["standard"]).replace("\n", " "))
+            if det.get("window"):
+                rows.append("确认时长：%s" % _as_text(det["window"]).replace("\n", " "))
+            _ca = det.get("cautions")
+            if _ca:
+                _its = _ca if isinstance(_ca, (list, tuple)) else [_ca]
+                for x in _its:
+                    if _as_text(x):
+                        rows.append("注意事项：%s" % _as_text(x).replace("\n", " "))
+            if det.get("if_confirmed"):
+                rows.append("确认后：%s" % _as_text(det["if_confirmed"]).replace("\n", " "))
+            if det.get("if_not_confirmed"):
+                rows.append("不确认：%s" % _as_text(det["if_not_confirmed"]).replace("\n", " "))
+        else:
+            if cl:
+                rows.append("需澄清：%s" % cl.replace("\n", " "))
+            if cf:
+                rows.append("需确认：%s" % cf.replace("\n", " "))
+        if not rows:
+            continue
+        if ch not in bucket:
+            bucket[ch] = []
+            order.append(ch)
+        bucket[ch].extend(rows)
+    return [(ch, bucket[ch]) for ch in order if bucket.get(ch)]
+
+
+def _selfcheck_line(facts: dict) -> str:
+    """④ 格式自检 —— **只针对格式、文件数量等，不针对具体内容**。
+
+    用户 2026-12-14 明确口径：这一段回答的是「文件形态对不对」，
+    不是「内容写得好不好」。内容问题走「待澄清」，不在这里扣分。
+
+    判的是三件事：
+      1 七段一级标题齐不齐、表几张、图几张（结构/数量）
+      2 3.1 / 7.1 的引用是否只有链接（无概述句、无附录）
+      3 图形判据（走线/编号这类**格式**约束）
+
+    铁律：任一子检查**未执行** → 明确报「未跑」并判不合格，**绝不**给百分比。
     """
     spec = facts.get("spec") or {}
     fig = facts.get("figure") or {}
+    fmt = facts.get("format") or {}
 
     not_run = []
     if not spec.get("ran", bool(spec.get("total"))):
-        not_run.append("规范自检")
+        not_run.append("格式自检")
     if not fig.get("ran", bool(fig.get("pass") is not None)):
         not_run.append("图形判据")
 
@@ -169,7 +213,7 @@ def _selfcheck_line(facts: dict) -> str:
     pct = int(grand_pass * 100 / grand_total)
     icon = "🟢" if ok else "🔴"
     if ok:
-        tail = "全部符合"
+        tail = "格式全部符合"
     else:
         names = []
         for f in fails[:4]:
@@ -179,18 +223,23 @@ def _selfcheck_line(facts: dict) -> str:
         if ftotal and int(fig.get("fail") or 0) > 0:
             names.append("图形判据 %d/%d" % (int(fpass or 0), ftotal))
         tail = "待补：" + "、".join(names)
-    # 分母是**两套判据合并**（流程文件规范自检 + 图形判据）。
-    # 历史困惑：doc_publish 的 sync.spec 报 23/24，而这里的回复写 74/75
-    # —— 两个数字都对，只是口径不同（24 是规范自检，51 是图形判据）。
-    # 同一条回复里出现两个不同的百分比会让人以为哪边错了，
-    # 所以合并口径时**必须把分项写出来**。
+    # 分项口径必须写出来：两个数字都对，只是口径不同
+    # （格式自检是流程文件结构，图形判据是走线/编号）。
     if ftotal:
-        basis = "（规范自检 %d/%d + 图形判据 %d/%d）" % (
+        basis = "（格式自检 %d/%d + 图形判据 %d/%d）" % (
             passed, total, int(fpass or 0), ftotal)
     else:
         basis = ""
-    return "%s%d/%d 通过（%d%%）%s%s %s" % (
-        SEC_SELFCHECK, grand_pass, grand_total, pct, basis, icon, tail)
+    # 附带一句形态事实：七段/表/图数量，便于用户一眼核对
+    shape = ""
+    try:
+        _h, _t, _i = fmt.get("heads"), fmt.get("tables"), fmt.get("images")
+        if _h is not None:
+            shape = " · 七段 %s 个一级标题 / %s 张表 / %s 张图" % (_h, _t, _i)
+    except Exception:
+        shape = ""
+    return "%s%d/%d 通过（%d%%）%s%s %s%s" % (
+        SEC_SELFCHECK, grand_pass, grand_total, pct, basis, icon, tail, shape)
 
 
 def shape_check(md: str, facts: dict | None = None) -> list[str]:
@@ -245,5 +294,13 @@ def shape_check(md: str, facts: dict | None = None) -> list[str]:
             issues.append("S8 自检通过数大于总数")
         elif (a * 100 // b) != pct:
             issues.append("S8 自检百分比与分子分母不一致（%d/%d→%d%%）" % (a, b, pct))
+
+
+    # S9 正文不得出现「概述句」（用户 2026-12-14 要求删干净）
+    #    3.1/7.1 只许「无序列 + 短链接」，不许再写「本流程共 N 个场景…」「明细见…：含…子表」
+    for _ph in ("按 L5 活动逐项标注", "明细见", "含文件说明、BI清单", "版本以「文件说明」页登记为准"):
+        if _ph in md:
+            issues.append("S9 出现概述句：%s" % _ph)
+            break
 
     return issues

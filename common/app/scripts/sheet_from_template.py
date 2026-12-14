@@ -284,7 +284,38 @@ def fill_from_xlsx(token, t):
         vr.append({"range": "%s!A1:%s%d" % (t[n]["sheet_id"], col(nc), len(rows)), "values": rows})
     api("/sheets/v2/spreadsheets/%s/values_batch_update" % token,
         {"valueRanges": vr}, token=tok(), method="POST")
-    return {"filled": len(vr)}
+
+    # **格式必须跟着源表一起下发**。历史缺陷：这里只写值，列宽与合并区
+    # 「随 wiki 模板复制而来，引擎不再猜」—— 而 wiki 模板是默认列宽、
+    # 默认无合并，于是线上「文件说明」页签与源表长得完全不一样
+    # （实测线上 columnWidths 0 条、merges 空，而源表有 11 个合并区）。
+    fmt = {"merged": 0, "widths": 0}
+    wb_f = load_workbook(book)
+    for n in ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则"):
+        if n not in t:
+            continue
+        sid = t[n]["sheet_id"]
+        ws = wb_f[n]
+        try:
+            api("/sheets/v2/spreadsheets/%s/merges_clear" % token,
+                {"range": "%s!A1:Z200" % sid}, token=tok(), method="POST")
+        except Exception:
+            pass
+        # 合并区逐个下发：merge_cells 的 range 只接受一个区域
+        for mr in sorted(str(r) for r in ws.merged_cells.ranges):
+            api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
+                {"range": "%s!%s" % (sid, mr)}, token=tok(), method="POST")
+            fmt["merged"] += 1
+        # widths() 按列序取 px，必须给全列；没有显式宽度的用 Excel 默认 8.43
+        px = []
+        for c in range(1, ws.max_column + 1):
+            d = ws.column_dimensions.get(col(c))
+            w = d.width if (d is not None and d.width) else 8.43
+            px.append(int(round(float(w) * 7.5)))
+        if px:
+            widths(token, sid, px)
+            fmt["widths"] += len(px)
+    return {"filled": len(vr), "format": fmt}
 
 
 REG_ONE = str(data_dir("data") / "template_sheets.json")

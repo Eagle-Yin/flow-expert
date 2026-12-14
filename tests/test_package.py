@@ -2455,8 +2455,11 @@ def p36():
                 has_fig = fp is not None
             except Exception:
                 pass
-        if has_fig and ("规范自检 " not in line or "图形判据" not in line):
-            problems.append("自检行没写分项口径（应含「规范自检 a/b + 图形判据 c/d」）")
+        # 分项口径的**第一项叫法变了**：用户 2026-12-14 明确这一段只管
+        # 格式与数量、不管内容，所以文案从「规范自检 a/b」改为「格式自检 a/b」。
+        # 判据跟着事实走，不能把旧文案当契约。
+        if has_fig and ("格式自检 " not in line or "图形判据" not in line):
+            problems.append("自检行没写分项口径（应含「格式自检 a/b + 图形判据 c/d」）")
 
     # 二、README 说明 mcp-server 唯一源
     rd = ROOT / "README.md"

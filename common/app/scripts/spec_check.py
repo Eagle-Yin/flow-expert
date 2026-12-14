@@ -232,10 +232,28 @@ def check(docx_path):
                            and bool(str(st3.get("confirm_by") or "").strip())
                            and bool(str(st3.get("confirmed_at") or "").strip())
                            and isinstance(st3.get("scope"), list) and bool(st3.get("scope")))
-    _r19 = ("" if ok19 else
-            ("data/hitl_state.json 缺失，第 3 步定义+场景+图未取得用户确认，禁止出稿" if not HITL else
-             "第 3 步确认留痕不完整：confirmed=%s 确认人=%s 时间=%s 范围=%s"
-             % (st3.get("confirmed"), st3.get("confirm_by"), st3.get("confirmed_at"), st3.get("scope"))))
+    # **理由写成人话**：用户 2026-12-14 明确「生产环境下的定稿是必须的，
+    # 但我更关注的是用户能否看懂」。原本文案是
+    #   「confirmed=False 确认人= 时间= 范围=」
+    # —— 那是给开发看的，用户看不出「我要做什么」。
+    # 现在改成：说清缺什么、找谁签、签完会怎样。
+    if ok19:
+        _r19 = ""
+    elif not HITL:
+        _r19 = "还没有定稿确认记录：业务定义、场景清单、流程图这三项需要业务定稿人确认后才能作为定稿"
+    else:
+        _miss = []
+        if st3.get("confirmed") is not True:
+            _miss.append("尚未确认")
+        if not str(st3.get("confirm_by") or "").strip():
+            _miss.append("缺确认人")
+        if not str(st3.get("confirmed_at") or "").strip():
+            _miss.append("缺确认时间")
+        if not (isinstance(st3.get("scope"), list) and st3.get("scope")):
+            _miss.append("缺确认范围")
+        _r19 = ("业务定义、场景清单、流程图这三项还没签完（%s）；"
+                "请业务定稿人确认后补齐，签完这一项即转为全通过"
+                % "、".join(_miss))
     add("定稿留痕", ok19, _r19)
 
     # 20-23 逐步定稿：角色职责/KCP/PPI/支撑文件四类产物，在 step3 已过的基础上逐步留痕（提示级，不阻断出稿）。

@@ -17,10 +17,49 @@ SIG_SCENE = {
     "cols":  ["序号", "流程场景名称"],
 }
 ACT_HDR = re.compile(r"^(\d{3})\s*(.*)$")
-SIG_ROLE = ["序号", "角色名称", "角色职责", "对应岗位/职位", "授权规则"]
-SIG_L5   = ["编号", "活动名称", "活动描述", "责任角色", "输入\n(对应BI表单）", "输出\n(对应BI表单）"]
-SIG_KPI  = ["序号", "指标名称", "指标定义", "设置目的", "目标值", "责任角色", "指标类型",
-            "计算公式", "适用范围", "统计频率", "统计维度", "度量单位", "指标成熟度", "数据来源"]
+# ── 模板契约层（架构预留，2026-12-14）────────────────────────────────
+# 现状：四个签名写死在这里 = 只认「内置模板」一种形态。
+# 目标（尚未实现，仅预留接口）：
+#   个人用户 —— 严格按**用户自己提供的流程文件模板**动态生成，用户间隔离；
+#   企业用户 —— 按**企业统一模板**生成，企业间隔离。
+# 做法：签名不再写死，改为从「当前生效的模板」读取；模板来源由
+#   `resolve_template()` 决定（默认 = 包内 assets/ 的内置模板）。
+# 现在只把常量收进一个可变契约对象，**行为与今天完全一致**：
+#   `DEFAULT_CONTRACT` 就是原来那四组签名，`TEMPLATE_CONTRACT` 默认指向它。
+# 将来接多租户时，只需在会话入口把 TEMPLATE_CONTRACT 换成从用户/企业模板
+#   解析出来的对象，下面所有读取点自动跟着走，不必再改判据与生成器。
+SIG_ROLE_DEFAULT = ["序号", "角色名称", "角色职责", "对应岗位/职位", "授权规则"]
+SIG_L5_DEFAULT   = ["编号", "活动名称", "活动描述", "责任角色", "输入\n(对应BI表单）", "输出\n(对应BI表单）"]
+SIG_KPI_DEFAULT  = ["序号", "指标名称", "指标定义", "设置目的", "目标值", "责任角色", "指标类型",
+                    "计算公式", "适用范围", "统计频率", "统计维度", "度量单位", "指标成熟度", "数据来源"]
+
+
+class TemplateContract:
+    """一份模板的列签名契约。
+
+    scope_id 预留租户/用户隔离标识：内置模板为空串；
+    将来个人模板填 user:<id>、企业模板填 org:<id>，用于防止串用。
+    """
+
+    def __init__(self, role=None, l5=None, kpi=None, scene=None, scope_id=""):
+        self.role = list(role or SIG_ROLE_DEFAULT)
+        self.l5 = list(l5 or SIG_L5_DEFAULT)
+        self.kpi = list(kpi or SIG_KPI_DEFAULT)
+        self.scene = dict(scene or SIG_SCENE)
+        self.scope_id = scope_id
+
+    def signature_of(self, kind):
+        return {"role": self.role, "l5": self.l5, "kpi": self.kpi,
+                "scene": self.scene}.get(kind)
+
+
+# 当前生效契约。多租户接入前恒为内置模板。
+TEMPLATE_CONTRACT = TemplateContract()
+
+# 兼容旧名：仍指向内置模板的签名（保持既有调用点不变）
+SIG_ROLE = SIG_ROLE_DEFAULT
+SIG_L5 = SIG_L5_DEFAULT
+SIG_KPI = SIG_KPI_DEFAULT
 
 def norm(s):
     return re.sub(r"\s+", "", str(s or ""))

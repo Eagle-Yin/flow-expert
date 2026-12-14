@@ -342,16 +342,11 @@ _r = _p31.add_run("• "); set_run(_r, 10)
 #   「本流程共 N 个场景，按 L5 活动逐项标注是否涉及，明细见 <链接>：<备注>」
 # 两条产出口径不一致：在线/回复里看得到说明，docx 正文里看不到 ——
 # 评审人拿到 docx 只看到一个光秃秃的链接，不知道有几个场景、表里有什么。
-if _sc.get("count"):
-    _pre = _p31.add_run("本流程共 %s 个场景，按 L5 活动逐项标注是否涉及，明细见 " % _sc["count"])
-    set_run(_pre, 10)
+# **只给短链接，不写任何概述句**（用户 2026-12-14 明确要求）。
+# 此前这里是「本流程共 N 个场景，按 L5 活动逐项标注是否涉及，明细见 <链接>：<备注>」，
+# 用户要求删掉整段描述——概述是噪音，评审人点链接就看到全部内容。
+# 形式：无序列（• ）+ 短链接，与模板一致。
 hyperlink(_p31, _sc["url"], "%s流程场景清单" % STREAM, size=10)
-if _sc.get("note"):
-    _post = _p31.add_run("：%s。" % str(_sc["note"]).rstrip("。"))
-    set_run(_post, 10)
-else:
-    _post = _p31.add_run("。")
-    set_run(_post, 10)
 
 new_section(doc, landscape=True)
 heading(doc, "3.2 业务流程设计图", level=2)
@@ -556,47 +551,19 @@ _r = _p71.add_run("• "); set_run(_r, 10)
 #   「> 版本以「文件说明」页登记为准。」
 # 两条产出口径不一致：评审人拿到 docx 只看到一个链接，
 # 不知道表里有哪些子表、也不知道该以哪一页的版本为准。
-if _sf.get("note"):
-    _pre7 = _p71.add_run("明细见 ")
-    set_run(_pre7, 10)
+# **只给短链接，不写概述、不写版本提示**（用户 2026-12-14 明确要求）。
+# 此前是「明细见 <链接>：含文件说明、BI清单…四个子表」+「版本以「文件说明」页登记为准」，
+# 用户要求删掉整段描述：点链接就能看到子表与版本，正文重复一遍是噪音。
 hyperlink(_p71, _sf["url"], "%s流程支撑文件" % STREAM, size=10)
-if _sf.get("note"):
-    _post7 = _p71.add_run("：%s。" % str(_sf["note"]).rstrip("。"))
-    set_run(_post7, 10)
-else:
-    _post7 = _p71.add_run("。")
-    set_run(_post7, 10)
-_p71n = doc.add_paragraph()
-_p71n.paragraph_format.left_indent = Pt(12)
-_rn = _p71n.add_run("版本以「文件说明」页登记为准。")
-set_run(_rn, 9)
 heading(doc, "7.2 制度支撑文件", level=2)
 for n in CFG.get("institution_files") or []:      # 按兵哥口径留空：暂时不列制度文件
     para(doc, f"· {n}", size=10)
 
-# 质量提示章节：把校验发现的问题**写进文档**，而不是让它们变成「不出稿」。
-# 位置放在正文最后，不干扰七段结构的定稿要求。
-if ADVISORY:
-    new_section(doc)
-    # 用**加粗正文**而非一级标题：七段结构是定稿要求，
-    # 附录若占用一级标题会让「一级标题应为 7 个」的判据失败。
-    _ah = doc.add_paragraph()
-    _ar = _ah.add_run("附：质量提示（不影响本稿可用性）")
-    set_run(_ar, 12, bold=True)
-    _ah.paragraph_format.space_before = Pt(6)
-    _ah.paragraph_format.space_after = Pt(6)
-    para(doc, "以下问题由引擎在出稿时检出。本稿已按现有数据完整产出，可直接评审；"
-              "建议按提示逐条调整数据后重出一次。", indent=True)
-    _rows = [["环节", "问题"]]
-    for _a in ADVISORY:
-        for _it in _a["items"]:
-            _rows.append([_a["kind"], _it])
-    _t = table(doc, rows=len(_rows), cols=2, widths_cm=[4.0, 21.0])
-    for _c, _h in enumerate(("环节", "问题")):
-        cell_text(_t.cell(0, _c), _h, 9, True, True, True, valign="center")
-    for _r in range(1, len(_rows)):
-        cell_text(_t.cell(_r, 0), _rows[_r][0], 9, valign=VALIGN_KCP)
-        cell_text(_t.cell(_r, 1), _rows[_r][1], 9, valign=VALIGN_KCP)
+# **不设附录章节**（用户 2026-12-14 明确要求）。
+# 原「附：质量提示（不影响本稿可用性）」整段删除 —— 文档正文只留七段结构。
+# 质量提示**不丢**：仍由本脚本以 advisory/advisory_count 写进 stdout JSON，
+# 由 doc_publish 转成交付回复里的「待澄清／确认」，用户照样看得到，
+# 只是不再在文档末尾堆一张表。
 
 out = sys.argv[sys.argv.index("-o") + 1] if "-o" in sys.argv else str(data_dir("rendered") / (STREAM + "流程文件.docx"))
 Path(out).parent.mkdir(parents=True, exist_ok=True)

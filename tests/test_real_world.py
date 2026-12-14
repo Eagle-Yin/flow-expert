@@ -250,18 +250,24 @@ def r4_bad_kcp() -> tuple[bool, str]:
         if not out.exists():
             return False, "数据有问题时没出稿（rc=%d）：%s" % (rc, log[-260:])
         st = _structure(out)
-        # 必须有「质量提示」段落把问题写出来。
-        # 注意：它现在用**加粗正文**而非 Heading（避免占用一级标题、破坏七段结构），
-        # 所以要在全部段落文本里找，不能只在标题列表里找。
-        from docx import Document as _D
-        _doc = _D(str(out))
-        alltext = "\n".join(p.text for p in _doc.paragraphs)
-        if "质量提示" not in alltext:
-            return False, "出稿了但没把问题写进文档（缺「质量提示」段落）"
-        # 还要确认问题本身被写出来了（不是只有标题）
-        if "999" not in alltext and "L5" not in alltext:
-            return False, "有质量提示段落但没写出具体问题"
-        return True, "已出稿 %d 字节，含质量提示段落，表 %d" % (st["bytes"], st["tables"])
+        # **质量提示不进文档，改由交付回复承载**（用户 2026-12-14 明确要求
+        # 「不需要附录章节」）。所以这里不能再找文档里的「质量提示」段落 ——
+        # 那条判据守的是「问题有没有被写出来让用户看到」，
+        # 载体从「文档末尾附录」换成了「stdout 的 advisory + 交付回复的待澄清段」。
+        # 判据要跟着载体走，不能把旧载体当契约。
+        try:
+            _j = json.loads(log.strip().splitlines()[-1])
+        except Exception:
+            _j = {}
+        _adv = _j.get("advisory") or []
+        _adv_n = int(_j.get("advisory_count") or 0)
+        if _adv_n <= 0 or not _adv:
+            return False, "出稿了但没把问题报出来（advisory_count=%s）" % _adv_n
+        _items = [it for a in _adv for it in (a.get("items") or [])]
+        if not _items:
+            return False, "有 advisory 计数但没写出具体问题"
+        return True, "已出稿 %d 字节，报出 %d 条问题（%s），表 %d" % (
+            st["bytes"], _adv_n, (_items[0] or "")[:24], st["tables"])
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
