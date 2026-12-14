@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "27b8cfcc0b848fd01790ffe349879189f37c049d2c9e24e80022397442785cf7",
+  "surface_sha256": "2959cb7bc40a2a0342fa98056afc25dfe596a3a0b6eb9c4164f557c914b28766",
   "tools": [
     {
       "name": "capabilities",
@@ -14,7 +14,7 @@
     },
     {
       "name": "doc_build",
-      "description": "按固定七段结构生成流程文件 docx。\n\n**能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。\n数据有问题时照常出稿，并把问题写进文档末尾「质量提示」章节，\n同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、\n可供修订的载体；拒绝出稿等于让人无法开展工作。\n\n返回：{ok, docx, data:{counts:{场景,角色,L5,KPI}}, advisory_count, advisory[], note}。\n  **产物路径字段是 `docx`，不是 output。**（说明曾写成 output，模型照说明去取\n  会取到 None，进而误判「没产出」——实测踩过一次。）\n  ok=true 一定已产出 docx，且 docx 指向的文件确实存在；\n  advisory 非空表示数据有问题但稿已出，按提示修数据。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n",
+      "description": "按固定七段结构生成流程文件 docx。\n\n**能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。\n数据有问题时照常出稿，并把问题写进交付回复的「待澄清／确认」段，\n同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、\n可供修订的载体；拒绝出稿等于让人无法开展工作。\n\n返回：{ok, docx, data:{counts:{场景,角色,L5,KPI}}, advisory_count, advisory[], note}。\n  **产物路径字段是 `docx`，不是 output。**（说明曾写成 output，模型照说明去取\n  会取到 None，进而误判「没产出」——实测踩过一次。）\n  ok=true 一定已产出 docx，且 docx 指向的文件确实存在；\n  advisory 非空表示数据有问题但稿已出，按提示修数据。\n\noutput 缺省写到 output/<流程名>流程文件.docx（**文件名带流程名**）。\n",
       "input_schema": {
         "properties": {
           "output": {
