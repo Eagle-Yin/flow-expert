@@ -183,15 +183,42 @@ def check_support_fill():
          "出稿不自动刷新流程图插槽（figures 旧图会一直交付）",
          "render_docx 出稿前调引擎 flowgen 重渲现行 spec 并覆盖 figures/3.2*.png")
     import time as _t
+    import json as _json
+    # **按 meta.name 配对，不做笛卡尔积**。
+    # 历史缺陷：原实现是「每个 spec × 每个 fig」两两比对，
+    # figures/ 里有多个流程的图时会张冠李戴 ——
+    # 实测某流程的 spec 被拿去比另一条流程的图（A 条 spec 比 B 条的 png），
+    # 报「交付旧图」，而那张图根本不是这条流程的。
+    # 产品代码 render_docx 一直是按 meta.name 精确对位的（第 481 行），
+    # 这个判据没跟上，才出现误报。
+    _figs = {}
+    for _f in sorted((data_dir("figures")).glob("3.2*.png")):
+        if ".bak" in _f.name:
+            continue
+        _figs[_f.stem] = _f                      # 键：3.2-<name>
     for _spec in sorted((PKG / "spec").glob("*.json")):
         if ".bak" in _spec.name or _spec.name.startswith(("sandbox_", "_")):
             continue
-        for _fig in sorted((data_dir("figures")).glob("3.2*.png")):
-            if ".bak" in _fig.name:
-                continue
-            need(_fig.stat().st_mtime >= _spec.stat().st_mtime - 1, "E99",
-                 "流程图 %s 比现行 spec %s 旧（交付旧图）" % (_fig.name, _spec.name),
-                 "跑 python scripts/render_docx.py 让 _refresh_figure 重渲，或引擎 flowgen 手工重渲覆盖")
+        _nm = ""
+        try:
+            _nm = ((_json.loads(_spec.read_text(encoding="utf-8")).get("meta") or {}).get("name") or "")
+        except Exception:
+            _nm = ""
+        if not _nm:
+            continue
+        # 产品侧产物名 = "3.2-<meta.name>.png"；引擎可能带/不带「流程」后缀，
+        # 与 render_docx 第 444/484 行的兜底保持一致，做一次前缀匹配。
+        _fig = _figs.get("3.2-%s" % _nm)
+        if _fig is None:
+            for _k, _v in _figs.items():
+                if _k.startswith("3.2-%s" % _nm) or _nm.startswith(_k[4:]):
+                    _fig = _v
+                    break
+        if _fig is None:
+            continue                             # 该流程还没出图 —— 不是陈旧问题
+        need(_fig.stat().st_mtime >= _spec.stat().st_mtime - 1, "E99",
+             "流程图 %s 比它自己的 spec %s 旧（交付旧图）" % (_fig.name, _spec.name),
+             "跑 python scripts/render_docx.py 让 _refresh_figure 重渲，或引擎 flowgen 手工重渲覆盖")
     # 图-spec 对位（L6 教训机器化）：render_docx 选图必须按 spec meta.name 精确对位，
     # 不能用 glob 排序取 figs[0]——figures/ 里有多个流程的图时会张冠李戴（第四次飞书实测根因）。
     need("_fig_name" in r3 and "meta" in r3 and ".get(\"name\")" in r3, "E101",
