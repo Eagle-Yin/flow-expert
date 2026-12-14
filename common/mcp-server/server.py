@@ -611,6 +611,29 @@ def doc_publish(
     except Exception as e:
         return {"ok": False, "error": str(e)}
     res = be.publish(docx=docx, flow=flow, version=version, rebind=rebind)
+
+    # **发布后清掉 .build/ 里的临时 Word 稿**。
+    # 用户实测：要的是在线文档，却额外收到一份离线 Word。
+    # 根因：IM 渠道给 agent 挂了「登记文件即投递」的工具，本地只要还留着 docx，
+    # 模型一旦调用它，回合结束就会把文件发出去。
+    # 只清 doc_publish **自己现出的临时稿**，不动 output/ 下的产物 ——
+    # 那是 doc_build 的正式产出，也是 P-18/P-32/P-33 的检查对象
+    # （我第一版把 output/ 也删了，结果四条判据因「无产出 docx」而跳过或红）。
+    try:
+        _tmpdir = DATA / "output" / ".build"
+        _p = Path(docx)
+        if _p.exists() and _p.is_file() and _tmpdir in _p.parents:
+            _p.unlink()
+            res["local_docx"] = "deleted"
+        else:
+            res["local_docx"] = "kept(caller-supplied)"
+        try:
+            if _tmpdir.exists() and not any(_tmpdir.iterdir()):
+                _tmpdir.rmdir()
+        except Exception:
+            pass
+    except Exception as _e:
+        res["local_docx"] = "keep(%s)" % str(_e)[:40]
     res.setdefault("flow", flow)
     res.setdefault("version", version)
 
