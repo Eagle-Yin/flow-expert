@@ -2266,26 +2266,34 @@ def p33():
     txt31 = " ".join(sec31)
     txt71 = " ".join(sec71)
 
+    # **口径已反转**（用户 2026-12-14 明确要求）：
+    # 原来这里要求「3.1 写共 N 个场景 + 说明用法」「7.1 写版本以哪一页为准」，
+    # 用户现在的口径是「都删。不需要任何描述。方式就是无序列格式+短链接即可」。
+    # 所以判据从「必须有说明」反转为「必须**只有**链接、不得有说明」。
+    # 判据跟着用户口径走，不把旧文案当契约。
     if not sec31:
-        problems.append("3.1 节没有任何段落")
+        problems.append("3.1 节没有任何段落（应有一行「• <流程名>场景清单」超链接）")
     else:
-        # 链接文字本身形如「<流程名>场景清单」，只靠它是不够的
-        if not _re.search(r"\d+\s*个场景", txt31):
-            problems.append("3.1 没写「共 N 个场景」")
-        if "逐项标注" not in txt31:
-            problems.append("3.1 没说明场景表的用法")
+        for _bad in ("个场景", "逐项标注", "明细见", "含角色职责", "含 L5 说明"):
+            if _bad in txt31:
+                problems.append("3.1 仍有说明性文字「%s」（应只留无序列 + 短链接）" % _bad)
+                break
+        if "•" not in txt31:
+            problems.append("3.1 不是无序列形式（应以「• 」起头）")
 
     if not sec71:
-        problems.append("7.1 节没有任何段落")
+        problems.append("7.1 节没有任何段落（应有一行「• <流程名>支撑文件」超链接）")
     else:
-        if len(txt71) < 30:
-            problems.append("7.1 说明过短（只有链接文字？）")
-        if "版本以" not in txt71 and "登记为准" not in txt71:
-            problems.append("7.1 没写版本以哪一页为准")
+        for _bad in ("含文件说明", "四个子表", "版本以", "登记为准", "明细见"):
+            if _bad in txt71:
+                problems.append("7.1 仍有说明性文字「%s」（应只留无序列 + 短链接）" % _bad)
+                break
+        if "•" not in txt71:
+            problems.append("7.1 不是无序列形式（应以「• 」起头）")
 
     if problems:
         return False, "；".join(problems[:4])
-    return True, "3.1 与 7.1 的链接都带说明（3.1 %d 字 / 7.1 %d 字）" % (
+    return True, "3.1 与 7.1 均为无序列 + 短链接，无说明性文字（3.1 %d 字 / 7.1 %d 字）" % (
         len(txt31), len(txt71))
 
 
@@ -3698,7 +3706,7 @@ CHECKS = {
     "P-30": ("说明断言与字段名属实", p30),
     "P-31": ("参数承诺的取值属实", p31),
     "P-32": ("产物七章每章有内容", p32),
-    "P-33": ("引用链接必须带说明", p33),
+    "P-33": ("引用只留短链接无概述", p33),
     "P-34": ("单流程定位写进文档", p34),
     "P-35": ("与旧平台基准逐表对齐", p35),
     "P-36": ("自检分项与唯一源说清", p36),

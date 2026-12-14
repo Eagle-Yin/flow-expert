@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
   "tool_count": 17,
-  "surface_sha256": "2959cb7bc40a2a0342fa98056afc25dfe596a3a0b6eb9c4164f557c914b28766",
+  "surface_sha256": "dd006c8c860dd9a28bb38cf1eb85e5df2b032ee226aa490d82a910ea4f20ada9",
   "tools": [
     {
       "name": "capabilities",
@@ -36,7 +36,7 @@
     },
     {
       "name": "doc_publish",
-      "description": "发交付：一条流程绑定一个渠道。docx 留空则现场出稿。\n\nbackend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。\n同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。\n\n**失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**\n常见的 stage：\n  · advisory   —— 稿件已产出但有质量提示（数据不一致等），提示已写入文档末尾。\n                  这不是失败，照常用稿即可；按提示修数据后重出更干净。\n                  要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。\n  · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据\n  · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate\n返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。\n\n返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端\n是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源\nreferences/reply-template.md），模型把 reply_md 原文照发给用户即可，不增\n删改一个字、不自编散文。\n",
+      "description": "发交付：一条流程绑定一个渠道。docx 留空则现场出稿。\n\nbackend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。\n同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。\n\n**失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**\n常见的 stage：\n  · advisory   —— 稿件已产出但有质量提示（数据不一致等），提示已放进交付回复的「待澄清／确认」段。\n                  这不是失败，照常用稿即可；按提示修数据后重出更干净。\n                  要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。\n  · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据\n  · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate\n返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。\n\n返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端\n是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源\nreferences/reply-template.md），模型把 reply_md 原文照发给用户即可，不增\n删改一个字、不自编散文。\n",
       "input_schema": {
         "properties": {
           "docx": {

@@ -438,7 +438,7 @@ def doc_build(
     n = data.get("advisory_count") or 0
     res["advisory_count"] = n
     res["advisory"] = data.get("advisory") or []
-    res["note"] = ("稿件已生成%s" % ("；有 %d 条质量提示，已写入文档末尾" % n if n else ""))
+    res["note"] = ("稿件已生成%s" % ("；有 %d 条质量提示，已放进交付回复的「待澄清／确认」段" % n if n else ""))
     return res
 
 
@@ -557,7 +557,7 @@ def doc_publish(
 
     **失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**
     常见的 stage：
-      · advisory   —— 稿件已产出但有质量提示（数据不一致等），提示已写入文档末尾。
+      · advisory   —— 稿件已产出但有质量提示（数据不一致等），提示已放进交付回复的「待澄清／确认」段。
                       这不是失败，照常用稿即可；按提示修数据后重出更干净。
                       要由**人**把 data/hitl_state.json 的 step3_confirmed 置 true。
       · figure     —— 图与活动说明对不上（编号/泳道/下游出处），按 issues 修数据
