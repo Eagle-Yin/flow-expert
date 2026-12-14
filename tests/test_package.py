@@ -2584,32 +2584,39 @@ def p38():
     s_main = src_dir / "SKILL.md"
     i_main = inst_dir / "SKILL.md"
 
-    def _strip_sop(text: str) -> str:
-        """去掉 ai-assistant-sop 注入的整块挂载，而不只是 `> ` 行。
+    def _strip_sop(text: str, allow_titles=None) -> str:
+        """去掉 ai-assistant-sop 注入的整块挂载。
 
-        实测：注入块长这样（不是每行都以 `> ` 开头）
-            ## 〇之前、沙箱实测门禁（**压过本技能一切条款，含最高原则**）
+        块长这样（**不是每行都以 `> ` 开头**）：
+            ## 收敛归一（工具面不许两套走法）
+            > 判定标准：……
+            **判据**：`……`，四层皆唯一才 PASS。
+            ## 〇之前、沙箱实测门禁（**压过本技能一切条款**）
             > 全局规定：……
             **证据四项缺一不可**：……
-            **与「工具是唯一执行面」的关系**：……
             ---
-        只删 `> ` 行会剩下标题和两段正文，行数 139 vs 130，被判成不一致。
-        **按整块删**：从「## 〇之前、」或「## 〇、」开头，
-        删到下一个 `## ` 标题或文件结束（含末尾的 `---`）。
+
+        历史教训（三次）：
+          1 只删 `> ` 行 —— 标题与正文都留下，行数对不上
+          2 按「沙箱实测门禁 / ## 〇」硬编码 —— SOP 系统新加了「收敛归一」块就漏了，
+            而且「## 〇」还会误删唯一源自己的「## 〇、最高原则」
+          3 现在改为：**凡是 allow_titles（唯一源的二级标题集合）之外的二级标题，
+            连同它下面直到下一个二级标题的内容整块丢弃**。
+            这样 SOP 加多少块都不用手改判据，也不会误删源自身的章节。
         """
         lines_all = text.splitlines()
         keep = []
         skipping = False
         for ln in lines_all:
             s = ln.strip()
-            if s.startswith("## ") and ("沙箱实测门禁" in s or s.startswith("## 〇")):
-                skipping = True
+            if s.startswith("## "):
+                if allow_titles is not None and s[3:].strip() not in allow_titles:
+                    skipping = True          # 源里没有的章节 = SOP 注入块
+                    continue
+                skipping = False
+                keep.append(ln)
                 continue
             if skipping:
-                # 遇到下一个二级标题才停（`---` 分隔符属于本块，一并吃掉）
-                if s.startswith("## ") and "沙箱实测门禁" not in s and not s.startswith("## 〇"):
-                    skipping = False
-                    keep.append(ln)
                 continue
             keep.append(ln)
         # 去掉因删行产生的连续空行
@@ -2627,8 +2634,11 @@ def p38():
     if not i_main.exists():
         problems.append("安装位缺 SKILL.md")
     else:
-        s_txt = _strip_sop(s_main.read_text(encoding="utf-8", errors="replace"))
-        i_txt = _strip_sop(i_main.read_text(encoding="utf-8", errors="replace"))
+        _s_raw = s_main.read_text(encoding="utf-8", errors="replace")
+        _src_titles = {ln.strip()[3:].strip() for ln in _s_raw.splitlines()
+                       if ln.strip().startswith("## ")}
+        s_txt = _strip_sop(_s_raw, _src_titles)
+        i_txt = _strip_sop(i_main.read_text(encoding="utf-8", errors="replace"), _src_titles)
         if s_txt != i_txt:
             # 给出可定位的差异位置
             _sl = s_txt.splitlines()
