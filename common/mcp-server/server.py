@@ -417,7 +417,7 @@ def doc_build(
     """按固定七段结构生成流程文件 docx。
 
     **能出就出，问题随稿走**：本工具不会因数据不一致而拒绝产出。
-    数据有问题时照常出稿，并把问题写进文档末尾「质量提示」章节，
+    数据有问题时照常出稿，并把问题写进交付回复的「待澄清／确认」段，
     同时在返回值的 `advisory` 里逐条列出。理由：文档是可供评审、
     可供修订的载体；拒绝出稿等于让人无法开展工作。
 
@@ -880,7 +880,26 @@ def _measure_facts() -> dict:
     else:
         figure["reason"] = "图形目录不存在"
 
-    return {"spec": spec, "figure": figure,
+    # 形态事实（格式自检段要报「七段 N / 表 N / 图 N」）。
+    # 用户 2026-12-14 明确这一段**只管格式与数量、不管内容**，
+    # 所以这里量的就是这三样；量不到就留 None，渲染端会略过而不编数字。
+    fmt = {"heads": None, "tables": None, "images": None}
+    try:
+        # 产出 docx 的规范路径与 doc_build 一致：DATA/output/<流程名>流程文件.docx
+        _dx = DATA / "output" / ("%s流程文件.docx" % _flow_name(""))
+        if _dx.exists():
+            from docx import Document as _Doc
+            _d = _Doc(str(_dx))
+            _h1 = sum(1 for p in _d.paragraphs
+                      if ("Heading 1" in (p.style.name or "")
+                          or "标题 1" in (p.style.name or ""))
+                      and p.text.strip())
+            fmt = {"heads": _h1, "tables": len(_d.tables),
+                   "images": len(_d.inline_shapes)}
+    except Exception:
+        pass
+
+    return {"spec": spec, "figure": figure, "format": fmt,
             "sources": {"spec_check": "spec_check.py", "flowaudit": "flowaudit.py",
                         "engine": _engine_version()}}
 
@@ -1151,8 +1170,10 @@ def prepare_status() -> dict:
     ready = True
     advices = blockers           # 这里不再是「阻断」，而是「提示」
     if advices:
+        # **别再提「文档末尾质量提示章节」**：附录已按用户要求删除，
+        # 问题改由交付回复的「待澄清／确认」段承载。文案跟着事实走。
         next_action = ("现在就能 doc_build / doc_publish：稿子会照常产出，"
-                       "并把下列 %d 条写入文档末尾「质量提示」章节；"
+                       "并把下列 %d 条写进交付回复的「待澄清／确认」段；"
                        "想先修再出也可以：%s" % (len(advices), advices[0]["step"]))
         stage = "advisory"
     else:
