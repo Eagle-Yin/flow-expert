@@ -85,6 +85,40 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
         if not ch and not cl and not cf:
             continue
         head = ("%s：" % ch) if ch else ""
+        # **确认类事项必须有六要素**（用户明确要求）：
+        #   ①确认内容（交付件）②确认标准 ③确认时长 ④注意事项
+        #   ⑤下一步（确认会如何）⑥不确认会如何
+        # 只写一句话「需确认：xxx」时，用户不知道要签什么、签完怎样、不签又怎样。
+        # 六要素放在 item["details"] 里（dict），有就展开成子条目，没有退回一句话。
+        det = item.get("details") if isinstance(item, dict) else None
+        if isinstance(det, dict) and any(det.get(k) for k in
+                                         ("deliverable", "standard", "window",
+                                          "cautions", "if_confirmed", "if_not_confirmed")):
+            if ch:
+                lines.append("• %s" % ch)
+            else:
+                lines.append("• **以下事项需要您确认**")
+            _dl = det.get("deliverable")
+            if _dl:
+                _items = _dl if isinstance(_dl, (list, tuple)) else [_dl]
+                lines.append("  · **确认内容（交付件）**：")
+                for _x in _items:
+                    lines.append("    - %s" % _as_text(_x).replace("\n", " "))
+            if det.get("standard"):
+                lines.append("  · **确认标准**：%s" % _as_text(det["standard"]).replace("\n", " "))
+            if det.get("window"):
+                lines.append("  · **确认时长**：%s" % _as_text(det["window"]).replace("\n", " "))
+            _ca = det.get("cautions")
+            if _ca:
+                _citems = _ca if isinstance(_ca, (list, tuple)) else [_ca]
+                lines.append("  · **注意事项**：")
+                for _x in _citems:
+                    lines.append("    - %s" % _as_text(_x).replace("\n", " "))
+            if det.get("if_confirmed"):
+                lines.append("  · **确认后**：%s" % _as_text(det["if_confirmed"]).replace("\n", " "))
+            if det.get("if_not_confirmed"):
+                lines.append("  · **不确认**：%s" % _as_text(det["if_not_confirmed"]).replace("\n", " "))
+            continue
         parts = []
         if cl:
             parts.append("需澄清：%s" % cl)

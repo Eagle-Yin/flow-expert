@@ -2435,7 +2435,12 @@ def p36():
         return False, "reply_render 实调失败：%s" % str(e)[:80]
 
     md = r.get("reply_md") or ""
-    line = next((ln for ln in md.splitlines() if "规范自检" in ln), "")
+    # 自检行以段标**开头**（reply_render.SEC_SELFCHECK = "规范自检："）。
+    # 历史缺陷：这里写 `if "规范自检" in ln`，只要某行提到这四个字就算 ——
+    # 实测「待确认」六要素里有一句「规范自检从 N-1 转为全通过」，
+    # 那句话被误当成自检行，于是 P-36 判红，而真正的自检行根本没被检查。
+    line = next((ln for ln in md.splitlines()
+                 if ln.strip().startswith("规范自检")), "")
     if not line:
         problems.append("回复里没有规范自检行")
     else:

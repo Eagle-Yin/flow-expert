@@ -773,12 +773,51 @@ def _load_reply_note() -> dict:
 
 def _note_for(flow: str) -> dict:
     note = _load_reply_note()
+    base = {}
     if isinstance(note, dict) and flow in note and isinstance(note[flow], dict):
-        return note[flow]
-    # 兼容旧版全局结构：summary/pending 直接挂顶层
-    if isinstance(note, dict) and ("summary" in note or "pending" in note):
-        return note
-    return {}
+        base = dict(note[flow])
+    elif isinstance(note, dict) and ("summary" in note or "pending" in note):
+        base = dict(note)
+
+    # **把「需要人确认」的事项从 prepare_status 接进交付回复**。
+    # 历史缺陷：定稿留痕只在 prepare_status 的 blockers 里出现，
+    # 回复正文压根没提 —— 用户在交付消息里只看到「spec 23/24」一句减分，
+    # 不知道要签什么、签完怎样、不签又怎样。用户明确要求：
+    # 凡需用户确认的内容，必须显著地结构化专项告知（六要素）。
+    try:
+        def _astext(x):
+            return "" if x is None else str(x).strip()
+
+        st = prepare_status()
+        pend = list(base.get("pending") or [])
+        have = {(p.get("chapter") if isinstance(p, dict) else str(p)) for p in pend}
+        # **字段名是 advisories，不是 blockers** —— prepare_status 的 return 里
+        # 返回的是 `"advisories": advices`（历史更名，注释里还叫 blockers）。
+        # 我第一版读 blockers，于是永远读到空列表、六要素一条都进不了回复。
+        # 两个都读，哪个有内容用哪个，避免以后再被改名打断。
+        for b in ((st.get("advisories") or []) + (st.get("blockers") or [])):
+            if not isinstance(b, dict) or b.get("owner") != "human":
+                continue
+            ch = _astext(b.get("step")) or "需人工确认"
+            if ch in have:
+                continue
+            item = {"chapter": ch}
+            if b.get("confirm"):
+                item["details"] = b["confirm"]
+            elif b.get("what"):
+                item["confirm"] = _astext(b.get("what"))
+            else:
+                continue
+            pend.append(item)
+            have.add(ch)
+        base["pending"] = pend
+    except Exception as _e:
+        # **不许静默吞**：第一版这里写 `except Exception: pass`，
+        # 而里面用的 `_t()` 在 server.py 里根本不存在（NameError），
+        # 于是整段被吞、六要素一条都进不了回复，而外面看起来一切正常。
+        # 现在把失败原因挂到 note 上，渲染时能看见，排查不用再猜。
+        base.setdefault("_pending_error", "%s: %s" % (type(_e).__name__, str(_e)[:120]))
+    return base
 
 
 def _note_texts(flow: str) -> list[str]:
@@ -1025,6 +1064,11 @@ def prepare_status() -> dict:
     s3_ok = bool(isinstance(s3, dict) and s3.get("confirmed") is True)
     checks["step3_confirmed"] = s3_ok
     if not s3_ok:
+        # **human owner 的阻塞项必须带「确认六要素」**，不能只给一句红字。
+        # 用户明确要求：凡是需要用户确认的内容，务必显著地结构化专项告知 ——
+        # ①确认内容（交付件）②确认标准 ③确认时长 ④注意事项
+        # ⑤下一步（确认会如何）⑥不确认会如何。
+        # 只写「step/what/fix」时，用户看不到「我要签什么、签完会怎样、不签会怎样」。
         blockers.append({
             "step": "第 3 步 定稿确认",
             "what": "口径尚未经业务定稿人书面确认（step3_confirmed=false）",
@@ -1032,6 +1076,34 @@ def prepare_status() -> dict:
             "fix": ("确认后把 data/hitl_state.json 的 step3_confirmed 置 "
                     "confirmed=true 并填 confirm_by / confirmed_at / scope，再重出一次"),
             "owner": "human",
+            "confirm": {
+                "deliverable": [
+                    "1、业务定义与适用范围（本流程是什么、边界在哪）",
+                    "3.1 流程场景清单（共几个场景、各自分支）",
+                    "3.2 业务流程设计图（泳道与走线顺序）",
+                ],
+                "standard": (
+                    "逐项核对：业务定义是否与实际口径一致且无越界；"
+                    "场景清单是否覆盖全部真实分支、无多余场景；"
+                    "流程图的活动顺序、责任泳道、触发与结束节点是否与实际一致。"
+                    "三项齐备且无异议即视为通过；有任一项要改则先改数据再重出。"
+                ),
+                "window": "建议 1 个工作日内；这三项是后面 KCP / PPI / RACI 的全部地基，越早定越省返工",
+                "cautions": [
+                    "确认后写 confirm_by（确认人）、confirmed_at（时间）、scope（确认范围），三项缺一不算留痕",
+                    "这三项一旦确认，后续章节会按它们展开；改动成本随进度递增",
+                    "确认的是「口径」，不是「文笔」——错别字、措辞可以在后面章节一并调整",
+                ],
+                "if_confirmed": (
+                    "稿件末尾不再标注「口径待确认」，规范自检从 N-1 转为全通过；"
+                    "可继续第 4-8 步（KCP / PPI / RACI / BI / SOP）并进入终审交付"
+                ),
+                "if_not_confirmed": (
+                    "仍可出稿评审（能出就出），但稿件末尾会持续标注「口径待确认」；"
+                    "第 4-8 步的产物视同建立在未确认口径之上，返工风险由业务承担；"
+                    "不能作为定稿交付给下游"
+                ),
+            },
         })
 
     # 2) 四表结构签名
