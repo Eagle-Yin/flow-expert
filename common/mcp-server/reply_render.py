@@ -118,10 +118,14 @@ def _group_by_chapter(items):
 def _collect_pending(raw):
     """把待澄清项统一成 [(章节, [行...])]。
 
-    一行一件事，**每条都写明属于哪一类**（用户口径）：
-      需澄清 / 需确认 / 建议 / 歧义
-    来源可以是：人在对话中要求的、直接动手改后 AI 调整的、
-    AI 建议的、不清楚不确认的、检查出前后歧义需调整的。
+    一行一件事，**按章节罗列**。来源可以是：
+      人在对话中要求的 / 直接动手改后 AI 调整的 / AI 建议的 /
+      不清楚不确认的 / 检查出前后歧义需调整的。
+
+    **不要在这里展开「确认标准 / 注意事项 / 确认后 / 不确认」这类长文本**。
+    用户 2026-12-14 明确：那是「我对用户说的确认请求」的格式，
+    **不是流程专家产品交付回复的格式**。产品回复只按章节罗列问题本身，
+    一句话说清「哪个章节、什么问题、需要用户做什么」即可。
     """
     order, bucket = [], {}
     for it in raw:
@@ -131,36 +135,11 @@ def _collect_pending(raw):
             ch = _as_text(it.get("chapter"))
             cl = _as_text(it.get("clarify"))
             cf = _as_text(it.get("confirm"))
-        # 六要素（确认类）：展开成带类型的多行
-        det = it.get("details") if isinstance(it, dict) else None
         rows = []
-        if isinstance(det, dict) and any(det.get(k) for k in
-                                         ("deliverable", "standard", "window",
-                                          "cautions", "if_confirmed", "if_not_confirmed")):
-            _dl = det.get("deliverable")
-            if _dl:
-                _its = _dl if isinstance(_dl, (list, tuple)) else [_dl]
-                rows.append("需确认（交付件）：" + "；".join(
-                    _as_text(x).replace("\n", " ") for x in _its if _as_text(x)))
-            if det.get("standard"):
-                rows.append("确认标准：%s" % _as_text(det["standard"]).replace("\n", " "))
-            if det.get("window"):
-                rows.append("确认时长：%s" % _as_text(det["window"]).replace("\n", " "))
-            _ca = det.get("cautions")
-            if _ca:
-                _its = _ca if isinstance(_ca, (list, tuple)) else [_ca]
-                for x in _its:
-                    if _as_text(x):
-                        rows.append("注意事项：%s" % _as_text(x).replace("\n", " "))
-            if det.get("if_confirmed"):
-                rows.append("确认后：%s" % _as_text(det["if_confirmed"]).replace("\n", " "))
-            if det.get("if_not_confirmed"):
-                rows.append("不确认：%s" % _as_text(det["if_not_confirmed"]).replace("\n", " "))
-        else:
-            if cl:
-                rows.append("需澄清：%s" % cl.replace("\n", " "))
-            if cf:
-                rows.append("需确认：%s" % cf.replace("\n", " "))
+        if cl:
+            rows.append("需澄清：%s" % cl.replace("\n", " "))
+        if cf:
+            rows.append("需确认：%s" % cf.replace("\n", " "))
         if not rows:
             continue
         if ch not in bucket:
@@ -195,8 +174,24 @@ def _selfcheck_line(facts: dict) -> str:
 
     total = int(spec.get("total") or 0)
     passed = int(spec.get("passed") or 0)
-    fails = [f for f in (spec.get("fails") or [])
-             if _as_text((f or {}).get("item") if isinstance(f, dict) else f)]
+    # **定稿留痕类不属于格式自检**（用户 2026-12-14 口径）：
+    # spec_check 24 条里 19-23 是流程问题（定稿留痕/RACI/KCP/PPI/支撑文件留痕），
+    # 它们该出现在「❓ 待澄清／确认」段，不是格式自检的扣分项。
+    # 历史缺陷：全算进来，于是末尾挂「🔴 待补：定稿留痕」，
+    # 而待澄清段已经说过一遍 —— 用户看到两处重复。
+    _HITL = ("定稿留痕", "RACI", "KCP 定稿", "PPI 定稿", "支撑文件（BI/L6/规则）定稿")
+    _raw_fails = [f for f in (spec.get("fails") or [])
+                  if _as_text((f or {}).get("item") if isinstance(f, dict) else f)]
+    fails = []
+    for _f in _raw_fails:
+        _nm = _as_text(_f.get("item") if isinstance(_f, dict) else _f)
+        if any(_k in _nm for _k in _HITL):
+            continue
+        fails.append(_f)
+    _hitl_n = len(_raw_fails) - len(fails)
+    # 分母同步扣掉这 5 条，否则百分比永远差着
+    total = max(0, total - (5 if total >= 24 else 0))
+    passed = max(0, passed - ((5 if int(spec.get("total") or 0) >= 24 else 0) - _hitl_n))
     fpass = fig.get("pass")
     ftotal = (int(fpass or 0) + int(fig.get("fail") or 0)) if fpass is not None else 0
 
