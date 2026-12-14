@@ -545,6 +545,15 @@ def r9_reply_shape() -> tuple[bool, str]:
                     _sh.copy2(f, tmp / "spec" / f.name)
             for f in (DEPLOY / "figures").glob("*.png"):
                 _sh.copy2(f, tmp / "figures" / f.name)
+            # **凭证也要带上**：交付形态收敛为在线文档后，doc_publish 走在线后端，
+            # 它要读 .env 里的应用凭证。不带的话子进程会 KeyError: FEISHU_APP_ID，
+            # 看起来像「doc_publish 未成功」，其实是测试环境缺凭证。
+            # （用本地文件后端时不需要凭证，所以这条以前没暴露。）
+            for _ef in (DEPLOY / ".env", Path.home() / ".dsh" / "skills"
+                        / "process-expert" / ".env"):
+                if _ef.exists():
+                    _sh.copy2(_ef, tmp / ".env")
+                    break
 
         code = (
             "import sys,json;"
@@ -565,7 +574,10 @@ def r9_reply_shape() -> tuple[bool, str]:
         except Exception:
             return False, "子进程调用失败：%s" % ((r.stdout or "") + (r.stderr or ""))[-160:]
         if not d.get("ok"):
-            return False, "doc_publish 未成功"
+            # **把失败原因带出来**：原来只说「未成功」，排查时看不出
+            # 是前置闸门、后端不可用还是凭证问题，只能重跑一次手工复现。
+            return False, "doc_publish 未成功：%s" % (
+                (d.get("error") or d.get("err") or d) if not isinstance(d, str) else d)
         md = d.get("md") or ""
         if not md:
             return False, "reply_md 为空"
