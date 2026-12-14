@@ -81,7 +81,7 @@ def _require_env() -> None:
     if miss:
         raise RuntimeError(
             "缺少在线文档凭证 %s。请在宿主工作区放一个 .env（由 host_paths.env_candidates() "
-            "给出候选位置），或改用本地交付后端（backend=localfs）。" % ", ".join(miss))
+            "给出候选位置）。交付形态只有在线文档一种。" % ", ".join(miss))
 
 
 def tok() -> str:

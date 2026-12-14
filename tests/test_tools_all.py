@@ -119,10 +119,13 @@ def _check(name: str, r) -> tuple[bool, str]:
 
 
 def _check_backends() -> list[dict]:
-    """交付后端全量实测：localfs 与 feishu 都要真跑一次。
+    """交付后端全量实测：在线文档后端必须可实例化且实现了 publish。
 
-    为什么单独测：doc_publish 默认走 localfs，feishu 后端**从未被真正调用**。
-    实测发现两个真实缺陷：
+    历史：曾经有两个后端（本地文件 + 在线文档），这里两个都真跑一次。
+    2026-12-14 按用户指令删除本地文件后端，只剩在线文档一种形态，
+    所以现在遍历 available()（恒为在线后端）逐个验，不再写死后端名。
+
+    这条判据当初抓到过两个真实缺陷：
       1 feishu.py 用 self.app/"scripts"/feishu_sync.py，而 doc_publish 传的是
         数据根——脚本实际在代码根，于是永远报「未安装」
       2 凭证从未落到 host_paths 能解析的位置，feishu_sync 读 FEISHU_APP_ID 直接 KeyError
@@ -181,7 +184,8 @@ def _doc_publish_isolated(srv_mod) -> dict:
         code = ("import sys,json;"
                 "sys.path.insert(0,%r);sys.path.insert(0,%r);"
                 "import server as s;"
-                "r=s.doc_publish(flow=s._flow_name(''),backend='localfs',rebind=True);"
+                # 本地文件后端已按用户指令删除，这里改用在线后端（唯一形态）。
+                "r=s.doc_publish(flow=s._flow_name(''),backend='feishu',rebind=True);"
                 "print(json.dumps(r,ensure_ascii=False,default=str))"
                 % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
         env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",

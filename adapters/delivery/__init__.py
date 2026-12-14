@@ -17,7 +17,14 @@ REGISTRY_NAME = "registry.json"
 # name -> backend class（由各后端模块导入时 self-register）
 _BACKENDS: dict[str, type] = {}
 # 内置后端模块名（首次 get_backend 时惰性导入，避免循环依赖）
-_BUILTIN = ("localfs", "feishu")
+# **localfs 已按用户指令删除**（2026-12-14）：交付只保留在线文档一种形态。
+# 用户原话：「简化要求，仅保留在线文档能力，不需要离线。」
+# 删除是硬闸，不得再加回 localfs，也不得留「改个值就能恢复」的开关；
+# 唯一恢复路径是用户明确要求恢复。
+_BUILTIN = ("feishu",)
+
+# 默认交付后端＝在线文档。本地文件后端已删除，不许再加回。
+DEFAULT_BACKEND = "feishu"
 
 
 def register(name: str, cls: type) -> None:
@@ -116,16 +123,13 @@ def get_backend(name: str, root: Path, app: Path):
         root = **代码根**：后端从这里找自己的脚本（如 scripts/xxx_sync.py）
         app  = **数据根**：产物、注册表、凭证都落在这里
 
-    两类后端需求不同，必须同时给到：
-        localfs  产物写 app/output/
-        在线后端  脚本从 root 找、token 落 app/data/
+    在线后端从 root 找脚本、token 落 app/data/ —— 两个参数都必须给对。
+    历史缺陷：曾把两个参数都传数据根，在线后端因此永远找不到脚本。
 
-    历史缺陷：曾把两个参数都传数据根，在线后端因此永远找不到脚本；
-    修了之后又把第一个参数改传代码根，导致 localfs 的产物落到代码根。
-    两个坑的根因都是「参数语义没写清」——所以这里写死在文档里。
+    默认后端**只留在线的**（2026-12-14 按用户指令删除本地文件后端）。
     """
     _ensure_builtin()
-    key = (name or "localfs").strip().lower()
+    key = (name or DEFAULT_BACKEND).strip().lower()
     cls = _BACKENDS.get(key)
     if cls is None:
         raise ValueError("未知交付后端: %r（可用: %s）"

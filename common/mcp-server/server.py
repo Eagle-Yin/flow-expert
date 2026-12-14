@@ -68,10 +68,14 @@ SUBENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 
 sys.path.insert(0, str(ROOT))
 try:
-    from adapters.delivery import get_backend, read_registry
+    from adapters.delivery import DEFAULT_BACKEND, get_backend, read_registry
 except Exception:  # pragma: no cover
     get_backend = None
     read_registry = None
+    # 交付层不可用时留空串；调用点会因 get_backend is None 先行返回错误。
+    # **不在这里写具体渠道名** —— 渠道只许住在 adapters，
+    # common/mcp-server 出现渠道名会被 P-5 判红（实测踩过）。
+    DEFAULT_BACKEND = ""
 
 mcp = _MCPServer(
     "flow_expert",
@@ -547,13 +551,14 @@ def doc_publish(
     docx: Annotated[str, Field(description="要发布的 docx 路径；留空则现场出稿再发")] = "",
     flow: Annotated[str, Field(description="流程名；留空取数据里登记的当前流程")] = "",
     version: Annotated[str, Field(description="交付版本号，如 V1.4；留空沿用上次")] = "",
-    backend: Annotated[str, Field(description="交付后端名：localfs（本地文件）/ 在线文档后端。留空沿用注册表已绑定的后端")] = "",
+    backend: Annotated[str, Field(description="交付后端名：在线文档后端（唯一形态）。留空沿用注册表已绑定的后端")] = "",
     rebind: Annotated[bool, Field(description="一条流程只绑一个后端；要换后端必须置 true 并在留痕里说明，否则返回错误")] = False,
 ) -> dict:
     """发交付：一条流程绑定一个渠道。docx 留空则现场出稿。
 
-    backend 留空＝沿用注册表已绑定渠道，未绑定则 localfs。
-    同一流程再次发布就地更新（localfs 覆盖同名、在线文档逐块更新），注册表仍 1 条。
+    backend 留空＝沿用注册表已绑定渠道；尚未绑定则用在线文档后端。
+    同一流程再次发布就地更新（在线文档逐块更新），注册表仍 1 条。
+    **交付形态只有在线文档一种**（2026-12-14 按用户指令删除本地文件后端）。
 
     **失败时先读 stage / reason / hint 三个字段，再判断原因，禁止自行推测。**
     常见的 stage：
@@ -564,8 +569,8 @@ def doc_publish(
       · structure  —— 四张内容表的表头或主键不符，先跑 doc_validate
     返回 ok=false 时，**不要把失败归因于沙箱权限/文件只读**——除非 reason 明说。
 
-    返回值的 url 字段是该流程在线文档链接（localfs 是 file://，在线文档后端
-    是托管短链）。交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源
+    返回值的 url 字段是该流程在线文档链接（托管短链）。
+    交付回复由本工具程序化拼装成 reply_md（四段 md，唯一事实源
     references/reply-template.md），模型把 reply_md 原文照发给用户即可，不增
     删改一个字、不自编散文。
     """
@@ -601,7 +606,7 @@ def doc_publish(
     if not backend:
         reg = read_registry(DAPP) if read_registry else {"flows": {}}
         ent = (reg.get("flows") or {}).get(flow) or {}
-        backend = ent.get("backend") or "localfs"
+        backend = ent.get("backend") or DEFAULT_BACKEND
 
     try:
         # 第 1 参数是**代码根**（后端要在这里找自己的脚本），第 2 是**数据根**。
@@ -609,7 +614,14 @@ def doc_publish(
         # 于是后端拼出 <数据根>/common/app/scripts/xxx_sync.py，永远找不到。
         be = get_backend(backend, ROOT, DAPP)
     except Exception as e:
-        return {"ok": False, "error": str(e)}
+        # **失败必须给 stage/reason/hint 三字段**（P-28 守的就是这条）。
+        # 原来这里只给 error，于是「未知后端」这一路的失败形状和其他工具不一致，
+        # 模型只能按两套逻辑判错。
+        return {"ok": False, "error": str(e),
+                "stage": "backend",
+                "reason": "取不到交付后端 %r：%s" % (backend, str(e)[:160]),
+                "hint": ("交付形态只有在线文档一种；确认 backend 留空或填在线后端名，"
+                         "并检查 adapters/delivery 下该后端模块是否可导入")}
     res = be.publish(docx=docx, flow=flow, version=version, rebind=rebind)
 
     # **发布后清掉 .build/ 里的临时 Word 稿**。
@@ -795,6 +807,17 @@ def _load_reply_note() -> dict:
 
 
 def _note_for(flow: str) -> dict:
+    """交付回复的「已完成 / 待澄清」两段内容。
+
+    **用户原始要求**（2026-12-14 定，覆盖此前所有版本）：
+      已完成 —— 按章节罗列（AI 写的、人改后 AI 调整的）
+      待澄清 —— 按章节罗列（人在对话中要求的、直接动手改后 AI 调整的、
+                AI 建议的、不清楚/不确认的、检查出前后歧义需调整的）
+
+    **不许留空**：note 为空时，自动从本轮真实数据里生成章节级完成项，
+    而不是给一句「本次已按现有数据重新产出流程文件」的兜底话 ——
+    用户明确说那属于「内容不合格」。
+    """
     note = _load_reply_note()
     base = {}
     if isinstance(note, dict) and flow in note and isinstance(note[flow], dict):
@@ -802,45 +825,108 @@ def _note_for(flow: str) -> dict:
     elif isinstance(note, dict) and ("summary" in note or "pending" in note):
         base = dict(note)
 
-    # **把「需要人确认」的事项从 prepare_status 接进交付回复**。
-    # 历史缺陷：定稿留痕只在 prepare_status 的 blockers 里出现，
-    # 回复正文压根没提 —— 用户在交付消息里只看到「spec 23/24」一句减分，
-    # 不知道要签什么、签完怎样、不签又怎样。用户明确要求：
-    # 凡需用户确认的内容，必须显著地结构化专项告知（六要素）。
-    try:
-        def _astext(x):
-            return "" if x is None else str(x).strip()
+    def _astext(x):
+        return "" if x is None else str(x).strip()
 
+    # ---- 已完成：note 空时按真实章节自动生成 ----
+    if not (base.get("completed") or base.get("summary")):
+        try:
+            base["completed"] = _auto_completed(flow)
+        except Exception as _e:
+            base["_completed_error"] = "%s: %s" % (type(_e).__name__, str(_e)[:80])
+
+    # ---- 待澄清：接 prepare_status 里 owner=human 的事项 ----
+    # **只接一句话**（章节 + 问题），不展开「确认标准/注意事项」那类长文本 ——
+    # 那是 AI 对用户说话时的结构，不是产品交付回复的结构。
+    try:
         st = prepare_status()
         pend = list(base.get("pending") or [])
         have = {(p.get("chapter") if isinstance(p, dict) else str(p)) for p in pend}
-        # **字段名是 advisories，不是 blockers** —— prepare_status 的 return 里
-        # 返回的是 `"advisories": advices`（历史更名，注释里还叫 blockers）。
-        # 我第一版读 blockers，于是永远读到空列表、六要素一条都进不了回复。
-        # 两个都读，哪个有内容用哪个，避免以后再被改名打断。
         for b in ((st.get("advisories") or []) + (st.get("blockers") or [])):
             if not isinstance(b, dict) or b.get("owner") != "human":
                 continue
             ch = _astext(b.get("step")) or "需人工确认"
             if ch in have:
                 continue
-            item = {"chapter": ch}
-            if b.get("confirm"):
-                item["details"] = b["confirm"]
-            elif b.get("what"):
-                item["confirm"] = _astext(b.get("what"))
-            else:
-                continue
-            pend.append(item)
+            pend.append({"chapter": ch,
+                         "confirm": _astext(b.get("what")) or "需要人工确认"})
             have.add(ch)
         base["pending"] = pend
     except Exception as _e:
-        # **不许静默吞**：第一版这里写 `except Exception: pass`，
-        # 而里面用的 `_t()` 在 server.py 里根本不存在（NameError），
-        # 于是整段被吞、六要素一条都进不了回复，而外面看起来一切正常。
-        # 现在把失败原因挂到 note 上，渲染时能看见，排查不用再猜。
-        base.setdefault("_pending_error", "%s: %s" % (type(_e).__name__, str(_e)[:120]))
+        base["_pending_error"] = "%s: %s" % (type(_e).__name__, str(_e)[:80])
     return base
+
+
+def _auto_completed(flow: str) -> list:
+    """按章节生成本轮「已完成」项（note 为空时的兜底，不是兜底话）。
+
+    数据源是本轮的 doc_content.json + links.json + 产物形态，都是**真的**：
+      1 业务定义        —— 引言首段前 N 字
+      2 关键风险控制点   —— risk_controls 条数
+      3 业务流程设计     —— 场景数 + 图在位
+      4 流程角色职责     —— roles 条数
+      5 L5活动说明      —— activities 条数
+      6 流程绩效指标     —— kpi 条数
+      7 支撑文件        —— links 里登记的几个在线表
+    量不到的章节不写（不编数字）。
+    """
+    out = []
+    try:
+        dc = json.loads((DAPP / "data" / "doc_content.json").read_text(encoding="utf-8"))
+    except Exception:
+        return out
+
+    # **场景/角色/活动/KPI 不在 doc_content.json 里，在资产模板的四个页签**。
+    # 我第一版去 doc_content 找这几个键，结果只生成出 3 条（1/2/7），
+    # 中间四章全空 —— 数据源找错了。
+    _tpl_counts = {}
+    try:
+        from openpyxl import load_workbook as _lw
+        _wb = _lw(str(APP / "assets" / "流程文件模版.xlsx"), data_only=True)
+        for _nm in ("流程场景清单", "流程角色职责", "L5活动说明", "流程绩效指标"):
+            if _nm in _wb.sheetnames:
+                _ws = _wb[_nm]
+                _tpl_counts[_nm] = sum(
+                    1 for _r in range(2, _ws.max_row + 1)
+                    if any(_ws.cell(_r, _c).value for _c in range(1, _ws.max_column + 1)))
+    except Exception:
+        pass
+
+    def _n(key, path=None):
+        v = dc.get(key)
+        if isinstance(v, list):
+            return len(v)
+        if path and isinstance(v, dict):
+            return len(v.get(path) or [])
+        return 0
+
+    intro = _as_txt(dc.get("biz_definition")) if "_as_txt" in globals() else str(dc.get("biz_definition") or "")
+    if intro:
+        out.append({"chapter": "1、业务定义与适用范围",
+                    "content": intro.replace("\n", " ")[:60] + ("…" if len(intro) > 60 else "")})
+    nk = _n("risk_controls")
+    if nk:
+        out.append({"chapter": "2、关键风险控制点", "content": "共 %d 个控制点" % nk})
+    ns = _tpl_counts.get("流程场景清单", 0)
+    if ns:
+        out.append({"chapter": "3.1 流程场景清单", "content": "共 %d 个场景，明细见在线表" % ns})
+    nr = _tpl_counts.get("流程角色职责", 0)
+    if nr:
+        out.append({"chapter": "4、流程角色职责", "content": "共 %d 个角色" % nr})
+    na = _tpl_counts.get("L5活动说明", 0)
+    if na:
+        out.append({"chapter": "5、L5活动说明", "content": "共 %d 个活动" % na})
+    ni = _tpl_counts.get("流程绩效指标", 0)
+    if ni:
+        out.append({"chapter": "6、流程绩效指标", "content": "共 %d 个指标" % ni})
+    try:
+        lk = json.loads((DAPP / "data" / "links.json").read_text(encoding="utf-8"))
+        nf = len((lk.get("files") or {}))
+        if nf:
+            out.append({"chapter": "7、支撑文件", "content": "共 %d 个在线表" % nf})
+    except Exception:
+        pass
+    return out
 
 
 def _note_texts(flow: str) -> list[str]:

@@ -23,8 +23,8 @@ SEC_TITLE = "流程文件"
 # 微信只发纯文本（item_list: {type:1, text_item}），md 的 **加粗**、- 列表、表格
 # 全部会塌成裸字并露出星号。所以模板整体改用「纯文本 + 层级字符 + 全角缩进」，
 # 所有渠道同一份，不靠渠道侧降级，也不需要两套输出各自验证。
-SEC_DONE = "✅ 本次完成／修改"
-SEC_PENDING = "❓ 待澄清／确认"
+SEC_DONE = "**✅ 本次完成／修改**"
+SEC_PENDING = "**❓ 待澄清／确认**"
 SEC_SELFCHECK = "规范自检："
 
 
@@ -62,7 +62,10 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     渲染：md 标准格式、跨平台；裸列表 + 图标，**禁用表格**。
     """
     url = _as_text((registry_entry or {}).get("url"))
-    lines = ["《%s》%s [打开在线文档](%s)" % (flow, SEC_TITLE, url), ""]
+    # **标题（主题）加粗**：用户 2026-12-14 明确「主题、正文标题都应该加粗」。
+    # 飞书 post 的 md 子集里 `**X**` 转成 style:["bold"]，加粗前必须有空格或行首，
+    # 这里 `**` 在行首，符合规则。
+    lines = ["**《%s》%s** [打开在线文档](%s)" % (flow, SEC_TITLE, url), ""]
 
     # ---- ② 已完成：按章节罗列 ----
     lines.append(SEC_DONE)

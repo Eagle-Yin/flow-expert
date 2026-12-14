@@ -112,7 +112,8 @@ def f2_render(tok, do_send: bool) -> list[dict]:
             # 历史缺陷：不带 rebind 时 doc_publish 直接失败（ok=false），
             # reply_md 为空，于是 F-2a/F-2b 报「0 字符 / 非 bullet」，
             # 看起来像产品坏了，实为调用方式不对。
-            "r=server.doc_publish(flow=server._flow_name(''),backend='localfs',rebind=True);"
+            # 本地文件后端已按用户指令删除，交付形态只剩在线文档。
+            "r=server.doc_publish(flow=server._flow_name(''),backend='feishu',rebind=True);"
             "print(json.dumps({'ok':r.get('ok'),'md':r.get('reply_md') or '',"
             "'sha':r.get('reply_md_sha256') or ''},ensure_ascii=False))"
             % (str(ROOT / "common" / "mcp-server"), str(ROOT)))

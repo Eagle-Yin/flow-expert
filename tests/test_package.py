@@ -323,34 +323,34 @@ def p5() -> str:
 
 # ---- P-6 二次发布就地更新，注册表仍 1 条 ------------------------------------
 def p6() -> str:
-    from adapters.delivery.localfs import LocalFS
-    from adapters.delivery import read_registry
+    """二次发布就地更新，注册表仍 1 条。
 
-    root = TMP / "pub_root"
+    2026-12-14：本地文件后端已按用户指令删除，这条改为直接验
+    **注册表层**的 bind 行为（同一流程两次 bind，第二次是 updated、
+    注册表仍 1 条）。测的是「一流程一条目」这条不变式，
+    与具体用哪个后端无关 —— 所以不再依赖任何后端实现。
+    """
+    from adapters.delivery import bind, read_registry
+
     app = TMP / "app_pub"
-    for d in (root, app):
-        if d.exists():
-            shutil.rmtree(d)
+    if app.exists():
+        shutil.rmtree(app)
     (app / "data").mkdir(parents=True)
 
-    src = TMP / "t.docx"
-    src.write_bytes(b"PK\x03\x04fake-docx")
-    be = LocalFS(root, app)
-    r1 = be.publish(str(src), "示例流程", "V1.0")
-    r2 = be.publish(str(src), "示例流程", "V1.1")
+    entry = {"doc": "d1", "url": "https://example.com/x", "version": "V1.0"}
+    r1 = bind(app, "示例流程", "feishu", dict(entry, version="V1.0"))
+    r2 = bind(app, "示例流程", "feishu", dict(entry, version="V1.1"))
 
     reg = read_registry(app)
-    # 产物落**数据根**（app/output），不是代码根（root/output）。
-    # localfs 曾用 self.root/output，导致产物落进开发仓库；已修为 self.app/output。
-    target = app / "output" / "示例流程流程文件.docx"
     ok = (
         r1.get("ok") and r2.get("ok")
         and r1.get("mode") == "created" and r2.get("mode") == "updated"
         and r2.get("registry_count") == 1 and len(reg["flows"]) == 1
-        and target.exists()
+        and reg["flows"]["示例流程"]["version"] == "V1.1"
     )
-    return ok, "modes=%s/%s registry=%s file=%s" % (
-        r1.get("mode"), r2.get("mode"), len(reg["flows"]), target.exists())
+    return ok, "modes=%s/%s registry=%s version=%s" % (
+        r1.get("mode"), r2.get("mode"), len(reg["flows"]),
+        reg["flows"].get("示例流程", {}).get("version"))
 
 
 # ---- P-7 技能同步一致（包内副本 vs 唯一源） ---------------------------------
@@ -879,7 +879,8 @@ def p14():
     # 直接 import 子模块名会报 "attempted relative import with no known parent"，
     # 那是调用方式不对，不是缺陷。
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-    _pkgs = ["adapters", "adapters.delivery", "adapters.delivery.localfs",
+    # adapters.delivery.localfs 已按用户指令删除，不再列入导入检查。
+    _pkgs = ["adapters", "adapters.delivery",
              "adapters.delivery.feishu", "adapters.assembly.verify"]
     _pkg_bad = []
     for mod in _pkgs:
@@ -1145,32 +1146,35 @@ def p18():
     problems = []
     _tmps = []
 
-    # 离线：output/ 根下必须有成品 docx，url 是 file://
-    r1, t1 = _pub("localfs"); _tmps.append(t1)
-    if not r1.get("ok"):
-        problems.append("localfs 发布失败：%s" % str(r1.get("err"))[:80])
-    else:
-        if not list((t1 / "output").glob("*.docx")):
-            problems.append("离线场景 output/ 下没有成品 docx")
-        if not str(r1.get("url") or "").startswith("file://"):
-            problems.append("离线场景 url 不是 file://")
-
-    # 在线：output/ 根下**不该**有成品 docx；url 是 https://
+    # **交付形态只有在线一种**（2026-12-14 按用户指令删除本地文件后端）。
+    # 本项改为验三件事：
+    #   1 在线发布成功，url 是 https://
+    #   2 output/ 根下**没有**离线成品（临时稿只许在 .build/）
+    #   3 本地文件后端必须真的不存在 —— 传 "localfs" 要报未知后端，
+    #     而不是悄悄退化成某种可用形态。删了就该删干净，不能留后门。
     r2, t2 = _pub("feishu"); _tmps.append(t2)
     if not r2.get("ok"):
-        problems.append("feishu 发布失败：%s" % str(r2.get("err"))[:80])
+        problems.append("在线发布失败：%s" % str(r2.get("err"))[:80])
     else:
         if list((t2 / "output").glob("*.docx")):
-            problems.append("在线场景 output/ 根下仍有离线成品（应只在 .build/）")
+            problems.append("output/ 根下仍有离线成品（临时稿应只在 .build/）")
         if not str(r2.get("url") or "").startswith("https://"):
-            problems.append("在线场景 url 不是 https://")
+            problems.append("url 不是 https://")
+
+    r1, t1 = _pub("localfs"); _tmps.append(t1)
+    if r1.get("ok"):
+        problems.append("本地文件后端仍可用（已按用户指令删除，不该能发布）")
+    else:
+        _err = str(r1.get("err") or "")
+        if "未知交付后端" not in _err:
+            problems.append("传 localfs 的报错不是「未知交付后端」：%s" % _err[:60])
 
     for _t in _tmps:
         _sh.rmtree(_t, ignore_errors=True)
 
     if problems:
         return False, "；".join(problems[:3])
-    return True, "离线产 docx 且 file://；在线不留离线成品且 https://"
+    return True, "只保留在线：发布成功 https://、output/ 无离线成品、localfs 已不可用"
 
 
 def p19():
@@ -1743,16 +1747,10 @@ def p28():
         return False, "载入 server 失败：%s" % str(e)[:80]
 
     flow = srv._flow_name("")
-    # 找一个与当前绑定**不同**的后端，制造必然的 rebind 冲突
-    reg_path = DEPLOY / "data" / "registry.json"
-    bound = ""
-    if reg_path.exists():
-        try:
-            reg = _j.loads(reg_path.read_text(encoding="utf-8"))
-            bound = ((reg.get("flows") or {}).get(flow) or {}).get("backend") or ""
-        except Exception:
-            pass
-    other = "localfs" if bound != "localfs" else "feishu"
+    # 交付形态已收敛为在线文档一种，原来「换后端制造 rebind 冲突」的做法不再成立。
+    # 改为传一个**必然不存在**的后端名，验同一件事：失败必须带 stage/reason/hint，
+    # 而不是抛异常或给裸 error。
+    other = "__p28_no_such_backend__"
 
     # `doc_publish` **会先出稿再发布**，即使最终因 rebind 冲突失败，
     # 产物也已经被重写了。而 P-32/P-33 要检查那份产物 ——
@@ -3847,6 +3845,79 @@ def p57():
     return True, "符合飞书 md 子集（加粗留空格/列表行首/无表格/段间空行）"
 
 
+def p58():
+    """P-58 交付回复：主题与正文标题都必须加粗；已完成必须按章节罗列。
+
+    用户 2026-12-14 原话：
+      「md 渲染上，主题、正文标题都应该加粗」
+      「已完成……按章节直接展示、概述，你为什么没有？」
+    两条都是**用户原始要求**，此前一直没做到：
+      · 只有章节名加了粗，标题与段标还是裸文字
+      · completed 为空时只给一句兜底话，七章内容一个字没有
+
+    本项验四件事：
+      1 首行（主题）含 **...**
+      2 两个段标（✅/❓）各自被 **...** 包住
+      3 章节行是「- **章节名**」形式（列表符号在粗体外）
+      4 已完成段至少有 3 个章节（不是一句兜底话）
+    """
+    import importlib
+    import sys as _sys
+    _mcp = str(ROOT / "common" / "mcp-server")
+    if _mcp not in _sys.path:
+        _sys.path.insert(0, _mcp)
+    if str(ROOT) not in _sys.path:
+        _sys.path.insert(0, str(ROOT))
+    try:
+        import server as _srv
+    except Exception as e:
+        return False, "载入 server 失败：%s" % str(e)[:60]
+    try:
+        md = (_srv.reply_render().get("reply_md") or "")
+    except Exception as e:
+        return False, "取 reply_md 失败：%s" % str(e)[:60]
+    if not md.strip():
+        return False, "reply_md 为空"
+
+    lines = md.splitlines()
+    problems = []
+
+    # 1 主题（首行）加粗
+    first = next((ln for ln in lines if ln.strip()), "")
+    if "**" not in first:
+        problems.append("主题（首行）没加粗：%r" % first[:36])
+
+    # 2 段标加粗
+    for mark in ("✅", "❓"):
+        hit = [ln for ln in lines if mark in ln]
+        if not hit:
+            problems.append("缺段标 %s" % mark)
+        elif not any("**" in ln for ln in hit):
+            problems.append("段标 %s 没加粗" % mark)
+
+    # 3 章节行形式：- **X**
+    _ch = [ln for ln in lines if ln.startswith("- **") and ln.rstrip().endswith("**")]
+    if len(_ch) < 3:
+        problems.append("加粗的章节行只有 %d 个（至少 3 个）" % len(_ch))
+
+    # 4 已完成段不能只有一句兜底话
+    try:
+        _i = next(n for n, ln in enumerate(lines) if "✅" in ln)
+        _j = next(n for n, ln in enumerate(lines) if "❓" in ln)
+        _body = [ln for ln in lines[_i + 1:_j] if ln.strip()]
+        if len(_body) < 3:
+            problems.append("已完成段只有 %d 行（应按章节罗列，至少 3 行）" % len(_body))
+        if any("本次已按现有数据重新产出流程文件" == ln.strip().lstrip("- ").strip()
+               for ln in _body):
+            problems.append("已完成段仍是兜底话，没有按章节罗列")
+    except StopIteration:
+        problems.append("找不到 ✅/❓ 段标，无法切分")
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "主题/段标/章节均加粗，已完成 %d 个章节行" % len(_ch)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3905,6 +3976,7 @@ CHECKS = {
     "P-55": ("统一验收入口可信", p55),
     "P-56": ("回复模板文档与实现同口径", p56),
     "P-57": ("回复符合飞书 md 子集", p57),
+    "P-58": ("主题与标题加粗、已完成按章节", p58),
 }
 
 def main() -> int:

@@ -550,7 +550,8 @@ def r9_reply_shape() -> tuple[bool, str]:
             "import sys,json;"
             "sys.path.insert(0,%r);sys.path.insert(0,%r);"
             "import server as s;"
-            "r=s.doc_publish(flow=s._flow_name(''),backend='localfs',rebind=True);"
+            # 本地文件后端已按用户指令删除，交付形态只剩在线文档。
+            "r=s.doc_publish(flow=s._flow_name(''),backend='feishu',rebind=True);"
             "print(json.dumps({'ok':r.get('ok'),'md':r.get('reply_md') or '',"
             "'sha':r.get('reply_md_sha256') or ''},ensure_ascii=False))"
             % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
