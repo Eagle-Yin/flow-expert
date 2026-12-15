@@ -331,9 +331,9 @@ def fill_from_xlsx(token, t, keep_template=False):
 
     if keep_template:
         # 模板（wiki）复制后 widths/表头样式已对 → **不动 widths/styles**。
-        # 但 **合并区必须换成 assets 的**：wiki 那份（干部转身 76 行/40 行）的
-        # 合并区按它自己的行分组，套在员工调动 31/18 行上就是错的
-        # （实测 V2c 得到 39/29 merges = 干部转身的分组）。
+        # 但 **合并区必须换成 assets 的**：wiki 模板那份的合并区按模板自己的行
+        # 分段（76/40 行）分好组，套到本流程 31/18 行的数据上就是错的
+        # （实测得到 39/29 merges = 模板原分组）。
         # 所以这里只做「unmerge 模板自带 → merge assets 的合并区」。
         from openpyxl import load_workbook as _lw
         _wbf = _lw(book)
