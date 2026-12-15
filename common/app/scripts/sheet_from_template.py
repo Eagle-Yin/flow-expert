@@ -376,6 +376,7 @@ def fill_from_xlsx(token, t, keep_template=False):
                     fmt["merged"] += 1
                 else:
                     print("合并 %s 失败：%s" % (mr, str(_r.get("msg"))[:70]), file=sys.stderr)
+        _prune_extra_dv(token, t, wb)   # 删掉 assets 里已没有的下拉(误设)
         _fill_down_blanks(token, t, wb)
         return {"filled": len(vr), "format": fmt}
 
@@ -726,9 +727,11 @@ def _fill_down_blanks(token, tabs, wb):
                 if any(m.min_row <= r <= m.max_row and m.min_col <= c <= m.max_col
                        for m in ws.merged_cells.ranges):
                     continue
-                # 取上方最近的非空值
+                # 取上方最近的非空值（**只在上方数据行里找，不许越过表头行 rr=1**）
+                # 2026-12-16 修：原来 range(r-1, 0, -1) 会走到 1 号行（表头），
+                # 把「编辑方式」这类表头文字填进了数据格 → 「编辑方式」成了第9列的值
                 up = None
-                for rr in range(r - 1, 0, -1):
+                for rr in range(r - 1, 1, -1):
                     v = ws.cell(rr, c).value
                     if v not in (None, ""):
                         up = v
@@ -759,3 +762,74 @@ def _push_empty_merges(token, tabs, wb, fmt):
     本函数留空：不再自己算合并。
     """
     return 0
+
+def _prune_extra_dv(token, tabs, wb):
+    """把线上 assets 里**没有**的下拉(DV)删掉（2026-12-16 用户「按下拉选项填值」的对症）。
+
+    实测：用户给的 wiki 模板里 BI 的 `K2:K76 L2:L32` 是**一个** DV 对象（连了两列）
+    → L「来源」被套了「新增/引用」的选项（值是来源名）；L6 的 H2:H21「知会规则」
+    被套了「下一节点…」的选项（值是自由描述）。用户：「模板中已做好了下拉选项的，
+    没有按照下拉选项填写值，导致无效」。
+
+    处置：**不改值**（毁语义），而是把这两段误设 DV 从**线上**删掉 ——
+    assets 是权威：assets 里 DV 已删（.bak-before-dv-prune 备份），线上就跟。
+
+    飞书 sheets v2 接口：
+      GET  /sheets/v2/spreadsheets/{token}/dataValidation?range=<sheetId>!A1:Z200
+      DELETE /sheets/v2/spreadsheets/{token}/dataValidation
+             {"dataValidationRanges":[{"range":"<sheetId>!L2:L32"}]}
+    """
+    from openpyxl.utils import range_boundaries as _rb
+    # assets 的 DV 覆盖（按 页签名 -> [(rng_str), ...]）
+    want = {}
+    for nm in ("1、BI清单", "2、L6清单", "3、业务规则"):
+        if nm in wb:
+            want[nm] = [p for dv in wb[nm].data_validations.dataValidation
+                        for p in str(dv.sqref).split()]
+
+    def _cov(rs, brute=""):
+        built = set()
+        for rng in rs:
+            try:
+                c1, r1, c2, r2 = _rb(rng)
+                for rr in range(r1, r2 + 1):
+                    for cc in range(c1, c2 + 1):
+                        built.add((rr, cc))
+            except Exception:
+                pass
+        return built
+
+    n = 0
+    for nm, meta in tabs.items():
+        if nm not in want:
+            continue
+        sid = meta["sheet_id"]
+        wset = _cov(want.get(nm, []))
+        try:
+            # 查 DV 的 range **必须落在表网格内**（A1:Z200 会 90202 range exceeds grid limits）
+            from openpyxl.utils import get_column_letter as _gl
+            _lastc = _gl(wb[nm].max_column)
+            _lastr = wb[nm].max_row + 12
+            j = api("/sheets/v2/spreadsheets/%s/dataValidation?range=%s!A1:%s%d"
+                    % (token, sid, _lastc, _lastr), token=tok())
+        except Exception:
+            continue
+        for d in ((j.get("data") or {}).get("dataValidations") or []):
+            for rg in (d.get("ranges") or []):
+                # 线上 range 取 表格内部分
+                body = rg.split("!")[-1]
+                try:
+                    c1, r1, c2, r2 = _rb(body)
+                except Exception:
+                    continue
+                cells = {(rr, cc) for rr in range(r1, r2 + 1) for cc in range(c1, c2 + 1)}
+                if cells and not (cells & wset):
+                    _del = api("/sheets/v2/spreadsheets/%s/dataValidation" % token,
+                               {"dataValidationRanges": [{"range": rg}]},
+                               token=tok(), method="DELETE")
+                    if _del.get("code") == 0:
+                        n += 1
+                        print("  DV 误设已删:", rg, file=sys.stderr)
+                    else:
+                        print("  DV 删失败 %s: %s" % (rg, str(_del.get("msg"))[:60]), file=sys.stderr)
+    return n
