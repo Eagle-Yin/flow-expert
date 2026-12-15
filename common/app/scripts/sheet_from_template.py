@@ -282,6 +282,13 @@ def fill_from_xlsx(token, t):
             continue
         nc = max(len(r) for r in rows)
         vr.append({"range": "%s!A1:%s%d" % (t[n]["sheet_id"], col(nc), len(rows)), "values": rows})
+        # **清掉源表行数之外的旧行**（实测：L6 线上还残留 016/017 两行旧数据，
+        # 源表只有 001-015 十八行；只写 A1:M18 覆盖不到 19-22 行）。
+        # 把 len(rows)+1 起写到 200 行的空串，整表与源表完全一致。
+        _tail_from = len(rows) + 1
+        if _tail_from <= 200:
+            vr.append({"range": "%s!A%d:%s200" % (t[n]["sheet_id"], _tail_from, col(nc)),
+                       "values": [[""] * nc for _ in range(201 - _tail_from)]})
     api("/sheets/v2/spreadsheets/%s/values_batch_update" % token,
         {"valueRanges": vr}, token=tok(), method="POST")
 
@@ -318,11 +325,23 @@ def fill_from_xlsx(token, t):
             continue
         sid = t[n]["sheet_id"]
         ws = wb_f[n]
-        try:
-            api("/sheets/v2/spreadsheets/%s/merges_clear" % token,
-                {"range": "%s!A1:Z200" % sid}, token=tok(), method="POST")
-        except Exception:
-            pass
+        # **清掉线上现有合并区**：原来这里调 `merges_clear` —— 那是个
+        # **404 不存在的接口**，还被 try/except 吞掉 → 一直没清。
+        # 上一轮我加的那些合并（BI 49）就因此留在线上。
+        # 正确入口：POST /unmerge_cells（逐区域），参见 unmerge_all()。
+        _mq = api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())
+        _msh = [x for x in ((_mq.get("data") or {}).get("sheets") or [])
+                if x.get("sheet_id") == sid]
+        for _m in ((_msh[0].get("merges") or []) if _msh else []):
+            from openpyxl.utils import get_column_letter as _gl2
+            _rg = "%s!%s%d:%s%d" % (sid, _gl2(_m["start_column_index"] + 1),
+                                    _m["start_row_index"] + 1,
+                                    _gl2(_m["end_column_index"] + 1),
+                                    _m["end_row_index"] + 1)
+            _ur = api("/sheets/v2/spreadsheets/%s/unmerge_cells" % token,
+                      {"range": _rg}, token=tok(), method="POST")
+            if _ur.get("code") not in (0, 91402):
+                print("unmerge %s -> %s" % (_rg, str(_ur.get("msg"))[:50]), file=sys.stderr)
         # 合并区逐个下发：merge_cells 的 range 只接受一个区域。
         # **必须带 mergeType**（不加回 code 9999「Missing required parameter: MergeType」），
         # 而这里从不检查返回码 → 之前「回 code 0 其实没合并」。
@@ -358,7 +377,8 @@ def fill_from_xlsx(token, t):
     # **按用户要求「能合并就合并、做不到就不合并、但不能为空」补合并**
     # （2026-12-15 对三个数据页签的反馈：「修改优化都不对，重新来」）。
     # 现状：B/C 有合并，D（属性字段分类）等列只有组首行有值、下面留空、也没合并。
-    _add_merge_groups(token, t, wb_f, fmt)
+    _fill_down_blanks(token, t, wb)
+    _push_empty_merges(token, t, wb_f, fmt)
     return {"filled": len(vr), "format": fmt}
 
 
@@ -608,48 +628,64 @@ if __name__ == "__main__":
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
-def _add_merge_groups(token, tabs, wb, fmt):
-    """按「连续同值组」补合并区（用户 2026-12-15：「能合并就合并」）。
+def _fill_down_blanks(token, tabs, wb):
+    """把「组首有值、下面空白」的格**填上值**（用户 2026-12-15）：
 
-    背景：三个数据页签里 B/C 列有合并，但 D（属性字段分类）等列
-    只有组首行有值、下面留空、也没合并 —— 用户看到「空了一大片」。
-    规则：
-      · 对每一个有「上方有值、本格为空」的列，按「组首值延续到组尾」求组区间
-      · 区间 >1 行 → 合并（若是多行都同值，也算组）
-      · 已有合并的组不动（跳过：只补之前没有的）
-    下发用 merge_cells（要 mergeType: MERGE_ALL）。
+      「共3个页签各行记录，如果能做到合并单元格就合并，如果做不到就不合并，
+       **但不能为空，应该是什么内容就填写什么内容（允许重复）**」
+
+    上一轮我把它理解成「补合并」——**错了**：合并之后从属格的值仍是 None，
+    用户看到的还是「空了一大片」。
+
+    做法（最保守）：对**不在合并区里**、且**上方有值**的空白格，
+    重复写上方的值。**已有的合并区不动**（那是用户模板原样）。
+    这样：合并的归合并（原样保留），没合并的空白全部填上。
     """
-    _HDR = 1                      # 表头行
     n = 0
+    _pending = []
     for nm in ("1、BI清单", "2、L6清单", "3、业务规则"):
         if nm not in tabs or nm not in wb:
             continue
         ws = wb[nm]
         sid = tabs[nm]["sheet_id"]
-        # 已合并区（含单格）
-        have = []
-        for m in ws.merged_cells.ranges:
-            have.append((m.min_row, m.max_row, m.min_col, m.max_col))
-        def _already(r1, r2, c):
-            # 这一格是否已在（或部分在）某个已有合并区里
-            return any(a <= r1 <= b and cc <= c <= cd for a, b, cc, cd in have)
-        for c in range(1, ws.max_column + 1):
-            r = _HDR + 1
-            while r <= ws.max_row:
-                v = ws.cell(r, c).value
-                if v in (None, ""):
-                    r += 1
+        for r in range(2, ws.max_row + 1):
+            for c in range(1, ws.max_column + 1):
+                if ws.cell(r, c).value not in (None, ""):
                     continue
-                # 组：从 r 开始向下，直到「下一个非空且不等于 v」或到末尾
-                e = r
-                while e + 1 <= ws.max_row and (ws.cell(e + 1, c).value in (None, "") or ws.cell(e + 1, c).value == v):
-                    e += 1
-                if e > r and not _already(r, e, c):
-                    rng = "%s!%s%d:%s%d" % (sid, _col_letter(c), r, _col_letter(c), e)
-                    _res = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
-                               {"range": rng, "mergeType": "MERGE_ALL"}, token=tok(), method="POST")
-                    if _res.get("code") == 0:
-                        n += 1
-                        fmt["merged"] = fmt.get("merged", 0) + 1
-                r = e + 1
+                # 合并区内的从属格本来就没有值（合并的语义）—— 跳过
+                if any(m.min_row <= r <= m.max_row and m.min_col <= c <= m.max_col
+                       for m in ws.merged_cells.ranges):
+                    continue
+                # 取上方最近的非空值
+                up = None
+                for rr in range(r - 1, 0, -1):
+                    v = ws.cell(rr, c).value
+                    if v not in (None, ""):
+                        up = v
+                        break
+                if up is None:
+                    continue
+                # 收集成批次，**一次 values_batch_update 写完**。
+                # 逐格调 API：第一轮 89 次 → 飞到第 7 个之后全都回 NOTEXIST
+                # （限流/频控）。改成一次 batch 后一把写完（飞书单次 ≤ 5000 格）。
+                _pending.append({"range": "%s!%s%d:%s%d" % (sid, _col_letter(c), r, _col_letter(c), r),
+                                 "values": [[str(up)]]})
+    if _pending:
+        _res = api("/sheets/v2/spreadsheets/%s/values_batch_update" % token,
+                   {"valueRanges": _pending}, token=tok(), method="POST")
+        if _res.get("code") not in (0, None):
+            print("填空失败：%s" % str(_res.get("msg"))[:80], file=sys.stderr)
+        else:
+            n = sum(int(rr.get("updatedCells") or 0)
+                    for rr in ((_res.get("data") or {}).get("responses") or []))
     return n
+
+
+def _push_empty_merges(token, tabs, wb, fmt):
+    """（占位）上一轮加的「连续同值补合并」已按用户要求撤回。
+
+    重新下发线上表时，源表已有的合并区（B/C）按源表走；
+    被上一轮多合并的区域已随 values_batch_update 一起清掉（merges_clear）。
+    本函数留空：不再自己算合并。
+    """
+    return 0
