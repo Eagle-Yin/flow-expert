@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T21:25:46",
+  "generated_at": "2026-12-15T21:59:10",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -43,6 +43,7 @@
       "scripts/extract_material.py": "11b86154be4f792356e62774b5c15a53281fb9951b4000217f0adac80caa1326",
       "scripts/fact_check.py": "d8df90aef0f81524b7f62e6cc18f45fa76b425c92808d32eaed6dfbedc05e1d5",
       "scripts/feishu_sync.py": "f72220c15b835594168a84d709eb5bceb0cea6f1b77ddcc607694e2630bb112c",
+      "scripts/feishu_user.py": "ecad90a51b1d0cee307e9bb09393c621379f4fdfb53c9c4275a84c17a2ddb0ae",
       "scripts/fig_pixel_check.py": "f3e758552e2ef516b2d955d47864ddd6d61e4f6ee5c7d8f61595b18eb34c1754",
       "scripts/fig_spec.py": "dd916c9bae5724bff1b6e7b44c1d7074def5a03f4a152110560c57844325bd36",
       "scripts/fill_support.py": "66e63e3f5ac544da0a79c38ddb4b51956aa0b76ec4a98e6d28ad7e469610cca9",
@@ -58,7 +59,7 @@
       "scripts/qa_log.py": "dc3f6f807031c9e045456782128e632149de13191b705fa5196ab21d802026a1",
       "scripts/render_docx.py": "21e5e2e20f7dc91568af931344c2636388bd60aae6ee15027a4bd8344d2e4145",
       "scripts/sandbox_test.py": "79bdb340645e0705f83156b301d44745790624dca80e5e15c2ed11bc53370614",
-      "scripts/sheet_from_template.py": "99ed086f51949724349d684fa9b67afb80fa8dad4f1be33dd2d5cde6acd975bf",
+      "scripts/sheet_from_template.py": "c43b2de214f9766c18299c4528bd8b6cc618395f866c8b4e234bf3f950a5ad27",
       "scripts/sheet_spec.py": "bddb45cb2a768db1d0ab2845d2df43f2ce18c3a4281add3d4e8382ebe796537d",
       "scripts/spec_check.py": "d94b3631986b03fe6a499669603df2037d52adbccd68f1552909bac4f60c2fc6",
       "scripts/spec_kcp.py": "f94f2f910f04f25c73006c28fc5cd3a72559104584f2a06fbe6699c130031af1",
@@ -85,7 +86,7 @@
       "skill/references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "skill/references/writing-workflow.md": "fb2d7aeee9ff2be356db90c2cf4363a5eae0726c1666554d8b68f4936d4919ff",
-      "skill/SKILL.md": "6fab4db180bda53ddeceefb228c03c842f4aab1a2d0681df7e487337785bec4a",
+      "skill/SKILL.md": "5200322410e5e8d162bff4a971b2e08bb2e99777d85ed91eecc8d77a49bf1949",
       "spec/3.2-员工调动.json": "6bfccc3f6378199c6d5485c41adff19120a316493f12d1c7a4d2d22ca2d734ce",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
       "spec/sandbox_fig.json": "c87412308294de230955233234df525456dadf9b28bd6a28a526a9d063928343",
@@ -111,7 +112,7 @@
       "references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "references/writing-workflow.md": "fb2d7aeee9ff2be356db90c2cf4363a5eae0726c1666554d8b68f4936d4919ff",
-      "SKILL.md": "6fab4db180bda53ddeceefb228c03c842f4aab1a2d0681df7e487337785bec4a"
+      "SKILL.md": "5200322410e5e8d162bff4a971b2e08bb2e99777d85ed91eecc8d77a49bf1949"
     }
   }
 }

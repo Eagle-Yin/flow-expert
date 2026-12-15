@@ -287,6 +287,13 @@ def fill_from_xlsx(token, t, keep_template=False):
     if not book.exists():
         return {"filled": 0, "why": "源表不存在"}
     wb = load_workbook(book, data_only=True)
+    # **拟制/修订责任人 = 当前飞书登录用户**（2026-12-15 用户要求「①取飞书登录用户」）。
+    # 取不到就保持源表原值（不写空）。
+    try:
+        import feishu_user as _fu
+        _op = (_fu.current_user() or {}).get("name") or ""
+    except Exception:
+        _op = ""
     vr = []
     for n in ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则"):
         rows = [["" if c is None else (c.strftime("%Y-%m-%d") if hasattr(c, "strftime") else str(c).strip())
@@ -296,6 +303,11 @@ def fill_from_xlsx(token, t, keep_template=False):
         if not rows:
             continue
         nc = max(len(r) for r in rows)
+        # 文件说明：第3列「拟制/修订责任人」= 当前用户（_op）；表头行不动
+        if n == "文件说明" and _op:
+            for _row in rows:
+                if len(_row) > 2 and _row[2] not in ("", "拟制/修订责任人"):
+                    _row[2] = _op
         vr.append({"range": "%s!A1:%s%d" % (t[n]["sheet_id"], col(nc), len(rows)), "values": rows})
         # **清掉源表行数之外的旧行**（实测：L6 线上还残留 016/017 两行旧数据，
         # 源表只有 001-015 十八行；只写 A1:M18 覆盖不到 19-22 行）。
