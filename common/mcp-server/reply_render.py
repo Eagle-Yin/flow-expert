@@ -25,7 +25,7 @@ SEC_TITLE = "流程文件"
 # 所有渠道同一份，不靠渠道侧降级，也不需要两套输出各自验证。
 SEC_DONE = "**✅ 本次完成／修改**"
 SEC_PENDING = "**❓ 待澄清／确认**"
-SEC_SELFCHECK = "规范自检："
+SEC_SELFCHECK = "**备注：格式自检 "   # 用户 2026-12-15：自检部分改成备注+无序列表
 
 
 # 禁止在正文出现的追加句（错题集 E32/E85 沉淀）
@@ -68,11 +68,12 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     lines = ["**《%s》%s** [打开在线文档](%s)" % (flow, SEC_TITLE, url), ""]
 
     # ---- ② 已完成：按章节罗列 ----
-    lines.append(SEC_DONE)
+    # **动态显示**（用户 2026-12-15 定）：没有完成/修改内容的章节就不显示；
+    # 整段没有内容时**连段标一起不显示**。原来这里会挂一句兜底话
+    # 「本次已按现有数据重新产出流程文件」——用户已明确那属于「内容不合格」。
     _done = _group_by_chapter(note.get("completed") or note.get("summary") or [])
-    if not _done:
-        # 不留空段：没有完成项时给一句实话，而不是空标题
-        lines.append("- 本次已按现有数据重新产出流程文件")
+    if _done:
+        lines.append(SEC_DONE)
     # **飞书卡片 markdown 子集的写法规则**（官方文档「支持的语法」）：
     #   1 加粗 `**粗体**` 前后各要留一个空格，否则不渲染、星号被吃掉
     #     —— 实测 `• **章节**` 中间无空格时，飞书显示成 `・章节`（星号消失）
@@ -98,12 +99,11 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     # 不留空行时四段会挤成一坨（上一轮我为「消除多余空行」删过头了）。
     lines.append("")
 
-    # ---- ③ 待澄清：按章节罗列 ----
-    lines.append(SEC_PENDING)
+    # ---- ③ 待澄清：按章节罗列（动态显示，空则不显示）----
     _pend = note.get("pending") or []
     _pend = _collect_pending(_pend)
-    if not _pend:
-        lines.append("- 无")
+    if _pend:
+        lines.append(SEC_PENDING)
     for ch, items in _pend:
         if ch:
             # **飞书列表嵌套**：子项用「两个空格 + `- `」；
@@ -119,8 +119,23 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     lines.append("")
 
     # ---- ④ 格式自检：只管格式与数量 ----
+    # 自检段是「备注 + 无序列表」多行文本，中间有换行，直接 append 会串行。
     lines.append(_selfcheck_line(facts))
-    return "\n".join(lines)
+
+    # **去掉连续空行**：动态显示后，空段不输出内容但 lines.append("") 还在，
+    # 于是会出现两个连续空行（实测）。这里归一化：最多留一个空行。
+    _out, _blank = [], False
+    for _ln in lines:
+        if not _ln.strip():
+            if _blank:
+                continue
+            _blank = True
+        else:
+            _blank = False
+        _out.append(_ln)
+    while _out and not _out[-1].strip():
+        _out.pop()
+    return "\n".join(_out)
 
 
 def _group_by_chapter(items):
@@ -260,8 +275,22 @@ def _selfcheck_line(facts: dict) -> str:
             shape = " · 七段 %s 个一级标题 / %s 张表 / %s 张图" % (_h, _t, _i)
     except Exception:
         shape = ""
-    return "%s%d/%d 通过（%d%%）%s%s %s%s" % (
-        SEC_SELFCHECK, grand_pass, grand_total, pct, basis, icon, tail, shape)
+    # **自检部分＝备注 + 无序列表**（用户 2026-12-15 定）。
+    # 原来挤在一行里（「规范自检：70/70 通过（100%）（格式自检 19/19 + 图形判据 51/51）
+    # 🟢 格式全部符合 · 七段 7 个一级标题 / 4 张表 / 1 张图」），
+    # 数字、口径、形态事实三类信息揉成一句，读起来要停下来拆。
+    # 现在拆成：一行备注（结论+通过率），下面无序列表逐项列事实。
+    _head = "**备注：格式自检 %d/%d 通过（%d%%）** %s %s" % (
+        grand_pass, grand_total, pct, icon, tail)
+    _items = []
+    if ftotal:
+        _items.append("格式自检 %d/%d · 图形判据 %d/%d" % (
+            passed, total, int(fpass or 0), ftotal))
+    else:
+        _items.append("格式自检 %d/%d" % (passed, total))
+    if shape:
+        _items.append(shape.lstrip(" ·"))
+    return "\n".join([_head] + ["- %s" % x for x in _items])
 
 
 def shape_check(md: str, facts: dict | None = None) -> list[str]:
@@ -271,10 +300,14 @@ def shape_check(md: str, facts: dict | None = None) -> list[str]:
         return ["S0 回复为空"]
     lines = md.splitlines()
 
-    # S1 四段齐全
-    for sec in (SEC_DONE, SEC_PENDING, SEC_SELFCHECK):
-        if sec not in md:
-            issues.append("S1 缺段：%s" % sec)
+    # **S1 四段齐全 → 改为「非空段才要求出现」**（用户 2026-12-15 定「动态显示」）：
+    # 没有完成/修改内容，对应的章节连段标都不显示。
+    # 所以不能再要求两个段标都在 —— 否则「内容为空」这种合法状态会被判红。
+    # 仍要求：**至少有一段有内容**，且自检段必须在（它永远有）。
+    if SEC_SELFCHECK not in md:
+        issues.append("S1 缺自检段：%s" % SEC_SELFCHECK)
+    if SEC_DONE not in md and SEC_PENDING not in md:
+        issues.append("S1 已完成与待澄清两段都为空（应有至少一段内容）")
 
     # S2 标题行含流程名与链接，且紧跟
     head = lines[0] if lines else ""
@@ -307,7 +340,12 @@ def shape_check(md: str, facts: dict | None = None) -> list[str]:
             break
 
     # S8 自检行不得出现「0/0」或「未执行却给百分比」
-    m = re.search(r"规范自检：(\d+)/(\d+) 通过（(\d+)%）", md)
+    # **口径跟着文案走**：用户 2026-12-15 把自检段从「规范自检：…」单行
+    # 改为「**备注：格式自检 X/Y 通过（Z%）** + 无序列表」。
+    # 正则不自然后全国会漏检（S8 就变成永不判红）。
+    # 同时接受新旧两种写法，避免历史产物误报。
+    m = (re.search(r"格式自检\s*(\d+)/(\d+) 通过（(\d+)%）", md)
+         or re.search(r"规范自检：(\d+)/(\d+) 通过（(\d+)%）", md))
     if m:
         a, b, pct = int(m.group(1)), int(m.group(2)), int(m.group(3))
         if b == 0:

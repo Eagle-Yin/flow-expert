@@ -2445,10 +2445,23 @@ def p36():
     # 历史缺陷：这里写 `if "规范自检" in ln`，只要某行提到这四个字就算 ——
     # 实测「待确认」六要素里有一句「规范自检从 N-1 转为全通过」，
     # 那句话被误当成自检行，于是 P-36 判红，而真正的自检行根本没被检查。
-    line = next((ln for ln in md.splitlines()
-                 if ln.strip().startswith("规范自检")), "")
+    # **口径再次改文案**（用户 2026-12-15）：自检段从「规范自检：…」单行
+    # 改为「**备注：格式自检 X/Y 通过（Z%）**」+ 无序列表。
+    # 判据要认新文案：找以「备注：格式自检」或旧「规范自检」开头的那一行；
+    # 分项口径现在在**紧接的无序列表项里**（不在同一行），所以两项合起来查。
+    _lines = md.splitlines()
+    _i = next((i for i, ln in enumerate(_lines)
+               if ln.strip().startswith(("**备注：格式自检", "备注：格式自检", "规范自检"))), -1)
+    line = _lines[_i] if _i >= 0 else ""
+    if _i >= 0:
+        # 把紧随其后的无序列表项也并进来（分项口径在那里）
+        for _j2 in range(_i + 1, min(_i + 1 + 4, len(_lines))):
+            if _lines[_j2].lstrip().startswith("- "):
+                line += " " + _lines[_j2].strip()
+            else:
+                break
     if not line:
-        problems.append("回复里没有规范自检行")
+        problems.append("回复里没有自检行（应是「**备注：格式自检 …**」+ 无序列表）")
     else:
         # 有图形判据时必须有分项括号
         import json as _j
