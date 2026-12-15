@@ -15,11 +15,13 @@ from openpyxl import load_workbook
 
 # ============ 表头签名（逐字来自用户定稿 Excel，禁止改字 / 改序 / 增删列）============
 SIG = {
+    # **2026-12-15 用户要求删掉末尾多余列**（原有两个重名的「备注」）→ 13 列
     "1、BI清单": ["序号", "L5", "BI页面名称", "属性字段分类", "属性字段名称", "属性字段说明",
-                 "字段格式", "是否可编辑", "编辑方式", "是否必填", "新增/引用", "来源", "备注", "备注"],
+                 "字段格式", "是否可编辑", "编辑方式", "是否必填", "新增/引用", "来源", "备注"],
+    # **2026-12-15 用户要求删掉末尾多余列**（全空的「备注」）→ 13 列
     "2、L6清单": ["L5编号", "L5活动", "业务场景", "L6编号", "L6任务", "L6作业顺序/操作步骤描述",
                  "L6责任角色", "知会规则", "知会角色", "是否线上化", "是否AI",
-                 "现状问题描述", "流程设计建议", "备注"],
+                 "现状问题描述", "流程设计建议"],
     "3、业务规则": ["规则编号", "所属L5", "所属L6", "规则名称", "规则描述", "是否IT实现"],
 }
 # 分组列：纵向合并且需向下填充（列位从 1 开始）
@@ -31,9 +33,11 @@ GROUP_COLS = {
 # 记录主键（用于 diff）
 KEY_COL = {"1、BI清单": 1, "2、L6清单": 4, "3、业务规则": 1}   # 序号 / L6编号 / 规则编号
 
-SIG_VERSION = ["归属L4名称", "归属流程文件版本", "流程支撑文件名称", "当前版本",
-               "拟制/修订责任人", "拟制/修订日期", "拟制/修订说明"]
-SIG_CONTENT = ["文件名称", "定义与目的"]
+# **2026-12-15 按用户要求删两列**：归属流程文件版本 / 当前版本。
+# 同时删了「文件内容说明」部分（原 SIG_CONTENT）——其内容转记到文档，不再在表里显示。
+SIG_VERSION = ["归属L4名称", "流程支撑文件名称", "拟制/修订责任人",
+               "拟制/修订日期", "拟制/修订说明"]
+SIG_CONTENT = []
 
 class HeaderMismatch(Exception):
     pass
@@ -62,14 +66,15 @@ def parse_version(ws):
     hdr_row = next((r for r in range(1, ws.max_row + 1) if txt(ws, r, 1) == SIG_VERSION[0]), None)
     if hdr_row is None:
         raise HeaderMismatch("文件说明 未找到版本表表头（期望首列为「归属L4名称」）")
-    check_header([txt(ws, hdr_row, c) for c in range(1, 8)], SIG_VERSION, "文件说明·版本表")
+    check_header([txt(ws, hdr_row, c) for c in range(1, len(SIG_VERSION) + 1)], SIG_VERSION, "文件说明·版本表")
+    # **「文件内容说明」分节已按用户要求删除**（2026-12-15）——
+    # 原代码硬要求它有「文件内容说明」标题行，删了就抛 HeaderMismatch。
+    # 现在改为：找得到就照旧解析，找不到视为「没有这一节」→ contents 为空，不判红。
     sec_row = next((r for r in range(hdr_row + 1, ws.max_row + 1)
                     if txt(ws, r, 1) == "文件内容说明"), None)
-    if sec_row is None:
-        raise HeaderMismatch("文件说明 未找到「文件内容说明」分节标题")
     versions, carry = [], {}
-    for r in range(hdr_row + 1, sec_row):
-        row = [txt(ws, r, c) for c in range(1, 8)]
+    for r in range(hdr_row + 1, sec_row if sec_row is not None else ws.max_row + 1):
+        row = [txt(ws, r, c) for c in range(1, len(SIG_VERSION) + 1)]
         for c in (1, 2, 3):                   # 归属L4 / 归属版本 / 支撑文件名 纵向合并向下填充
             if row[c-1]:
                 carry[c] = row[c-1]
@@ -79,14 +84,17 @@ def parse_version(ws):
             continue
         versions.append(dict(zip(
             ["l4_name", "doc_version", "file_name", "version", "owner", "date", "note"], row)))
-    # 内容说明表（分节标题下一行起）
-    chr_ = sec_row + 1
-    check_header([txt(ws, chr_, 1), txt(ws, chr_, 2)], SIG_CONTENT, "文件说明·内容说明表")
+    # 内容说明表（分节标题下一行起）——**分节已删则跳过**，返回空 contents
     contents = []
-    for r in range(chr_ + 1, ws.max_row + 1):
-        name, desc = txt(ws, r, 1), txt(ws, r, 2)
-        if name:
-            contents.append({"file_name": name, "purpose": desc})
+    if sec_row is not None and SIG_CONTENT:
+        chr_ = sec_row + 1
+        check_header([txt(ws, chr_, 1), txt(ws, chr_, 2)], SIG_CONTENT,
+                     "文件说明·内容说明表")
+        for r in range(chr_ + 1, ws.max_row + 1):
+            name, desc = txt(ws, r, 1), txt(ws, r, 2)
+            if name:
+                contents.append({"file_name": name, "purpose": desc})
+    # 版本表数据行截止到「内容说明」或页尾（sec_row 可能为 None）
     return {"versions": versions, "contents": contents}
 
 def parse_sheet(ws, name):

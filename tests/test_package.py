@@ -4005,6 +4005,93 @@ def p59():
     return True, "动态显示四种状态均正确；自检为备注+无序列表"
 
 
+def p60():
+    """P-60 固化内容的机制化方案在位（不许直接往记忆里塞）。
+
+    用户 2026-12-15：「以后慎重直接往记忆里塞东西，要分析具体分析一下
+    需要固化的内容的机制化方案，而不是简单粗暴直接塞。」
+
+    判据：docs/固化机制.md 存在，且写清四层载体与四问判断流程。
+    """
+    f = ROOT / "docs" / "固化机制.md"
+    if not f.exists():
+        return False, "缺 docs/固化机制.md（固化必须先有机制化方案）"
+    t = f.read_text(encoding="utf-8", errors="replace")
+    need = [
+        ("L1", "运行时记忆"), ("L2", "AGENTS.md"),
+        ("L3", "技能"), ("L4", "产品文档"),
+        ("四问", "判断流程"), ("硬约束", "约束"),
+    ]
+    miss = [why for a, why in need if a not in t]
+    if miss:
+        return False, "固化机制缺：%s" % miss[:3]
+    return True, "四层载体 + 四问判断流程齐全"
+
+
+def p61():
+    """P-61 用户问题清单与经验复用机制在位且可跑。
+
+    用户 2026-12-15：「要有自动记录用户问题、询问及智能体解决方案的问题清单，
+    并基于清单提炼总结经验教训，下次类似问题直接调用的机制与能力。」
+
+    三件事都要验：
+      1 qa_log.py / qa_distill.py 存在且 selftest 通过（机制真能跑）
+      2 技能正文写了「开工前查」「收工前记」两条固定动作（不靠记性）
+      3 qa_log.jsonl 每条记录六字段齐全（缺字段即判红）
+    """
+    import subprocess as _sp
+    scripts = ROOT / "common" / "app" / "scripts"
+    rec = scripts / "qa_log.py"
+    dis = scripts / "qa_distill.py"
+    if not rec.exists() or not dis.exists():
+        return False, "缺 qa_log.py 或 qa_distill.py"
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    for f, args in ((rec, ["selftest"]), (dis, ["--selftest"])):
+        r = _sp.run([sys.executable, "-X", "utf8", str(f)] + args,
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=120, env=env)
+        if r.returncode != 0 or "SELFTEST PASS" not in (r.stdout or ""):
+            return False, "%s selftest 未过：%s" % (f.name,
+                        ((r.stdout or "") + (r.stderr or ""))[-100:])
+
+    # 2 技能正文两条固定动作
+    sk = ROOT / "common" / "skill" / "process-expert" / "SKILL.md"
+    if not sk.exists():
+        return False, "缺技能 SKILL.md"
+    s = sk.read_text(encoding="utf-8", errors="replace")
+    for kw, why in (("qa_log.py search", "开工前查问题清单"),
+                    ("qa_log.py add", "收工前补记")):
+        if kw not in s:
+            return False, "技能正文缺「%s」（%s）" % (kw, why)
+
+    # 3 记录字段完整性（无记录也算通过：还没开始记不等于机制坏了）
+    log = Path(os.environ.get("DATA_ROOT")
+               or os.environ.get("PLUGIN_DATA")
+               or (Path.home() / ".dsh" / "im" / "process-expert-run")) / "data" / "qa_log.jsonl"
+    if log.exists():
+        import json as _j
+        FIELDS = ("id", "asked", "context", "answer", "lesson", "tags")
+        n = bad = 0
+        for ln in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            n += 1
+            try:
+                d = _j.loads(ln)
+            except Exception:
+                bad += 1
+                continue
+            if any(k not in d for k in FIELDS):
+                bad += 1
+        if bad:
+            return False, "问题清单有 %d/%d 条字段不全" % (bad, n)
+        note = "已记 %d 条且字段齐全" % n
+    else:
+        note = "清单尚未建立（机制在位）"
+    return True, "两个脚本 selftest 全过；技能写明开工查/收工记；%s" % note
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -4065,6 +4152,8 @@ CHECKS = {
     "P-57": ("回复符合飞书 md 子集", p57),
     "P-58": ("主题与标题加粗、已完成按章节", p58),
     "P-59": ("章节动态显示、自检备注+列表", p59),
+    "P-60": ("固化机制方案在位", p60),
+    "P-61": ("问题清单与经验复用机制", p61),
 }
 
 def main() -> int:

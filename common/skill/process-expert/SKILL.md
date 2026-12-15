@@ -78,6 +78,30 @@ description: Use when 流程诊断、流程梳理、写流程、SOP、流程文�
 
 `selftest` 是命令行（`python common/mcp-server/selftest.py`），不是工具：连接器拉起时要在没有会话的情况下判绿。
 
+## 开工前先查问题清单（2026-12-15 新增）
+
+接到流程类任务，**动手前先查**有没有同类坑已经踩过：
+
+```
+python common/app/scripts/qa_log.py search <关键词>
+```
+
+命中就在回复里写一句「按 QA-xxxx 的做法」，并按那条教训做 —— **不要重试一遍**。
+查不到不等于没坑，那是新坑。
+
+## 收工前补记（2026-12-15 新增）
+
+本轮只要**用户指出过问题**或**提出过要求**，收工前必须补记一条：
+
+```
+python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
+    --context "<出问题的位置>" --answer "<我做了什么>" \
+    --lesson "<提炼成一句可迁移的教训>" --tags a,b,c
+```
+
+`qa_log.py pending` 会提醒今天是否还没记。
+**靠记性的事一定漏**——这条写成固定动作，不靠"记得"。
+
 ## 六步跑完，每步看返回值
 
 ```
@@ -170,6 +194,7 @@ description: Use when 流程诊断、流程梳理、写流程、SOP、流程文�
 | `diagnosis-checklist.md` | 诊断五维 30 项与打分 |
 | `quality-review-rubric.md` | 审视六维 100 分与报告结构 |
 | `writing-workflow.md` | 编写八步与出口判据 |
+| `content-writing-spec.md` | **内容编写规范**：七章内容要求、活动五要素、模糊词禁用、指标四要素、编号勾连（2026-12-15 新增） |
 | `process-file-template.md` | 七段模板与字段规则 |
 | `business-rules-protocol.md` | 业务规则库与自审校验 |
 | `delivery-pipeline.md` | 出稿/校验/出图/交付细节 |

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T09:30:43",
+  "generated_at": "2026-12-15T12:58:36",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -10,6 +10,7 @@
     "files": {
       ".gitignore": "ec70853b62786fa09b9635b88ceca1efcf25673db279bd6398f28a74f00a74a9",
       "CHANGELOG.md": "23fda49b5d60e61b046d89dc6fb13eec07c2c1cc119855d846efd679dc27b5c4",
+      "DEPLOY.md": "826db49bc02757b05ace9db28dcd40fe77f3db0de0e5726158f1220f84306e55",
       "fa_checks_a.py": "612e82bc26fd934948f42ef58a068aaa953bc68f369e9d45a3021b117f03ee4f",
       "fa_checks_b.py": "118bd48c31677c598dbbe50dd9f4645e5b74eff6063ac85f7359d08ab90de41a",
       "fa_checks_c.py": "bdeb15512f9078898c7b0985d769e2f2d48efa93e78003f9024fa63282d044c5",
@@ -22,6 +23,7 @@
       "LICENSE": "37bfa2a4f12a5cc3f0c4f97f27d6463d4172c49ad043b3dff36e6b0930ae372c",
       "r15_base.py": "365f0a5ec6592b909463a018ef3d179b5abf9e304ca961245bb99440a1fe9482",
       "README.md": "de5454796d77f57835a50d937c78eedc68275efa586ab43c81424125559b9d55",
+      "requirements.txt": "98b742dd2931a748eb32e8b05980c3bcdb98f03821c84ddae925649d14590a02",
       "router15.py": "b654f797cba36bfb729b5d094f6fda7bfc4a524c111074473378ded52f26271d",
       "SKILL.md": "46d8924f3ba6a6e5c048ba4bf821bc14a0602deab1efeafe59605aa391058455",
       "SPEC.md": "c2a3ff33494fce0ceecbd96ffd1e7818cb118618b8755388f9d841df4cc49cc8",
@@ -30,7 +32,7 @@
   },
   "app": {
     "files": {
-      "assets/流程支撑文件.xlsx": "5916d3b03952d7e9c2e173ae1eccbc94b98a4f768b7f0f4169a59fc6068eec6e",
+      "assets/流程支撑文件.xlsx": "192455b1b0d7237977b194c234545e2beb6f59042e3de3881e53f8cfa4d3b4fa",
       "assets/流程文件模版.xlsx": "330fb28e329f4b1c6483bdf264791989eeaf36aa4448bc8396692fc24f9f7c29",
       "docs/errata.md": "a2413757522db3307169711cdbaa584387df28c8c46f8fadfaf4706e326aa0d4",
       "iron/state/flowdoc_channel.flag": "89228f182debc5c63ad4ef61180420b5ba3b408a8cc78cf13e7ab5f80c322e43",
@@ -43,13 +45,16 @@
       "scripts/fig_pixel_check.py": "f3e758552e2ef516b2d955d47864ddd6d61e4f6ee5c7d8f61595b18eb34c1754",
       "scripts/fig_spec.py": "dd916c9bae5724bff1b6e7b44c1d7074def5a03f4a152110560c57844325bd36",
       "scripts/fill_support.py": "66e63e3f5ac544da0a79c38ddb4b51956aa0b76ec4a98e6d28ad7e469610cca9",
+      "scripts/fix_support_template.py": "78205d857dc886d0bb117dcf8fd4064d23ca95b0f9ce943532c1d6a64e90d0a8",
       "scripts/host_paths.py": "757726d383f093bbd2acce7558e8d571d8b5a5f207f0ab0f0f63e8823ec94664",
       "scripts/l5_spec.py": "f3303397a83dae3f702d625ae17d9ab23f4cffb735fe31281fcacd6897256daf",
       "scripts/lexicon.py": "8b5138ac868d95557b2c738d927ff7133aad928c2d84238f0c76938b74eec2c0",
       "scripts/one_file_check.py": "8a3bd8f90cf9a5ad3363cde12a0af67c90338edfdcd77de26405a1dca8a5d4aa",
-      "scripts/parse_support.py": "dc46e664e5a54fd611f26a36299c8a5d96ec5d166e11947ec98aec0b617eceff",
+      "scripts/parse_support.py": "cbc4c0ca655ebf7d8f2f42586b24f6703463e60d3382ab0bf9a4f30ab78bb311",
       "scripts/parse_workbook.py": "30a8e52efeb7596d231f802d46feda3e02d4484e63f6ac707de15deb2ea5623e",
       "scripts/positioning_check.py": "71d7b2a8001066bdd2adc30469eaa84f3fe98069f366d02046c6c7bfc42f9d37",
+      "scripts/qa_distill.py": "ce67d1fd110f3ee848efe4559ee1964c6e8b41cd03d2f2b0d59490f654986580",
+      "scripts/qa_log.py": "dc3f6f807031c9e045456782128e632149de13191b705fa5196ab21d802026a1",
       "scripts/render_docx.py": "21e5e2e20f7dc91568af931344c2636388bd60aae6ee15027a4bd8344d2e4145",
       "scripts/sandbox_test.py": "79bdb340645e0705f83156b301d44745790624dca80e5e15c2ed11bc53370614",
       "scripts/sheet_from_template.py": "61b4e9329140b4bf9f082989040477e4289e3cc28a5f759f186961cd980492b8",
@@ -60,12 +65,13 @@
       "scripts/spec_roles.py": "3ac4234f45dcffefa3547ea826550882c0a8be10e410963d8d556b56f2a46568",
       "scripts/spec_sketch.py": "d8822b97a8e0ab812943114866c9832458c9d1aecdf98d8dc18d72dba2813724",
       "scripts/support_links.py": "1d35c05e6a99fe8b21fb8aac72044f47a2b17d11cbc56dbb073fd498e745afa6",
-      "scripts/support_version_append.py": "de0881ebff6dd7ac15d6d11be290a1890cf28a5457858fc799dd429d3aa9b94e",
+      "scripts/support_version_append.py": "a27b6f18bbfdf26f0e6d598775bb4c0fef742cede14f29f264c6d35c919f7533",
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",
       "scripts/update_sheets.py": "2c2dfe76b186ec0717931777abe865ab17b83f848ffd9615b1b5bad3e2c26060",
       "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
       "skill/references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
+      "skill/references/content-writing-spec.md": "7e9edd0de31a6fb77a4f8ef337a38b82bc731b9ee7696dda6dddbdac9eb685de",
       "skill/references/delivery-pipeline.md": "53e502d9ce8837d8fb7a1654fd975e574d4ee0fa01d45f25ebbe8339d0247359",
       "skill/references/diagnosis-checklist.md": "8dae2340ab1025169f834069c0081c91f173fe4abd25ca4bb93e063bceac1316",
       "skill/references/flow-figure-mapping.md": "4db6014a2e5b6901a89c09348b6762292481af8f462766e1a54449ec878f81be",
@@ -78,7 +84,7 @@
       "skill/references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "skill/references/writing-workflow.md": "fb2d7aeee9ff2be356db90c2cf4363a5eae0726c1666554d8b68f4936d4919ff",
-      "skill/SKILL.md": "3075dae316aa414f8a2f90971b5c018554805b8fe774bbdeb6f827e63383ed1b",
+      "skill/SKILL.md": "70460083d694395cf8857f4061444f0b0dd12fa5ae2f2b99c50c46c63df2e026",
       "spec/3.2-员工调动.json": "6bfccc3f6378199c6d5485c41adff19120a316493f12d1c7a4d2d22ca2d734ce",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
       "spec/sandbox_fig.json": "c87412308294de230955233234df525456dadf9b28bd6a28a526a9d063928343",
@@ -91,6 +97,7 @@
   "skill": {
     "files": {
       "references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
+      "references/content-writing-spec.md": "7e9edd0de31a6fb77a4f8ef337a38b82bc731b9ee7696dda6dddbdac9eb685de",
       "references/delivery-pipeline.md": "53e502d9ce8837d8fb7a1654fd975e574d4ee0fa01d45f25ebbe8339d0247359",
       "references/diagnosis-checklist.md": "8dae2340ab1025169f834069c0081c91f173fe4abd25ca4bb93e063bceac1316",
       "references/flow-figure-mapping.md": "4db6014a2e5b6901a89c09348b6762292481af8f462766e1a54449ec878f81be",
@@ -103,7 +110,7 @@
       "references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "references/writing-workflow.md": "fb2d7aeee9ff2be356db90c2cf4363a5eae0726c1666554d8b68f4936d4919ff",
-      "SKILL.md": "3075dae316aa414f8a2f90971b5c018554805b8fe774bbdeb6f827e63383ed1b"
+      "SKILL.md": "70460083d694395cf8857f4061444f0b0dd12fa5ae2f2b99c50c46c63df2e026"
     }
   }
 }
