@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T19:09:00",
+  "generated_at": "2026-12-15T20:51:38",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -32,7 +32,7 @@
   },
   "app": {
     "files": {
-      "assets/流程支撑文件.xlsx": "4b2893563a94dfc72f9c4eb761f55e5127d46e8f90853d2a4a8ce00429e5d2ab",
+      "assets/流程支撑文件.xlsx": "9846980b4e28d03d122704862e0874e87968c15226f6b86da1485655804ad104",
       "assets/流程文件模版.xlsx": "330fb28e329f4b1c6483bdf264791989eeaf36aa4448bc8396692fc24f9f7c29",
       "docs/errata.md": "a2413757522db3307169711cdbaa584387df28c8c46f8fadfaf4706e326aa0d4",
       "iron/state/flowdoc_channel.flag": "89228f182debc5c63ad4ef61180420b5ba3b408a8cc78cf13e7ab5f80c322e43",
@@ -58,14 +58,14 @@
       "scripts/qa_log.py": "dc3f6f807031c9e045456782128e632149de13191b705fa5196ab21d802026a1",
       "scripts/render_docx.py": "21e5e2e20f7dc91568af931344c2636388bd60aae6ee15027a4bd8344d2e4145",
       "scripts/sandbox_test.py": "79bdb340645e0705f83156b301d44745790624dca80e5e15c2ed11bc53370614",
-      "scripts/sheet_from_template.py": "503d150d5a38693ee62d4c1fae06cb3d477ddf755eab10931af07445461dcf8f",
+      "scripts/sheet_from_template.py": "662c8319b7c6ed6e0f83efab6827e721d934b308d76a06dca07083a8853f6fa4",
       "scripts/sheet_spec.py": "bddb45cb2a768db1d0ab2845d2df43f2ce18c3a4281add3d4e8382ebe796537d",
       "scripts/spec_check.py": "d94b3631986b03fe6a499669603df2037d52adbccd68f1552909bac4f60c2fc6",
       "scripts/spec_kcp.py": "f94f2f910f04f25c73006c28fc5cd3a72559104584f2a06fbe6699c130031af1",
       "scripts/spec_kpi.py": "a0b28993f0477808c7055117cff062a48eb295ef16ad4f1089e898264b2e9258",
       "scripts/spec_roles.py": "3ac4234f45dcffefa3547ea826550882c0a8be10e410963d8d556b56f2a46568",
       "scripts/spec_sketch.py": "d8822b97a8e0ab812943114866c9832458c9d1aecdf98d8dc18d72dba2813724",
-      "scripts/support_links.py": "1d35c05e6a99fe8b21fb8aac72044f47a2b17d11cbc56dbb073fd498e745afa6",
+      "scripts/support_links.py": "9f51a91707ec391cc0fd6b4fae75283456f1576176a42b47fa666cbbfc34cca0",
       "scripts/support_version_append.py": "a27b6f18bbfdf26f0e6d598775bb4c0fef742cede14f29f264c6d35c919f7533",
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",

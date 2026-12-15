@@ -29,7 +29,9 @@ _cands = [p for p in env_candidates()] + [PKG.parents[1] / ".env"]
 ENV_FILE = next((c for c in _cands
                  if c.exists() and "FEISHU_APP_ID" in c.read_text(encoding="utf-8", errors="ignore")),
                 None)
-TPL_SUPPORT = "XOjmsIxblhQuOetLFYscX7xXnuJ"      # wiki KPSBwU6vCiycVrkq9jGcjQIDnwK
+# **2026-12-15 用户指令**：模板改为用户手改的这张（他调过列宽/下拉 sqref）。
+# 原 XOjmsIxblhQuOetLFYscX7xXnuJ（wiki 模板）是旧的 → 复制出来样式不对。
+TPL_SUPPORT = "XOjmsIxblhQuOetLFYscX7xXnuJ"      # wiki KPSBwU6vCiycVrkq9jGcjQIDnwK（用户 2026-12-15 纠正：这才是模板）
 TPL_SCENE = "VdyNsq17Rh4nHjtk385cPYTSnAc"        # wiki KgH9wYUCnit2rykx1IpcD7TKnBb
 
 env = {}
@@ -106,11 +108,17 @@ def folder() -> str:
     return _FOLDER
 
 
-def copy_tpl(tpl, name):
-    """同名已存在就复用，避免重复复制（应用无删除权限）。带版本后缀（…Vx.yy）的也算同名。"""
-    for f in (api("/drive/v1/files?folder_token=%s&page_size=200" % folder(), token=tok()).get("data") or {}).get("files", []):
-        if f["type"] == "sheet" and (f["name"] == name or f["name"].startswith(name + "V")):
-            return f["token"], "https://my.feishu.cn/sheets/" + f["token"]
+def copy_tpl(tpl, name, force=False):
+    """同名已存在就复用，避免重复复制（应用无删除权限）。带版本后缀（…Vx.yy）的也算同名。
+
+    force=True：**不复用，强制从 tpl 复制一份新的**（2026-12-15 用户指令：
+      模板换成 wiki 那张（XOjms…）后，旧的同名表 G32dsi… 还是旧模板的产物；
+      复用它 = 沿用错误格式 → 必须从 wiki 模板重新 copy 一张）。
+    """
+    if not force:
+        for f in (api("/drive/v1/files?folder_token=%s&page_size=200" % folder(), token=tok()).get("data") or {}).get("files", []):
+            if f["type"] == "sheet" and (f["name"] == name or f["name"].startswith(name + "V")):
+                return f["token"], "https://my.feishu.cn/sheets/" + f["token"]
     r = api("/drive/v1/files/%s/copy" % tpl,
             {"name": name, "folder_token": folder(), "type": "sheet"}, token=tok())
     assert r.get("code") == 0, r
@@ -260,7 +268,14 @@ def grant(token):
     return p.get("code")
 
 
-def fill_from_xlsx(token, t):
+def fill_from_xlsx(token, t, keep_template=False):
+    # keep_template=True：**模板（wiki）复制后格式已对，不再下发样式** ——
+    # 2026-12-15 用户实测：「表格模板（列名、宽度、颜色、粗细、居中）还是改错」
+    # 根因：fill_from_xlsx 又按 源表 xlsx 的 width 做 px 换算（width*7.5）复盖了
+    # 复制来的原宽（缩成 ~0.8 倍：12.1→9.6，64.7→54.0）；表头色也按本地 xlsx
+    # 的灰纸盖成灰（wiki 模板是红：BI C00000 / L6 D83931 / 规则 C00000）。
+    # 开关为真时 **只写值 + 填空白**（_fill_down_blanks），不动任何格式。
+
     """把 assets/流程支撑文件.xlsx 的四个页签整表写进线上表。
 
     内容一律来自源表（唯一事实源）；引擎只搬运，不拼内容——早先版本在这里手工拼「文件说明」
@@ -313,6 +328,44 @@ def fill_from_xlsx(token, t):
                                     "endIndex": _cur[n]}}, token=tok(), method="DELETE")
             if _r.get("code") not in (0, None):
                 print("删列 %s 失败：%s" % (n, _r.get("msg")), file=sys.stderr)
+
+    if keep_template:
+        # 模板（wiki）复制后 widths/表头样式已对 → **不动 widths/styles**。
+        # 但 **合并区必须换成 assets 的**：wiki 那份（干部转身 76 行/40 行）的
+        # 合并区按它自己的行分组，套在员工调动 31/18 行上就是错的
+        # （实测 V2c 得到 39/29 merges = 干部转身的分组）。
+        # 所以这里只做「unmerge 模板自带 → merge assets 的合并区」。
+        from openpyxl import load_workbook as _lw
+        _wbf = _lw(book)
+        fmt = {"merged": 0}
+        for n in ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则"):
+            if n not in t:
+                continue
+            sid = t[n]["sheet_id"]
+            wsn = _wbf[n]
+            _mq = api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())
+            _msh = [x for x in ((_mq.get("data") or {}).get("sheets") or [])
+                    if x.get("sheet_id") == sid]
+            for _m in ((_msh[0].get("merges") or []) if _msh else []):
+                from openpyxl.utils import get_column_letter as _gl3
+                _rg = "%s!%s%d:%s%d" % (sid, _gl3(_m["start_column_index"] + 1),
+                                        _m["start_row_index"] + 1,
+                                        _gl3(_m["end_column_index"] + 1),
+                                        _m["end_row_index"] + 1)
+                _ur = api("/sheets/v2/spreadsheets/%s/unmerge_cells" % token,
+                          {"range": _rg}, token=tok(), method="POST")
+                if _ur.get("code") not in (0, 91402):
+                    print("unmerge %s -> %s" % (_rg, str(_ur.get("msg"))[:50]), file=sys.stderr)
+            for mr in sorted(str(r) for r in wsn.merged_cells.ranges):
+                _r = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
+                         {"range": "%s!%s" % (sid, mr), "mergeType": "MERGE_ALL"},
+                         token=tok(), method="POST")
+                if _r.get("code") == 0:
+                    fmt["merged"] += 1
+                else:
+                    print("合并 %s 失败：%s" % (mr, str(_r.get("msg"))[:70]), file=sys.stderr)
+        _fill_down_blanks(token, t, wb)
+        return {"filled": len(vr), "format": fmt}
 
     # **格式必须跟着源表一起下发**。历史缺陷：这里只写值，列宽与合并区
     # 「随 wiki 模板复制而来，引擎不再猜」—— 而 wiki 模板是默认列宽、
@@ -439,14 +492,19 @@ def guard_one(kind):
 
 def build_support():
     guard_one("流程支撑文件")
-    token, url = copy_tpl(TPL_SUPPORT, "%s流程支撑文件" % STREAM)
+    # **2026-12-15 用户纠正模板源为 wiki 那张（XOjms…）后：**
+    # 旧同名表 G32dsi… 是「按错的模板」生成的产物，不能复用 —— 要从 wiki 模板
+    # 重新复制一份（force=True）。名字带 V2，避免与旧表撞名。
+    token, url = copy_tpl(TPL_SUPPORT, "%s流程支撑文件V2" % STREAM, force=True)
     t = tabs(token)
     blank(token, ["%s!A3:G30" % t["文件说明"]["sheet_id"],
                   "%s!A2:L60" % t["1、BI清单"]["sheet_id"],
                   "%s!A2:L200" % t["2、L6清单"]["sheet_id"],
                   "%s!A2:F60" % t["3、业务规则"]["sheet_id"]])
     # 内容一律来自源表 assets/流程支撑文件.xlsx（唯一事实源）；列宽随 wiki 模板复制而来，引擎不再猜
-    filled = fill_from_xlsx(token, t)
+    # 2026-12-15：模板从 wiki 复制后格式已对 → keep_template=True，
+    # 不再按 assets 的 width 重算 px 覆盖（那会把列宽再缩 0.8 倍）。
+    filled = fill_from_xlsx(token, t, keep_template=True)
     return {"token": token, "url": url, "perm": grant(token), "tabs": list(t),
             "l5_rows": len(ACTS), "filled": filled}
 

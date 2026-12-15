@@ -25,7 +25,8 @@ def cmd_set(a):
     d = load()
     if a.l4: d["l4"] = a.l4
     if a.doc_version: d["doc_version"] = a.doc_version
-    d["files"][a.name] = {
+    prev = (d["files"].get(a.name) or {})
+    new = {
         "url": a.url,
         "token": a.token or "",
         "version": a.version,
@@ -34,6 +35,12 @@ def cmd_set(a):
         "note": a.note or "",
         "count": a.count or "",
     }
+    # **保留旧记录的额外字段**（如 members: {子表: 版本} —— spec_roles / sandbox_test /
+    # fig_spec 都读它）。原实现 set 时重建 dict → members 会被抹掉（2026-12-15 发现）。
+    for k, v in prev.items():
+        if k not in new:
+            new[k] = v
+    d["files"][a.name] = new
     save(d)
     print(json.dumps({"ok": True, "name": a.name, "version": a.version}, ensure_ascii=False))
 
