@@ -592,7 +592,13 @@ def r9_reply_shape() -> tuple[bool, str]:
             for ln in md.splitlines())
         if not _has_list:
             return False, "reply_md 不是列表形式（既无 • 也无 - ）"
-        need = [k for k in ("✅", "❓", "规范自检") if k not in md]
+        # **文案跟着改**（用户 2026-12-15）：自检段从「规范自检：…」改成
+        # 「**备注：格式自检 X/Y 通过（Z%）**」+ 无序列表；而且
+
+        # 已完成/待澄清改为动态显示（空段不显示）—— 所以不再要求 ✅ 与 ❓ 都在。
+        need = [k for k in ("备注：格式自检",) if k not in md]
+        if ("✅" not in md) and ("❓" not in md):
+            need.append("✅ 或 ❓ 段标")
         if need:
             return False, "reply_md 缺段：%s" % need
         return True, "bullet 四段，长度 %d，sha=%s" % (len(md), (d.get("sha") or "")[:12])
