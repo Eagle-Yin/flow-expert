@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T18:24:44",
+  "generated_at": "2026-12-15T18:40:57",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -72,7 +72,7 @@
       "scripts/update_sheets.py": "2c2dfe76b186ec0717931777abe865ab17b83f848ffd9615b1b5bad3e2c26060",
       "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
       "skill/references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
-      "skill/references/content-writing-spec.md": "db9344cd32201df1f9b78f6744446d9c326cbcbcab5b9cc37a852042ff52b573",
+      "skill/references/content-writing-spec.md": "488ce09b96ff9248dcae2fb602f33b61489cf41b4a0409258e12e4d98a08c83e",
       "skill/references/delivery-pipeline.md": "53e502d9ce8837d8fb7a1654fd975e574d4ee0fa01d45f25ebbe8339d0247359",
       "skill/references/diagnosis-checklist.md": "8dae2340ab1025169f834069c0081c91f173fe4abd25ca4bb93e063bceac1316",
       "skill/references/flow-figure-mapping.md": "4db6014a2e5b6901a89c09348b6762292481af8f462766e1a54449ec878f81be",
@@ -98,7 +98,7 @@
   "skill": {
     "files": {
       "references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
-      "references/content-writing-spec.md": "db9344cd32201df1f9b78f6744446d9c326cbcbcab5b9cc37a852042ff52b573",
+      "references/content-writing-spec.md": "488ce09b96ff9248dcae2fb602f33b61489cf41b4a0409258e12e4d98a08c83e",
       "references/delivery-pipeline.md": "53e502d9ce8837d8fb7a1654fd975e574d4ee0fa01d45f25ebbe8339d0247359",
       "references/diagnosis-checklist.md": "8dae2340ab1025169f834069c0081c91f173fe4abd25ca4bb93e063bceac1316",
       "references/flow-figure-mapping.md": "4db6014a2e5b6901a89c09348b6762292481af8f462766e1a54449ec878f81be",
