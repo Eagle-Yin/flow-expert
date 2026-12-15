@@ -1,6 +1,9 @@
 ---
 name: process-expert
 description: Use when 流程诊断、流程梳理、写流程、SOP、流程文件、流程评审、KCP、PPI、L6、BI、泳道图、流程库。覆盖诊断、编写、审视三项能力与出稿/校验/出图/交付流水线。
+metadata:
+  display_name: 流程专家
+  display_description: 企业流程文件专家：诊断、编写、审视流程；出稿、校验、出图、交付。
 ---
 
 # 流程专家
