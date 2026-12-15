@@ -282,6 +282,16 @@ def fill_from_xlsx(token, t):
             continue
         nc = max(len(r) for r in rows)
         vr.append({"range": "%s!A1:%s%d" % (t[n]["sheet_id"], col(nc), len(rows)), "values": rows})
+        # **清掉线上超出模板列数的旧列**（2026-12-15 用户要求删列后的必然后果）：
+        # 源表从 14 列变 13 列，但线上表原来的第 14 列值还在 ——
+        # values_batch_update 只覆盖 range 内，range 外的旧值不会被清。
+        # 实测线上 BI 仍显示两个「备注」列、L6 仍有一列「备注」。
+        # 统一把模板列数之后到 Z 的范围写空，保证线上与源表一致。
+        _start = nc + 1
+        _blank_cols = max(0, 26 - nc)
+        if _blank_cols:
+            vr.append({"range": "%s!%s1:Z%d" % (t[n]["sheet_id"], col(_start), len(rows)),
+                       "values": [[""] * _blank_cols for _ in rows]})
     api("/sheets/v2/spreadsheets/%s/values_batch_update" % token,
         {"valueRanges": vr}, token=tok(), method="POST")
 
@@ -315,7 +325,56 @@ def fill_from_xlsx(token, t):
         if px:
             widths(token, sid, px)
             fmt["widths"] += len(px)
+
+        # **样式必须从源表读出来后下发**（2026-12-15 用户反馈：
+        # 「拟制/修订说明」列没有与其他列一样加粗+居中+灰色背景；
+        # 3 页签最后一列格式与其他列不同）。
+        # 根因：fill_from_xlsx 一直只写值 + 列宽 + 合并，**从未下发样式** ——
+        # 于是线上支撑文件四个页签的「加粗/居中/底色」全是 wiki 默认，
+        # 与源表长得完全不同。style_scene 只对场景清单用过，支撑文件没接。
+        # 这里从源表逐格读 font.bold / alignment.horizontal / fill.fgColor，
+        # 译成飞书 style 对象后经 style_cells 下发（它按 8 列切段防截断）。
+        _st = _push_support_styles(token, sid, ws, fmt)
+        fmt["styles"] = fmt.get("styles", 0) + _st
     return {"filled": len(vr), "format": fmt}
+
+
+def _push_support_styles(token, sid, ws, fmt):
+    """把源表（openpyxl 读到的）样式译成飞书 style 并下发。返回下发请求数。"""
+    _H = {"center": 1, "left": 0, "right": 2}     # 飞书 hAlign：0 左 1 中 2 右
+    _V = {"top": 0, "center": 1, "bottom": 2}
+    n = 0
+    # 逐行下发（单行 × 最多 8 列/段，style_cells 内部切段）
+    for r in range(1, ws.max_row + 1):
+        # 这一行所有列有样式的拼成一个 st 对象（同一样式整行下发最省）
+        st = None
+        for c in range(1, ws.max_column + 1):
+            cell = ws.cell(r, c)
+            cur = {}
+            if cell.font and cell.font.bold:
+                cur["font"] = {"bold": True}
+            if cell.alignment and cell.alignment.horizontal:
+                cur["hAlign"] = _H.get(cell.alignment.horizontal, 1)
+                cur["vAlign"] = _V.get(cell.alignment.vertical or "center", 1)
+            if cell.alignment and cell.alignment.wrap_text:
+                cur["wrap"] = 2
+            if cell.fill and cell.fill.fill_type == "solid":
+                fg = cell.fill.fgColor
+                rgb = getattr(fg, "rgb", None)
+                if rgb and isinstance(rgb, str):
+                    cur["backColor"] = "#" + rgb[-6:]
+            if cur:
+                st = st or {}
+                st.update(cur)
+        if st:
+            style_cells(token, sid, "A%d:%s%d" % (r, _col_letter(ws.max_column), r), st)
+            n += 1
+    return n
+
+
+def _col_letter(n):
+    from openpyxl.utils import get_column_letter
+    return get_column_letter(n)
 
 
 REG_ONE = str(data_dir("data") / "template_sheets.json")
@@ -377,6 +436,15 @@ def style_cells(token, sid, rg, style):
                 token=tok(), method="PUT")
         if r.get("code") not in (0, None):
             print("style %s: %s" % (seg, r.get("msg")), file=sys.stderr)
+            continue
+        # **code 0 不等于生效**（错题集 E01）——style 接口的成功返回里带
+        # `data.updates.updatedCells`；实测一次正常写入是 5（A2:E2 五格）。
+        # 若它为 0，说明这次样式压根没落到格子上（如范围写错/被截断），
+        # 必须报出来而不是静默通过 —— 否则「样式没生效」会被当成功。
+        _up = ((r.get("data") or {}).get("updates") or {})
+        _n = _up.get("updatedCells")
+        if _n in (0, None):
+            print("style %s: updatedCells=%s（样式未生效）" % (seg, _n), file=sys.stderr)
 
 
 def style_scene(token, sid, last, nrow):
