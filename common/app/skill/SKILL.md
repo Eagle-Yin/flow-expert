@@ -65,6 +65,24 @@ description: Use when 流程诊断、流程梳理、写流程、SOP、流程文�
 | 编写 | 从制度/现状生成流程文件 | `references/writing-workflow.md`（八步）+ `references/process-file-template.md`（七段） | 七段流程文件 + 四表 + 图 |
 | 审视 | 评一份已成稿的流程文件 | `references/quality-review-rubric.md`（六维 100 分） | 结论 + 必改/建议 + 复评条件 |
 
+## 用户材料解读（2026-12-15 新增）
+
+用户可能给 PDF / 图片 / 文档。**用它之前先看能不能直接读**：
+
+```
+python common/app/scripts/extract_material.py <文件>
+```
+
+| 类型 | 走哪条路 | 说明 |
+|---|---|---|
+| .md / .txt / .csv / .json | 直接读 | `engine: plain` |
+| **PDF** | `pdfplumber` 取文本层 | 取不到（扫描件）→ 试 tesseract（装了才用）→ 仍无则提示交 llm 读图 |
+| **图片** | **不在这里认字** | `engine: llm` —— 把图片交给 llm 读图，这是模型的能力 |
+| 其他 | 明确报错 | 不静默返回空 |
+
+返回是统一 JSON：`{ok, kind, text, pages, engine, note}`。
+`engine` 是 `none` 时要老实告诉用户「这份 PDF 是扫描件读不出字」，别猜内容。
+
 ## 工具面（17 个，数字以 `capabilities` 返回为准）
 
 | 组 | 工具 | 用途 |

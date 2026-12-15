@@ -282,18 +282,30 @@ def fill_from_xlsx(token, t):
             continue
         nc = max(len(r) for r in rows)
         vr.append({"range": "%s!A1:%s%d" % (t[n]["sheet_id"], col(nc), len(rows)), "values": rows})
-        # **清掉线上超出模板列数的旧列**（2026-12-15 用户要求删列后的必然后果）：
-        # 源表从 14 列变 13 列，但线上表原来的第 14 列值还在 ——
-        # values_batch_update 只覆盖 range 内，range 外的旧值不会被清。
-        # 实测线上 BI 仍显示两个「备注」列、L6 仍有一列「备注」。
-        # 统一把模板列数之后到 Z 的范围写空，保证线上与源表一致。
-        _start = nc + 1
-        _blank_cols = max(0, 26 - nc)
-        if _blank_cols:
-            vr.append({"range": "%s!%s1:Z%d" % (t[n]["sheet_id"], col(_start), len(rows)),
-                       "values": [[""] * _blank_cols for _ in rows]})
     api("/sheets/v2/spreadsheets/%s/values_batch_update" % token,
         {"valueRanges": vr}, token=tok(), method="POST")
+
+    # **删掉线上超出模板列数的列**（2026-12-15 用户要求删列后的必然后果）。
+    # 第一版写成「把模板之后的列写空到 Z」——**那是错的**：
+    # 实测线上列数被撑到 26 列（空列一大堆），用户看到「少了很多东西，且改错了」。
+    # 正确做法是 DELETE dimension_range 把超出的列**删掉**，
+    # 让线上列数与源表一致（5 / 13 / 13 / 6）。
+    # 失败要报出来：不能静默继续（否则线上列数不对也没人知道）。
+    _q = api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())
+    _cur = {s.get("title"): ((s.get("grid_properties") or {}).get("column_count"))
+            for s in ((_q.get("data") or {}).get("sheets") or [])}
+    for n in ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则"):
+        if n not in _cur or _cur[n] is None:
+            continue
+        _want = wb[n].max_column          # 源表列数
+        if _cur[n] > _want:
+            _r = api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+                     {"dimension": {"sheetId": t[n]["sheet_id"],
+                                    "majorDimension": "COLUMNS",
+                                    "startIndex": _want + 1,
+                                    "endIndex": _cur[n]}}, token=tok(), method="DELETE")
+            if _r.get("code") not in (0, None):
+                print("删列 %s 失败：%s" % (n, _r.get("msg")), file=sys.stderr)
 
     # **格式必须跟着源表一起下发**。历史缺陷：这里只写值，列宽与合并区
     # 「随 wiki 模板复制而来，引擎不再猜」—— 而 wiki 模板是默认列宽、

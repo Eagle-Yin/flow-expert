@@ -17,14 +17,18 @@ REGISTRY_NAME = "registry.json"
 # name -> backend class（由各后端模块导入时 self-register）
 _BACKENDS: dict[str, type] = {}
 # 内置后端模块名（首次 get_backend 时惰性导入，避免循环依赖）
-# **localfs 已按用户指令删除**（2026-12-14）：交付只保留在线文档一种形态。
-# 用户原话：「简化要求，仅保留在线文档能力，不需要离线。」
-# 删除是硬闸，不得再加回 localfs，也不得留「改个值就能恢复」的开关；
-# 唯一恢复路径是用户明确要求恢复。
+# **2026-12-15 用户新口径**：离线版本彻底不需要了，统一标准为在线方式。
+# 但「**保留离线能力模块，但暂时不再启用、优化，未来再说**」。
+#   → localfs.py 文件保留（不删），但**不在 _BUILTIN 里**，默认不加载。
+#   → 默认交付后端恒为在线；available() 只列在用的（在线）。
+#   → 不优化、不维护 offline 这条线；要恢复时把它加回 _BUILTIN 即可。
 _BUILTIN = ("feishu",)
 
-# 默认交付后端＝在线文档。本地文件后端已删除，不许再加回。
+# 默认交付后端＝在线文档。离线模块仅保留、不启用。
 DEFAULT_BACKEND = "feishu"
+
+# 保留但暂不启用的后端（文件还在，默认不加载、不优化）
+_DISABLED_BACKENDS = ("localfs",)
 
 
 def register(name: str, cls: type) -> None:
