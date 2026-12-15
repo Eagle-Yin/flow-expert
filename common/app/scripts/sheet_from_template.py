@@ -323,11 +323,18 @@ def fill_from_xlsx(token, t):
                 {"range": "%s!A1:Z200" % sid}, token=tok(), method="POST")
         except Exception:
             pass
-        # 合并区逐个下发：merge_cells 的 range 只接受一个区域
+        # 合并区逐个下发：merge_cells 的 range 只接受一个区域。
+        # **必须带 mergeType**（不加回 code 9999「Missing required parameter: MergeType」），
+        # 而这里从不检查返回码 → 之前「回 code 0 其实没合并」。
+        # 实测线上 merges 掉到 1（只有 _add_merge_groups 补的那些生效）。
         for mr in sorted(str(r) for r in ws.merged_cells.ranges):
-            api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
-                {"range": "%s!%s" % (sid, mr)}, token=tok(), method="POST")
-            fmt["merged"] += 1
+            _r = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
+                     {"range": "%s!%s" % (sid, mr), "mergeType": "MERGE_ALL"},
+                     token=tok(), method="POST")
+            if _r.get("code") == 0:
+                fmt["merged"] += 1
+            else:
+                print("合并 %s 失败：%s" % (mr, str(_r.get("msg"))[:70]), file=sys.stderr)
         # widths() 按列序取 px，必须给全列；没有显式宽度的用 Excel 默认 8.43
         px = []
         for c in range(1, ws.max_column + 1):
@@ -348,6 +355,10 @@ def fill_from_xlsx(token, t):
         # 译成飞书 style 对象后经 style_cells 下发（它按 8 列切段防截断）。
         _st = _push_support_styles(token, sid, ws, fmt)
         fmt["styles"] = fmt.get("styles", 0) + _st
+    # **按用户要求「能合并就合并、做不到就不合并、但不能为空」补合并**
+    # （2026-12-15 对三个数据页签的反馈：「修改优化都不对，重新来」）。
+    # 现状：B/C 有合并，D（属性字段分类）等列只有组首行有值、下面留空、也没合并。
+    _add_merge_groups(token, t, wb_f, fmt)
     return {"filled": len(vr), "format": fmt}
 
 
@@ -595,3 +606,50 @@ if __name__ == "__main__":
     (data_dir("data") / "template_sheets.json").write_text(json.dumps(out, ensure_ascii=False, indent=2),
                                                       encoding="utf-8")
     print(json.dumps(out, ensure_ascii=False, indent=1))
+
+
+def _add_merge_groups(token, tabs, wb, fmt):
+    """按「连续同值组」补合并区（用户 2026-12-15：「能合并就合并」）。
+
+    背景：三个数据页签里 B/C 列有合并，但 D（属性字段分类）等列
+    只有组首行有值、下面留空、也没合并 —— 用户看到「空了一大片」。
+    规则：
+      · 对每一个有「上方有值、本格为空」的列，按「组首值延续到组尾」求组区间
+      · 区间 >1 行 → 合并（若是多行都同值，也算组）
+      · 已有合并的组不动（跳过：只补之前没有的）
+    下发用 merge_cells（要 mergeType: MERGE_ALL）。
+    """
+    _HDR = 1                      # 表头行
+    n = 0
+    for nm in ("1、BI清单", "2、L6清单", "3、业务规则"):
+        if nm not in tabs or nm not in wb:
+            continue
+        ws = wb[nm]
+        sid = tabs[nm]["sheet_id"]
+        # 已合并区（含单格）
+        have = []
+        for m in ws.merged_cells.ranges:
+            have.append((m.min_row, m.max_row, m.min_col, m.max_col))
+        def _already(r1, r2, c):
+            # 这一格是否已在（或部分在）某个已有合并区里
+            return any(a <= r1 <= b and cc <= c <= cd for a, b, cc, cd in have)
+        for c in range(1, ws.max_column + 1):
+            r = _HDR + 1
+            while r <= ws.max_row:
+                v = ws.cell(r, c).value
+                if v in (None, ""):
+                    r += 1
+                    continue
+                # 组：从 r 开始向下，直到「下一个非空且不等于 v」或到末尾
+                e = r
+                while e + 1 <= ws.max_row and (ws.cell(e + 1, c).value in (None, "") or ws.cell(e + 1, c).value == v):
+                    e += 1
+                if e > r and not _already(r, e, c):
+                    rng = "%s!%s%d:%s%d" % (sid, _col_letter(c), r, _col_letter(c), e)
+                    _res = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
+                               {"range": rng, "mergeType": "MERGE_ALL"}, token=tok(), method="POST")
+                    if _res.get("code") == 0:
+                        n += 1
+                        fmt["merged"] = fmt.get("merged", 0) + 1
+                r = e + 1
+    return n
