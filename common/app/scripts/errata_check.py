@@ -107,8 +107,8 @@ def check_report():
 def check_support_fill():
     """建表先清空后只回写一半，会让整页空着还回成功——建表末尾必须从源表整表回填。"""
     s = read(PKG / "scripts" / "sheet_from_template.py")
-    need("def fill_from_xlsx" in s and "fill_from_xlsx(token, t)" in s, "E80",
-         "支撑文件建表后没从源表整表回填", "build_support 末尾调 fill_from_xlsx(token, t)")
+    need("def fill_from_xlsx" in s and "fill_from_xlsx(token, t" in s, "E80",
+         "支撑文件建表后没从源表整表回填", "build_support 末尾调 fill_from_xlsx(token, t[, keep_template=True])")
     r = read(PKG / "scripts" / "render_docx.py")
     need("fig_spec" in r and "figs.check(" in r, "E81",
          "出稿闸没有图文对账（fig_spec）", "render_docx 里找 spec 并按 meta.name 跑 figs.check")
