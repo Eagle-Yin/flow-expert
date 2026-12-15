@@ -189,7 +189,7 @@ def cmd_dbx(source: str, dry_run: bool) -> int:
     if "尚未登录" in out or "未登录" in out:
         print("未登录：跑 `dbx auth login --begin` 拿授权链接 → 你点授权 → `--complete <device-code>`")
         return 1
-    pkg = ROOT / "dist" / "doubao-plugin"
+    pkg = ROOT / "build" / "doubao-plugin"     # 放 build/ 不放 dist/（dist 有 P-11 的「不许留旧 zip」扫描）
     if not (pkg / "plugin.json").exists():
         print("缺豆包插件包：%s（应先跑 build_doubao_plugin）" % pkg)
         return 1
