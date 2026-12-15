@@ -3931,6 +3931,80 @@ def p58():
     return True, "主题/段标/章节均加粗，已完成 %d 个章节行" % len(_ch)
 
 
+def p59():
+    """P-59 回复模板：章节动态显示 + 自检段为「备注 + 无序列表」。
+
+    用户 2026-12-15 两条要求：
+      1 「章节结构上，调整为动态显示，即如果没有完成、修改内容，
+         对应的章节就不需要显示」
+      2 「自检部分调整为备注+无需列表格式」
+
+    验四种状态，每种都要 shape_check 合格且符合预期：
+      A 两段都空  -> 不得出现 ✅ 段标与 ❓ 段标（连段标都不显示）
+      B 只有已完成 -> 有 ✅ 无 ❓
+      C 只有待澄清 -> 有 ❓ 无 ✅
+      D 自检段形态 -> 必须以「备注：格式自检」开头，且下面跟无序列表（至少一项）
+    """
+    import importlib
+    import sys as _sys
+    _mcp = str(ROOT / "common" / "mcp-server")
+    if _mcp not in _sys.path:
+        _sys.path.insert(0, _mcp)
+    if str(ROOT) not in _sys.path:
+        _sys.path.insert(0, str(ROOT))
+    try:
+        RR = importlib.import_module("reply_render")
+    except Exception as e:
+        return False, "载入 reply_render 失败：%s" % str(e)[:60]
+
+    F = {"spec": {"ran": True, "total": 24, "passed": 24, "fails": []},
+         "figure": {"ran": True, "pass": 51, "fail": 0},
+         "format": {"heads": 7, "tables": 4, "images": 1}}
+    ENT = {"url": "https://example.com/x"}
+    problems = []
+
+    def _r(note):
+        return RR.render(F, note, ENT, "某流程")
+
+    # A 两段都空
+    md = _r({"completed": [], "pending": []})
+    if "✅" in md or "❓" in md:
+        problems.append("两段都空时仍显示了段标（应动态隐藏）")
+    if RR.shape_check(md, F):
+        problems.append("两段都空时 shape_check 不合格：%s" % RR.shape_check(md, F)[:1])
+
+    # B 只有已完成
+    md = _r({"completed": [{"chapter": "某章", "content": "某内容"}], "pending": []})
+    if "✅" not in md:
+        problems.append("有已完成内容时缺 ✅ 段标")
+    if "❓" in md:
+        problems.append("待澄清为空时仍显示了 ❓ 段标")
+
+    # C 只有待澄清
+    md = _r({"completed": [], "pending": [{"chapter": "某章", "confirm": "某事"}]})
+    if "❓" not in md:
+        problems.append("有待澄清内容时缺 ❓ 段标")
+    if "✅" in md:
+        problems.append("已完成为空时仍显示了 ✅ 段标")
+
+    # D 自检段形态（用 A 的产物）
+    md = _r({"completed": [{"chapter": "某章", "content": "某内容"}], "pending": []})
+    _lines = md.splitlines()
+    _i = next((i for i, ln in enumerate(_lines)
+               if ln.strip().startswith("**备注：格式自检")
+               or ln.strip().startswith("备注：格式自检")), -1)
+    if _i < 0:
+        problems.append("自检段不是「备注：格式自检 …」开头")
+    else:
+        _nxt = _lines[_i + 1] if _i + 1 < len(_lines) else ""
+        if not _nxt.lstrip().startswith("- "):
+            problems.append("自检备注下面没有无序列表项")
+
+    if problems:
+        return False, "；".join(problems[:3])
+    return True, "动态显示四种状态均正确；自检为备注+无序列表"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -3990,6 +4064,7 @@ CHECKS = {
     "P-56": ("回复模板文档与实现同口径", p56),
     "P-57": ("回复符合飞书 md 子集", p57),
     "P-58": ("主题与标题加粗、已完成按章节", p58),
+    "P-59": ("章节动态显示、自检备注+列表", p59),
 }
 
 def main() -> int:

@@ -306,8 +306,11 @@ def shape_check(md: str, facts: dict | None = None) -> list[str]:
     # 仍要求：**至少有一段有内容**，且自检段必须在（它永远有）。
     if SEC_SELFCHECK not in md:
         issues.append("S1 缺自检段：%s" % SEC_SELFCHECK)
-    if SEC_DONE not in md and SEC_PENDING not in md:
-        issues.append("S1 已完成与待澄清两段都为空（应有至少一段内容）")
+    # **两段都空是合法状态**：用户 2026-12-15 要求「没有完成/修改内容，
+    # 对应的章节就不需要显示」——那么「既没改动、也没待澄清」时两段都不显示，
+    # 只剩标题与自检，这是对的，不该判红。
+    # （早先我还加了一条「至少有一段有内容」，那是把「动态显示」理解成「必须非空」，
+    # 又变相要求必须有内容，与用户要求相反。已去掉。）
 
     # S2 标题行含流程名与链接，且紧跟
     head = lines[0] if lines else ""
