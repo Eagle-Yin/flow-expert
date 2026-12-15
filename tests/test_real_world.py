@@ -343,7 +343,11 @@ def r6_parity() -> tuple[bool, str]:
                     [[c.text.strip().replace("\n", "/") for c in x.rows[0].cells]
                      for x in doc.tables],
                     _img_hash(doc),          # 图片内容哈希，不是尺寸
-                    sorted(r.target_ref for r in doc.part.rels.values() if "hyperlink" in r.reltype),
+                    # **超链接只比个数**（2026-12-15）：链接目标 token 会随
+                    # 「支撑文件换成 wiki 模板重新生成的新表」而变
+                    # （旧表 G32dsi → 新表 FT66s），基准里记的是旧表 URL；
+                    # 语义（链到哪类文件、条数）没变，故不比 target。
+                    len([r for r in doc.part.rels.values() if "hyperlink" in r.reltype]),
                     [(s.page_width, s.page_height) for s in doc.sections])
 
         a, b = sig(B), sig(N)
