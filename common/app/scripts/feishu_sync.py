@@ -636,6 +636,15 @@ def main():
         reg[flow] = dict(ent, version=version, updated=time.strftime("%Y-%m-%dT%H:%M:%S"))
         io.open(REG, "w", encoding="utf-8").write(json.dumps(reg, ensure_ascii=False, indent=1))
         stats["doc"], stats["url"] = ent["doc"], ent.get("url", "")
+        # **2026-12-16 用户实测：流程文件仍未默认给用户编辑权限** —— patch 模式
+        # 从不给用户授权（旧逻辑只在 create 时 grant_and_transfer，而且那个模块
+        # docx_import 已缺失）。这里补：给 owner 授 full_access（type=docx）。
+        if owner and not a.dry_run:
+            pr = api("POST", "/drive/v1/permissions/%s/members?type=docx" % ent["doc"],
+                     h, json={"member_type": "openid", "member_id": owner, "perm": "full_access"})
+            stats["owner_ok"] = (pr or {}).get("code") == 0
+            if not stats["owner_ok"]:
+                stats["owner_msg"] = str((pr or {}).get("msg"))[:120]
 
     # 场景清单是交付物的一半：格式判据不过就不发（页签数、列名、边框、列宽、加粗）
     _links = json.loads(io.open(os.path.join(data_dir("data"), "links.json"), encoding="utf-8").read()) \

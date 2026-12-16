@@ -262,9 +262,22 @@ def auto_px(cols_values, min_px=60, max_px=420):
     return out
 
 
-def grant(token):
-    p = api("/drive/v1/permissions/%s/members?type=sheet" % token,
+def grant(token, kind="sheet"):
+    """给**用户**（FEISHU_OWNER_OPEN_ID）授 full_access —— 2026-12-16 用户实测：
+    「流程文件及其流程支撑文件，仍未默认给用户编辑权限」。
+
+    根因：.env 里没有 FEISHU_OWNER_OPEN_ID → OWNER="" → member_id 为空 → 接口报错，
+    但旧代码**只看 code 不报**，于是线上只剩 appid 一个 full_access，用户只有只读。
+    现在：OWNER 为空 → 直接报出「缺 FEISHU_OWNER_OPEN_ID」；返回 code!=0 → 打印 msg。
+    kind: sheet / docx（飞书权限 API 的 type 参数）。
+    """
+    if not OWNER:
+        print("grant: 缺 FEISHU_OWNER_OPEN_ID（.env 未配）→ 无法给用户授编辑权", file=sys.stderr)
+        return -1
+    p = api("/drive/v1/permissions/%s/members?type=%s" % (token, kind),
             {"member_type": "openid", "member_id": OWNER, "perm": "full_access"}, token=tok())
+    if p.get("code") not in (0, None):
+        print("grant %s 失败：%s" % (token[:12], str(p.get("msg"))[:80]), file=sys.stderr)
     return p.get("code")
 
 
@@ -368,16 +381,14 @@ def fill_from_xlsx(token, t, keep_template=False):
                           {"range": _rg}, token=tok(), method="POST")
                 if _ur.get("code") not in (0, 91402):
                     print("unmerge %s -> %s" % (_rg, str(_ur.get("msg"))[:50]), file=sys.stderr)
-            for mr in sorted(str(r) for r in wsn.merged_cells.ranges):
-                _r = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
-                         {"range": "%s!%s" % (sid, mr), "mergeType": "MERGE_ALL"},
-                         token=tok(), method="POST")
-                if _r.get("code") == 0:
-                    fmt["merged"] += 1
-                else:
-                    print("合并 %s 失败：%s" % (mr, str(_r.get("msg"))[:70]), file=sys.stderr)
+            # **不再用 assets 的 merged_cells**（那只有 9/4 个，D 列等没合）→
+            # 改用**固定规则**（MERGE_GROUP_COLS：BI 的 B/C/D、L6 的 A/B/C）
+            # 按同值连续段自动合并（_auto_merge_groups，在 unmerge 之后调）。
+        _nm = _auto_merge_groups(token, t, wb)
+        fmt["merged"] = fmt.get("merged", 0) + _nm
         _prune_extra_dv(token, t, wb)   # 删掉 assets 里已没有的下拉(误设)
         _fill_down_blanks(token, t, wb)
+        _delete_trailing_blank_rows(token, t, wb)   # 删尾部空行（用户：还有空白行没删）
         return {"filled": len(vr), "format": fmt}
 
     # **格式必须跟着源表一起下发**。历史缺陷：这里只写值，列宽与合并区
@@ -832,4 +843,109 @@ def _prune_extra_dv(token, tabs, wb):
                         print("  DV 误设已删:", rg, file=sys.stderr)
                     else:
                         print("  DV 删失败 %s: %s" % (rg, str(_del.get("msg"))[:60]), file=sys.stderr)
+    return n
+
+
+# **固定程序：按 wiki 模板的标准自动合并「分组列」的同值组**
+# （2026-12-16 用户：「仍有部分列的下拉选项、部分行的合并没做好，需按相同标准检查、调整，
+#  最好设计一个固定程序来做，如果每次都需要模型来做，不如不做这个合并」）
+# 从 wiki 模板（XOjms…）逐列数出来的规则：
+#   BI  ：B(L5) C(BI页面名称) D(属性字段分类) —— 这 3 列有合并，其余不合并
+#   L6  ：A(L5编号) B(L5活动) C(业务场景) —— 这 3 列有合并
+#   业务规则：不合并
+# 合并口径：**同一列里「连续同值」的段，段长>1 就合并**（不看有没有合并过的痕迹）。
+MERGE_GROUP_COLS = {"文件说明": [1], "1、BI清单": [2, 3, 4], "2、L6清单": [1, 2, 3], "3、业务规则": []}
+
+
+def _auto_merge_groups(token, tabs, wb):
+    """按固定规则（MERGE_GROUP_COLS）把同值连续段合并。返回合并个数。"""
+    from openpyxl.utils import get_column_letter as _gl
+    n = 0
+    for nm, cols in MERGE_GROUP_COLS.items():
+        if nm not in tabs or nm not in wb:
+            continue
+        ws = wb[nm]
+        sid = tabs[nm]["sheet_id"]
+        last = ws.max_row
+        # 有效数据末行（避免把 200 行网格全扫）
+        for r in range(last, 1, -1):
+            if any(ws.cell(r, c).value not in (None, "") for c in range(1, ws.max_column + 1)):
+                last = r
+                break
+        # 合并区的从属格是 None —— 要按「主格值」算（2026-12-16 实测：
+        # 不这样做 → D 列 基本信息 只有 r2 一格有值 → 组不成组 → 不合并 → 只有 4 个）。
+        _mval = {}
+        for _m in ws.merged_cells.ranges:
+            _top = ws.cell(_m.min_row, _m.min_col).value
+            for _rr in range(_m.min_row, _m.max_row + 1):
+                for _cc in range(_m.min_col, _m.max_col + 1):
+                    _mval[(_rr, _cc)] = _top
+
+        def _eff(r_, c_):
+            v_ = ws.cell(r_, c_).value
+            if v_ in (None, "") and (r_, c_) in _mval and _mval[(r_, c_)] not in (None, ""):
+                return _mval[(r_, c_)]
+            if v_ in (None, ""):
+                # **assets 的合并区可能是「错位」的**（主格无值，值在上一行）——
+                # 实测 C3:C16 的主格 C3=None，值在 C2='员工调动申请单'。
+                # 这时按「向上取最近非空」把组值补出来（与 _fill_down_blanks 同口径）。
+                for _rr in range(r_ - 1, 1, -1):
+                    _v = ws.cell(_rr, c_).value
+                    if _v not in (None, ""):
+                        return _v
+            return v_
+
+        for c in cols:
+            r = 2
+            while r <= last:
+                v = _eff(r, c)
+                if v in (None, ""):
+                    r += 1
+                    continue
+                e = r
+                while e + 1 <= last and _eff(e + 1, c) == v:
+                    e += 1
+                if e > r:
+                    _rg = "%s!%s%d:%s%d" % (sid, _gl(c), r, _gl(c), e)
+                    _r = api("/sheets/v2/spreadsheets/%s/merge_cells" % token,
+                             {"range": _rg, "mergeType": "MERGE_ALL"}, token=tok(), method="POST")
+                    if _r.get("code") == 0:
+                        n += 1
+                    else:
+                        print("auto merge %s 失败：%s" % (_rg, str(_r.get("msg"))[:60]), file=sys.stderr)
+                r = e + 1
+    return n
+
+
+def _delete_trailing_blank_rows(token, tabs, wb):
+    """**删掉尾部空白行**（2026-12-16 用户：「还有空白行没有删除」）。
+
+    实测 V2c：grid 200 行，有效行只到 4/31/18/15（文件说明/BI/L6/规则）——
+    后面全是空行。按 wb（assets）算「最后有效行」，再把 last+1..row_count 删掉。
+    用 DELETE /sheets/v2/spreadsheets/{token}/dimension_range，majorDimension=ROWS。
+    """
+    q = api("/sheets/v3/spreadsheets/%s/sheets/query" % token, token=tok())
+    cur = {s.get("title"): ((s.get("grid_properties") or {}).get("row_count"))
+           for s in ((q.get("data") or {}).get("sheets") or [])}
+    n = 0
+    for nm in ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则"):
+        if nm not in tabs or nm not in wb or cur.get(nm) is None:
+            continue
+        ws = wb[nm]
+        last = 1
+        for r in range(ws.max_row, 1, -1):
+            if any(ws.cell(r, c).value not in (None, "") for c in range(1, ws.max_column + 1)):
+                last = r
+                break
+        total = cur[nm]
+        if total > last:
+            sid = tabs[nm]["sheet_id"]
+            _r = api("/sheets/v2/spreadsheets/%s/dimension_range" % token,
+                     {"dimension": {"sheetId": sid, "majorDimension": "ROWS",
+                                    "startIndex": last + 1, "endIndex": total}},
+                     token=tok(), method="DELETE")
+            if _r.get("code") == 0:
+                n += total - last
+            else:
+                print("删空行 %s 失败：%s" % (nm, str(_r.get("msg"))[:60]), file=sys.stderr)
     return n
