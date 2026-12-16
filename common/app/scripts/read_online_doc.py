@@ -47,6 +47,14 @@ def _load_env() -> dict:
         cands = [Path(p) for p in env_candidates()]
     except Exception:
         cands = []
+    # 环境变量没给（例如在飞书会话的 shell 里直接跑本脚本）时，再多找几处常见的数据根位置
+    try:
+        cwd = Path.cwd()
+        cands += [cwd / ".env", cwd / "process-expert-run" / ".env"] + sorted(cwd.glob("*/.env"))
+        dshim = Path.home() / ".dsh" / "im"
+        cands += [dshim / "process-expert-run" / ".env"] + sorted(dshim.glob("*/.env"))
+    except Exception:
+        pass
     cands += [Path.home() / ".env"]
     for c in cands:
         try:
