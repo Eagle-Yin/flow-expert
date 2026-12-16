@@ -819,9 +819,9 @@ def p13():
             return False, "装配失败：%s" % (((r.stdout or "") + (r.stderr or ""))[-150:])
         if not d.get("ok"):
             return False, "capabilities 未返回 ok"
-        if int(d.get("n") or 0) != 18:
-            return False, "tool_count=%s（应 18）" % d.get("n")
-        return True, "装配成功：18 工具，surface=%s" % d.get("sf")
+        if int(d.get("n") or 0) != 17:
+            return False, "tool_count=%s（应 17）" % d.get("n")
+        return True, "装配成功：17 工具，surface=%s" % d.get("sf")
     finally:
         _sh.rmtree(tmp, ignore_errors=True)
 
