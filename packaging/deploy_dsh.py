@@ -43,6 +43,31 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else ""
 
 
+def _strip_sop(text: str, allow_titles=None) -> str:
+    """DSH 侧 `ensure_process_expert_mount.py` 会往 SKILL.md 注入「沙箱实测门禁 / 收敛归一」
+    等挂载块（DSH 专属）。比较安装位与唯一源前要先去掉这些块 —— 否则 verify 永远假红。
+    口径与 tests/test_package.py 的 P-38 相同：**唯一源之外的二级标题块整块丢弃**。
+    """
+    if allow_titles is None:
+        allow_titles = {ln.strip()[3:].strip() for ln in text.splitlines()
+                        if ln.strip().startswith("## ")}
+    out, skipping = [], False
+    for ln in text.splitlines():
+        s = ln.strip()
+        if s.startswith("## "):
+            skipping = (s[3:].strip() not in allow_titles)
+        if not skipping:
+            out.append(ln)
+    return "\n".join(out)
+
+
+def _skill_md_equiv(src_text: str, inst_text: str) -> bool:
+    """安装位 SKILL.md 是否「= 唯一源 + 可能的 DSH 挂载段」。"""
+    titles = {ln.strip()[3:].strip() for ln in src_text.splitlines()
+              if ln.strip().startswith("## ")}
+    return _strip_sop(inst_text, titles).strip() == src_text.strip()
+
+
 def _tree_sha(d: Path) -> dict:
     """目录里所有文件（相对路径 → sha256 前12）。"""
     out = {}
@@ -51,6 +76,43 @@ def _tree_sha(d: Path) -> dict:
             if f.is_file():
                 out[str(f.relative_to(d)).replace("\\", "/")] = _sha(f)[:12]
     return out
+
+
+def _install_matches_source() -> tuple[bool, str]:
+    """安装位与唯一源是否一致（SKILL.md 走「去 DSH 挂载段后比对」，其它文件逐字节）。"""
+    if not INST.exists():
+        return False, "安装位不存在"
+    s, i = _tree_sha(SRC), _tree_sha(INST)
+    for k in sorted(set(s) | set(i)):
+        if k == "SKILL.md":
+            continue
+        if s.get(k) != i.get(k):
+            return False, "文件不一致: %s" % k
+    try:
+        st = (SRC / "SKILL.md").read_text(encoding="utf-8")
+        it = (INST / "SKILL.md").read_text(encoding="utf-8")
+    except Exception as e:
+        return False, str(e)
+    if not _skill_md_equiv(st, it):
+        return False, "SKILL.md 不一致（去 DSH 挂载段后仍不同）"
+    return True, "一致（SKILL.md 含 DSH 挂载段时按 P-38 口径豁免）"
+
+
+def _p38() -> tuple[bool, str] | None:
+    """复用 tests/test_package.py 的 P-38 判据（单一事实源：DSH 挂载段按 heading 比对）。
+    导入失败返回 None（退回 _install_matches_source）。"""
+    try:
+        import importlib.util as _u
+        f = ROOT / "tests" / "test_package.py"
+        if not f.exists():
+            return None
+        spec = _u.spec_from_file_location("_tp_for_dsh", str(f))
+        m = _u.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        r = m.p38()
+        return (bool(r[0]), str(r[1])[:160])
+    except Exception:
+        return None
 
 
 def _repo_version() -> str:
@@ -81,7 +143,8 @@ def cmd_plan() -> int:
     print("PLAN（只读）")
     print("1) 技能源      : %s （%d 个文件）" % (SRC, len(_tree_sha(SRC))))
     print("2) DSH 安装位  : %s （存在=%s）" % (INST, INST.exists()))
-    print("3) 差异        : %s" % ("一致" if _tree_sha(SRC) == _tree_sha(INST) else "不一致（apply 会备份旧版后覆盖）"))
+    _pr = _p38()
+    print("3) 差异        : %s" % ("一致" if (_pr[0] if _pr is not None else _install_matches_source()[0]) else "不一致（apply 会备份旧版后覆盖）"))
     ok, msg = _dsh_mcp_ok()
     print("4) DSH MCP 配置: %s" % msg)
     print("5) 将执行      : 备份 → 复制 → 校验 sha → selftest")
@@ -93,8 +156,10 @@ def cmd_apply() -> int:
         print("ERR=no_source  技能源不存在: %s" % SRC); return 1
     if not INST.parent.exists():
         print("ERR=no_dsh_dir  %s 不存在（DSH 没装？）" % INST.parent); return 1
-    if _tree_sha(SRC) == _tree_sha(INST):
-        print("STATUS=ready (安装位已是最新，跳过)  version=%s" % _repo_version())
+    _pr = _p38()
+    _m, _why = (_pr if _pr is not None else _install_matches_source())
+    if _m:
+        print("STATUS=ready (安装位已是最新，跳过)  version=%s  [%s]" % (_repo_version(), _why))
         return 0
     # 备份
     bak = INST.with_name("process-expert.bak-" + __import__("time").strftime("%Y%m%d-%H%M%S"))
@@ -106,8 +171,8 @@ def cmd_apply() -> int:
         shutil.rmtree(INST)
     shutil.copytree(SRC, INST)
     # 校验
-    same = _tree_sha(SRC) == _tree_sha(INST)
-    print("sha 一致=%s  files=%d" % (same, len(_tree_sha(INST))))
+    same, _why = _install_matches_source()
+    print("sha 一致=%s  files=%d  [%s]" % (same, len(_tree_sha(INST)), _why))
     print("STATUS=%s  version=%s" % ("ready" if same else "failed", _repo_version()))
     return 0 if same else 1
 
@@ -115,8 +180,12 @@ def cmd_apply() -> int:
 def cmd_verify() -> int:
     ok = True
     print("== verify ==")
-    same = _tree_sha(SRC) == _tree_sha(INST)
-    print("1) 安装位 == 唯一源 : %s" % ("PASS" if same else "FAIL"))
+    _r = _p38()
+    if _r is not None:
+        same, _why = _r
+    else:
+        same, _why = _install_matches_source()
+    print("1) 安装位 == 唯一源 : %s  [%s]" % ("PASS" if same else "FAIL", _why))
     ok &= same
     mok, msg = _dsh_mcp_ok()
     print("2) DSH MCP 配置     : %s  (%s)" % ("PASS" if mok else "FAIL", msg))
