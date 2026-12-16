@@ -40,7 +40,7 @@
 | 层 | 路径 | 作用 |
 |---|---|---|
 | 方法层 | `common/skill/process-expert/` | 诊断清单、写作工作流、质量评分、回复模板等 13 篇参考 |
-| MCP 连接器 | `common/mcp-server/` | `server.py` 17 个工具（流程库 5 + 流水线 6 + 图引擎 2 + 交付回复 2 + 前置自检 1 + 元信息 1） |
+| MCP 连接器 | `common/mcp-server/` | `server.py` 18 个工具（交付入口 deliver 1 + 流程库 5 + 流水线 6 + 图引擎 2 + 交付回复 2 + 前置自检 1 + 元信息 1） |
 | schema | `common/schema/` | 工具入参/出参 schema 唯一事实源（指向 `tools.json`） |
 | 模板 | `common/templates/` | 流程文件标准模板（指向 `common/app/assets/`） |
 | 程序层 | `common/app/` | 出稿、结构校验、支撑文件、图文对账、错题集与质量自检 |
@@ -87,10 +87,11 @@ MCP_TRANSPORT=http MCP_PORT=8787 python common/mcp-server/server.py
 - 豆包工作 / WorkBuddy：见 [`deploy/豆包工作.md`](deploy/豆包工作.md)（上传技能 zip + 新建自定义连接器；配置样例见 `adapters/doubao/`）
 - OpenCode：见 [`deploy/OpenCode.md`](deploy/OpenCode.md)（技能目录 + 一份 `opencode.json` 片段）
 
-## 3. 17 个工具
+## 3. 18 个工具
 
 | 组 | 工具 |
 |---|---|
+| **交付入口** | **`deliver`**（唯一主入口：一条调用跑完整条交付链：prepare_status→doc_validate→figure_status→doc_publish，返回 url + reply_md）|
 | 流程库 | `list_process_docs` `search_process_docs` `read_process_doc` `write_process_doc` `save_review_report` |
 | 流水线 | `doc_build` `doc_validate` `link_check` `link_render` `figure_status` `doc_publish` |
 | 图引擎 | `figure_build` `figure_audit` |

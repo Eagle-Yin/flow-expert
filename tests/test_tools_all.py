@@ -185,13 +185,12 @@ def _doc_publish_isolated(srv_mod, entry="doc_publish") -> dict:
             envf = DEPLOY / ".env"
             if envf.exists():
                 _sh.copy2(envf, tmp / ".env")
-        code = ("import sys,json;"
-                "sys.path.insert(0,%r);sys.path.insert(0,%r);"
-                "import server as s;"
-                # 本地文件后端已按用户指令删除，这里改用在线后端（唯一形态）。
-                + ("r=s.deliver(flow=s._flow_name(''));" if entry == "deliver"
-                   else "r=s.doc_publish(flow=s._flow_name(''),backend='feishu',rebind=True);")
-                + "print(json.dumps(r,ensure_ascii=False,default=str))")
+        code = (("import sys,json;"
+                 "sys.path.insert(0,%r);sys.path.insert(0,%r);"
+                 "import server as s;"
+                 + ("r=s.deliver(flow=s._flow_name(''));" if entry == "deliver"
+                    else "r=s.doc_publish(flow=s._flow_name(''),backend='feishu',rebind=True);")
+                 + "print(json.dumps(r,ensure_ascii=False,default=str))")
                 % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
         env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
