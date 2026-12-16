@@ -127,16 +127,26 @@ def _repo_version() -> str:
 
 
 def _dsh_mcp_ok() -> tuple[bool, str]:
-    """只读核对 DSH desktop profile 的 mcp-flow-expert 配置。"""
+    """只读核对 DSH desktop profile 的 flow-expert 连接器行。
+
+    **标准做法**（2026-12-16）：`@deepseek-ai/dsh-mcp-manager/server` 的 server row
+    （id `mcp-server-flow-expert`）—— 这样 DSH 的「连接器」页才列得出来（Connectors 页只列
+    mcp-manager 的 server row）。旧的 `mcp-flow-expert`（@deepseek-ai/dsh-mcp-client 裸 insert 行）
+    能跑但连接器列表不显示 → 视为旧形态，报出来。
+    """
     if not PATCH.exists():
         return False, "找不到 %s" % PATCH
     t = PATCH.read_text(encoding="utf-8", errors="ignore")
-    i = t.find("- id: mcp-flow-expert")
-    if i < 0:
-        return False, "cordis.patch.yml 里没有 mcp-flow-expert 条目"
+    if "- id: mcp-server-flow-expert" not in t:
+        if "- id: mcp-flow-expert" in t:
+            return False, "还是旧的 mcp-flow-expert（dsh-mcp-client 裸行）→ 连接器列表不显示；应为 mcp-manager server row"
+        return False, "cordis.patch.yml 里没有 mcp-server-flow-expert 条目"
+    i = t.find("- id: mcp-server-flow-expert")
     blk = t[i:i + 900]
-    ok = ("server.py" in blk) and ("PLUGIN_ROOT" in blk) and ("PLUGIN_DATA" in blk)
-    return ok, "mcp-flow-expert: %s" % ("指向 common/mcp-server/server.py ✓" if ok else "配置不全（看 cordis.patch.yml）")
+    ok = ("@deepseek-ai/dsh-mcp-manager/server" in blk and "serverName: flow-expert" in blk
+          and "server.py" in blk and "PLUGIN_ROOT" in blk and "PLUGIN_DATA" in blk)
+    return ok, "mcp-server-flow-expert (mcp-manager server row): %s" % (
+        "指向 common/mcp-server/server.py ✓（连接器页可见）" if ok else "配置不全（看 cordis.patch.yml）")
 
 
 def cmd_plan() -> int:
