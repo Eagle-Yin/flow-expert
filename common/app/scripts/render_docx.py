@@ -36,6 +36,28 @@ from _paths import data_dir, data_root
 PKG = Path(__file__).resolve().parent.parent
 CFG = json.loads((data_dir("data") / "doc_content.json").read_text(encoding="utf-8"))
 LINKS = json.loads((data_dir("data") / "links.json").read_text(encoding="utf-8"))
+# **每章下的「备注/引用」质量审查总结**（2026-12-16 用户要求）——
+# 数据在 data/quality_review.json：{chapters:[{id, heading, block}]}（缺文件则不出这层）。
+try:
+    _QR = json.loads((data_dir("data") / "quality_review.json").read_text(encoding="utf-8"))
+    _QR_CH = {c["id"]: c.get("block", "") for c in (_QR.get("chapters") or [])}
+except Exception:
+    _QR_CH = {}
+
+
+def quality_block(doc, chap_id):
+    """在章节末尾出「【备注/引用】质量审查…」块（按规范逐条审查的总结）。
+    灰色小字；空则跳过。"""
+    b = (_QR_CH.get(chap_id) or "").strip()
+    if not b:
+        return
+    for ln in b.splitlines():
+        p = doc.add_paragraph()
+        p.paragraph_format.left_indent = Pt(12)
+        p.paragraph_format.space_after = Pt(2)
+        r = p.add_run(ln)
+        set_run(r, 9)
+        r.font.color.rgb = RGBColor(0x59, 0x59, 0x59)
 # ─────────────────────────────────────────────────────────────
 # 出稿原则：**能出就出，问题随稿走**。
 # 校验不达标时不拒绝产出，而是照常出稿、并在文档末尾附「质量提示」章节，
@@ -308,6 +330,7 @@ sec.top_margin = sec.bottom_margin = Cm(2.0)
 heading(doc, "1、业务定义与适用范围")
 para(doc, CFG["biz_definition"], indent=True)
 para(doc, CFG["scope"], indent=True)
+quality_block(doc, "1")
 
 # 2
 heading(doc, "2、关键风险控制点")
@@ -327,6 +350,7 @@ for r in range(1, len(_kv)):
     cell_text(t.cell(r, 1), _kv[r][1], 8.5, valign=VALIGN_KCP)
     cell_text(t.cell(r, 2), _kv[r][2], 8.5, valign=VALIGN_KCP)
     cell_text(t.cell(r, 3), _kv[r][3], 8.5, valign=VALIGN_KCP)
+quality_block(doc, "2")
 
 # 3
 heading(doc, "3、业务流程设计")
@@ -492,6 +516,8 @@ else:
            or "【3.2 流程图：先跑 figure_build 出图并放到 figures/3.2-<流程名>.png，重出即自动插入】")
     para(doc, _ph, size=9, align=WD_ALIGN_PARAGRAPH.CENTER)
 
+quality_block(doc, "3")
+
 # 4
 heading(doc, "4、流程角色职责")
 _rk = ["seq", "role_name", "duties", "position", "authorization"]
@@ -504,6 +530,7 @@ for r, x in enumerate(ROLES, start=1):
     for c, k in enumerate(_rk):
         center = (c == 0) or (c in CENTER_ROLES)
         cell_text(t.cell(r, c), x[k], 8.5, center=center, valign=VALIGN_ROLES)
+quality_block(doc, "4")
 
 # 5
 heading(doc, "5、L5活动说明")
@@ -517,6 +544,7 @@ for r, x in enumerate(L5, start=1):
     for c, k in enumerate(_lk):
         center = (c == 0) or (c in CENTER_L5)
         cell_text(t.cell(r, c), x[k], 8.5, center=center, valign=VALIGN_L5)
+quality_block(doc, "5")
 
 # 6
 new_section(doc, landscape=True)
@@ -534,6 +562,7 @@ for r, x in enumerate(KPI, start=1):
     for c, k in enumerate(keys):
         center = (c == 0) or (c in CENTER_KPI)
         cell_text(t.cell(r, c), x[k], 7.5, center=center, valign=VALIGN_KPI)
+quality_block(doc, "6")
 
 # 7
 new_section(doc)
@@ -558,6 +587,7 @@ hyperlink(_p71, _sf["url"], "%s流程支撑文件" % STREAM, size=10)
 heading(doc, "7.2 制度支撑文件", level=2)
 for n in CFG.get("institution_files") or []:      # 按兵哥口径留空：暂时不列制度文件
     para(doc, f"· {n}", size=10)
+quality_block(doc, "7")
 
 # **不设附录章节**（用户 2026-12-14 明确要求）。
 # 原「附：质量提示（不影响本稿可用性）」整段删除 —— 文档正文只留七段结构。
