@@ -10,7 +10,7 @@ metadata:
 
 面向企业流程的三项能力：**诊断、编写、审视**。只讲证据、不给空话。本技能不绑定任何具体流程，也不绑定任何宿主平台。
 
-分工固定：**判断**由模型按本文件与 `references/` 做；**存取、校验、出稿、出图、交付**一律由 MCP 服务的 17 个工具做。
+分工固定：**判断**由模型按本文件与 `references/` 做；**存取、校验、出稿、出图、交付**一律由 MCP 服务的 18 个工具做。
 模型不直接改生成器、不手写判据、**不绕过工具去写脚本调函数**。
 
 ## 〇、最高原则（压过本技能其余条款）
@@ -19,7 +19,7 @@ metadata:
    **禁止**在工作区写一次性脚本（`fx_*.py`、`runpy`、`import server`）去直接调函数——
    那样绕过了工具的参数校验、返回值契约与注册表，是产品被架空的首要原因。
    工具不可用时**显式报错并停下**，不许静默降级成「自己写脚本」。
-   判断依据：`capabilities` 能返回 17 个工具，就说明工具可用。
+   判断依据：`capabilities` 能返回 18 个工具，就说明工具可用。
 
 1. **一条具体流程绑定一个记账渠道。** 研究、设计、编写、改稿、出图、发文档，都记录在该流程绑定的渠道里；换渠道必须显式 `rebind` 并留痕。渠道由 `doc_publish` 的 `backend` 决定（默认本地文件系统，可选在线文档后端），不是由宿主平台决定。
 2. **产品与生产分离。** 引擎、判据、沙箱、技能正文与配置属于流程专家本身，只在开发环境改；生产会话里发现产品缺陷，记录后交开发环境处理，不当场改产品。
@@ -100,18 +100,22 @@ python common/app/scripts/extract_material.py <文件>
 
 平台相关的细节（用哪个接口、在哪授权）问该平台，不写死在这个公共技能里。
 
-## 工具面（17 个，数字以 `capabilities` 返回为准）
+## 工具面（18 个，数字以 `capabilities` 返回为准）
+
+**主流程只调一个入口：`deliver`**。其余是排障 / 诊断 / 审视时用的细粒度工具。
 
 | 组 | 工具 | 用途 |
 |---|---|---|
+| **交付入口** | **`deliver`** | **唯一主入口**：一条调用 = prepare_status → doc_validate → figure_status → doc_publish（含出稿 + 在线发布 + 拼四段回复）|
 | 流程库 | `list_process_docs` `search_process_docs` `read_process_doc` `write_process_doc` `save_review_report` | 读写 `library/` 下的流程与报告 |
-| 出稿流水线 | `doc_build` `doc_validate` `link_check` `link_render` `figure_status` `doc_publish` | 出稿、结构校验、链接、图位、交付 |
-| 图形引擎 | `figure_build` `figure_audit` | 由 spec 出泳道图；51 条判据审计 |
-| 交付回复 | `set_reply_note` `reply_render` | 写回复上下文；程序化拼装四段 `reply_md` |
-| 前置自检 | `prepare_status` | **出稿前先问它**：现在能不能出稿、有哪些提示、下一步做什么 |
+| 细粒度 · 出稿 | `doc_build` `doc_validate` `link_check` `link_render` `figure_status` `doc_publish` | **排障时用**（主流程不逐个调）|
+| 细粒度 · 图形引擎 | `figure_build` `figure_audit` | **排障时用**：由 spec 出泳道图 / 判据审计 |
+| 细粒度 · 回复 | `set_reply_note` `reply_render` | **排障时用**：写回复上下文 / 拼四段 `reply_md` |
+| 前置自检 | `prepare_status` | 出稿前先问它：现在能不能出稿、有哪些提示 |
 | 元信息 | `capabilities` | 工具清单/版本/后端/路径 |
 
 `selftest` 是命令行（`python common/mcp-server/selftest.py`），不是工具：连接器拉起时要在没有会话的情况下判绿。
+
 
 ## 开工前先查问题清单（2026-12-15 新增）
 
@@ -137,26 +141,27 @@ python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
 `qa_log.py pending` 会提醒今天是否还没记。
 **靠记性的事一定漏**——这条写成固定动作，不靠"记得"。
 
-## 六步跑完，每步看返回值
+## 交付：只调一个入口 `deliver`
 
-```
-0  prepare_status()              **先问**：ready=false 时看 blockers，别猜原因
-1  doc_validate()                表头签名 + 主键：pass=false 就停，按 issues 改表
-2  figure_status()               看 3.2 插槽是否已有图；没有就先画
-3  figure_build(spec)            用 L5 活动与角色造 spec，出图与 routes/audit
-   figure_audit(outdir)          51 条判据必须 PASS n / FAIL 0
-4  doc_build()                   出稿，返回 docx 路径
-5  link_check()                  drift 非空=支撑文件版本漂移，先对齐再发
-6  doc_publish()                 按绑定渠道交付；回复走 md 四段
-```
+收到「编写 / 改稿 / 重新生成流程文件」的请求 →
 
-**改了数据以后的固定顺序**：重生成两张 xlsx → `doc_validate` → 先更新在线支撑文件（如使用在线后端）→ `doc_build` → `doc_publish` → 回读。在线表一定在出稿/同步之前写完：否则会出现「正文说新版、点开表还是旧版」。
+1. `prepare_status()` —— 先问；`advisories`（如口径待确认）照实写，有 blocker 就转告用户。
+2. **`deliver()`** —— 一条调用跑完整条交付链：`prepare_status → doc_validate → figure_status → doc_publish`（里面无 docx 时会自动现场出稿 + 在线发布 + 拼好四段回复）。
+3. 把返回的 **`reply_md` 原文**发给用户（一字不改；不自己写摘要）。
 
-**收到「编写/改稿」的要求，就从 `doc_build` 开始走上面这条线 —— 一步不许跳。**
-不许在 `rendered/` 下自建隔离区、自己用 pwsh/python-docx 造一份「初稿/评审稿」docx：那不是交付物（离线 Word 不是交付形态），
-也会把正式数据根与注册表绕开。拿不准就先 `prepare_status()`；它说 ready 就是能出稿，直接 `doc_build`。
+| 返回 | 看什么 |
+|---|---|
+| 成功 `{ok:true, url, reply_md, must_send_verbatim:true, steps, advisories}` | 直接发 `reply_md` |
+| 失败 `{ok:false, stage, reason, hint, steps}` | **先读 stage / reason / hint，别猜**：`validate` → 按 data.issues 改数据重试；`figure` → `figure_build` / `figure_audit` 排障重试；`publish` → 按 reason/hint |
+
+**改了数据后的顺序**（`deliver` 已覆盖）：重生成两张 xlsx → `doc_validate` → 更新在线支撑文件 → `doc_build` → `doc_publish` → 回读。在线表一定在出稿/同步之前写完：否则会出现「正文说新版、点开表还是旧版」。
+
+下面这些**只在排障时**才逐个调（主流程不要调）：`doc_validate` `doc_build` `link_check` `link_render` `figure_status` `figure_build` `figure_audit` `set_reply_note` `reply_render`。
+
+**别自建隔离区**：不许在 `rendered/` 下自己用 pwsh/python-docx 造「初稿/评审稿」docx —— 离线 Word 不是交付形态，还会绕开正式数据根与注册表。拿不准就先 `prepare_status()`；它说 ready 就直接 `deliver()`。
 
 **判据报红先分三类**：脚本自己跑不起来（先 `py_compile`）、口径冲突（登记后统一）、真不合格（按 issues 修）。不要为了刷绿去放宽判据。
+
 
 ## 四表勾连不改
 

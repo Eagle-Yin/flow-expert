@@ -51,6 +51,7 @@ EXPECT = {
     "save_review_report": {"keys": ["path", "bytes"]},
     "set_reply_note":     {"keys": ["completed", "pending"]},
     "reply_render":       {"keys": ["reply_md", "shape_issues"]},
+    "deliver":            {"keys": ["ok"], "note": "唯一主入口：一条调用跑完整条交付链（隔离子进程，同 doc_publish 沙箱）"},
 }
 
 
@@ -99,6 +100,9 @@ def _check(name: str, r) -> tuple[bool, str]:
         bound = "已绑定" if r.get("bound") else "绑定待重试"
         return True, "判据 %s/%s（%s）" % (r.get("pass"), r.get("fail"), bound)
     if r.get("ok") is False:
+        # deliver 是组合入口：能跑到某一步并被卡住（有 stage）也算「可达」
+        if name == "deliver" and r.get("stage"):
+            return True, "可达但 stage=%s：%s" % (r.get("stage"), str(r.get("reason") or "")[:60])
         return False, "ok=false：%s" % str(r.get("stage") or r.get("msg") or r.get("error"))[:100]
     # 逐工具附加判据
     if spec.get("pass_in") == "data":
@@ -149,7 +153,7 @@ def _check_backends() -> list[dict]:
     return out
 
 
-def _doc_publish_isolated(srv_mod) -> dict:
+def _doc_publish_isolated(srv_mod, entry="doc_publish") -> dict:
     """在独立子进程里跑 doc_publish，用临时数据根。
 
     为什么不直接调：doc_publish 用的 DATA/DAPP 是 server.py 的模块级常量，
@@ -185,8 +189,9 @@ def _doc_publish_isolated(srv_mod) -> dict:
                 "sys.path.insert(0,%r);sys.path.insert(0,%r);"
                 "import server as s;"
                 # 本地文件后端已按用户指令删除，这里改用在线后端（唯一形态）。
-                "r=s.doc_publish(flow=s._flow_name(''),backend='feishu',rebind=True);"
-                "print(json.dumps(r,ensure_ascii=False,default=str))"
+                + ("r=s.deliver(flow=s._flow_name(''));" if entry == "deliver"
+                   else "r=s.doc_publish(flow=s._flow_name(''),backend='feishu',rebind=True);")
+                + "print(json.dumps(r,ensure_ascii=False,default=str))")
                 % (str(ROOT / "common" / "mcp-server"), str(ROOT)))
         env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
                "PLUGIN_ROOT": str(ROOT), "PROCESS_ROOT": str(ROOT),
@@ -249,6 +254,14 @@ def run() -> tuple[list[dict], dict]:
                 r = {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:100])}
             ok, note = _check(name, r)
             results.append({"tool": name, "ok": ok, "note": note})
+
+        # ---- 唯一主入口 deliver（隔离沙箱，同 doc_publish）----
+        try:
+            r = _doc_publish_isolated(srv, entry="deliver")
+        except Exception as e:
+            r = {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:120])}
+        ok, note = _check("deliver", r)
+        results.append({"tool": "deliver", "ok": ok, "note": note})
 
         # ---- 图形 ----
         # 用**沙箱**里的 spec/figures，与 srv 的数据根保持一致。

@@ -1277,6 +1277,64 @@ def prepare_status() -> dict:
 
 
 @mcp.tool()
+def deliver(
+    flow: Annotated[str, Field(description="流程名；留空取当前流程")] = "",
+) -> dict:
+    """交付入口（唯一主入口）—— 一条调用跑完整条交付链：前置自检 → 结构校验 → 图位检查 → 出稿 → 在线发布 → 四段回复。
+
+    什么时候用：收到「编写 / 改稿 / 重新生成流程文件」的请求。**先 prepare_status() 看有没有 blocker（有就转告用户），
+    然后直接调本工具** —— 不要再逐个调 doc_build / doc_validate / figure_* / doc_publish / reply_render。
+
+    返回（成功）：{ok:true, url, reply_md, must_send_verbatim:true, version, steps:[{step,ok}], advisories}
+      → 把 **reply_md 原文**发给用户（一字不改），不要再自己写摘要/另编回复。
+    返回（失败）：{ok:false, stage, reason, hint, steps} —— 先读 stage/reason/hint，不要猜：
+      stage=validate → 表头/主键不合格：按 data.issues 改数据后重试
+      stage=figure   → 图位没就绪或图不合规：用 figure_build / figure_audit 排障后重试
+      stage=publish  → 发布失败：按 reason/hint 处理
+      stage=prepare  → 前置自检不过：按 advisories / 返回的 fix 处理
+    """
+    name = _flow_name(flow)
+    steps: list[dict] = []
+
+    # 1) 前置自检：只读；advisories 不影响出稿（问题随稿走）
+    ps = prepare_status()
+    steps.append({"step": "prepare_status", "ok": bool(ps.get("ok"))})
+    advisories = ps.get("advisories") or []
+
+    # 2) 结构校验（四张内容表）
+    dv = doc_validate()
+    dvd = dv.get("data") if isinstance(dv.get("data"), dict) else {}
+    ok_v = bool(dv.get("ok")) and dvd.get("pass") is True
+    steps.append({"step": "doc_validate", "ok": ok_v})
+    if not ok_v:
+        return {"ok": False, "stage": "validate",
+                "reason": "四张内容表结构校验未通过",
+                "hint": "按 data.issues 改数据后重试（不要为了让判据变绿去放宽判据）。",
+                "data": dvd, "steps": steps}
+
+    # 3) 图位：规范图 3.2-<流程>.png 必须就位
+    fs = figure_status(flow=name)
+    ok_f = bool(fs.get("ok")) and fs.get("bound") is True
+    steps.append({"step": "figure_status", "ok": ok_f})
+    if not ok_f:
+        return {"ok": False, "stage": "figure",
+                "reason": "当前流程还没有规范图 3.2-%s.png" % name,
+                "hint": fs.get("hint") or "先 figure_build(spec) → figure_audit(outdir) 再重试。",
+                "steps": steps}
+
+    # 4) 出稿 + 在线发布 + 四段回复（doc_publish 自带：无 docx 则现场出稿）
+    r = doc_publish(flow=name)
+    steps.append({"step": "doc_publish", "ok": bool(r.get("ok"))})
+    if not r.get("ok"):
+        return {"ok": False, "stage": r.get("stage") or "publish",
+                "reason": r.get("reason") or r.get("error") or "",
+                "hint": r.get("hint") or "", "steps": steps}
+    r["steps"] = steps
+    r["advisories"] = advisories
+    return r
+
+
+@mcp.tool()
 def capabilities() -> dict:
     """返回工具面指纹、版本、可用交付后端、库指纹与关键路径。
 
