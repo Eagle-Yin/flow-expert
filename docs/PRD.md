@@ -5,7 +5,7 @@
 
 | 项 | 值 |
 |---|---|
-| 产品 | 流程专家（process-expert），MCP 服务 + 技能包 |
+| 产品 | 流程专家（process-expert），MCP 服务 + 技能包（标准 Agent Plugins 包：plugin.json + skills/ + mcp.json）|
 | 版本 | 见 [CHANGELOG.md](../CHANGELOG.md) 顶部；引擎版本见 `packaging/engine.lock` |
 | 一句话 | 面向企业流程的三项能力：**诊断、编写、审视**。只讲证据、不给空话 |
 | 不绑定 | 不绑定任何具体流程，不绑定任何宿主平台 |
@@ -56,12 +56,28 @@ flow-expert/
 
 依赖方向：`common/` **不得**依赖 `adapters/`；`adapters/` 可以依赖 `common/`。反了即判红（P-5）。
 
-## 3. 能力：17 个 MCP 工具
+### 2.1 架构决策（2026-12-16，P2 评估 → [20261216-P2-架构评估.md](20261216-P2-架构评估.md)）
+
+**保留 MCP；把「入口」收敛为 1 个**（病根不是协议，是入口太胖 —— 17 工具 + 6 步 + 14 references + 9400 字 SKILL，
+12-16 实测 244 次调用里只 8 次走 MCP，doc_build/doc_publish 0 次，模型自建隔离区造离线稿）。
+
+| 层 | 决策 |
+|---|---|
+| 协议 | **保留 MCP（stdio 标准）**；不为上商店改远程（中期再说）；不做宿主专用插件 |
+| 入口 | **`deliver(flow="")`：唯一主入口**——一次调用 = `prepare_status → doc_validate → figure_status → doc_publish`（它自带「无 docx 则现场出稿 + 在线发布 + 拼四段 reply_md」）→ 返回 `{ok,url,reply_md,stage,hint,steps}` |
+| SKILL | 主流程只讲「`prepare_status()`（有 blocker 就报）→ `deliver()` → 把 `reply_md` 原文发出」；17 个细粒度工具**只在排障/诊断/审视时用**，不复述在主流程；目标 SKILL 字数 ~1/3 |
+| 工具面 | V1：17 + `deliver` = **18 个**；V2（可选）：`FLOW_EXPERT_TOOLSET=core` 只下发 3 个（deliver/prepare_status/capabilities） |
+| 分发 | 标准 **Agent Plugins** 包（plugin.json + skills/ + mcp.json）；DSH 走 mcp-manager **server row**；平台差异只在 `packaging/platform_map.py`（canonical mcpServers → 各平台） |
+| 不做 | 远程 HTTPS 化；DSH 专用 Cordis 插件；为单次需求改结构常量 |
+
+## 3. 能力：1 个交付入口 + 17 个细粒度 MCP 工具
 
 工具是**唯一执行面**。模型不许绕过工具自己写脚本调函数。
+**主流程只调 `deliver`（唯一主入口）；其余 17 个工具只在排障/诊断/审视时用（详见 §2.1）。**
 
 | 组 | 工具 | 职责 |
 |---|---|---|
+| **入口** | **`deliver`** | **唯一主入口**：prepare_status→doc_validate→figure_status→doc_publish（含出稿+在线发布+拼四段回复）→ `{ok,url,reply_md,stage,hint,steps}` |
 | 元 | `capabilities` | 工具面指纹、版本、后端、库路径 |
 | 数据 | `doc_validate` | 四张内容表的表头与跨表勾连校验 |
 | 出稿 | `doc_build` | 按七段结构生成 docx |
@@ -105,6 +121,8 @@ flow-expert/
 | AC | 内容 | 落点 |
 |---|---|---|
 | AC-D01~D08 | 交付形态与回复模板 | P-18 / P-57 / P-58 / P-59 |
+| AC-D09~D10 | 默认给用户编辑权限；交付必须走产品工具链 | 实测核查 / 在线文档 owner |
+| AC-D11 | **一条入口**：`deliver()` 一次调用走完整条交付链并返回 url + reply_md | tools_all `deliver` 用例 + 飞书实测调用序列 |
 | AC-F01 | 引用段只给短链接 | P-33 / P-56 |
 | AC-F02~F12 | 支撑文件格式 | 见 QA.md 矩阵（本轮补） |
 | AC-C01~C03 | 内容编写规范 | 见 QA.md 矩阵（本轮补） |
@@ -133,3 +151,4 @@ flow-expert/
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | 1.0.0 | 2026-12-15 | 首次建立 |
+| 1.0.1 | 2026-12-16 | P2：新增 §2.1 架构决策（单一交付入口 deliver）；§3 改为「1 个交付入口 + 17 个细粒度工具」；AC-D11 |
