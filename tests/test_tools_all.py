@@ -51,6 +51,7 @@ EXPECT = {
     "save_review_report": {"keys": ["path", "bytes"]},
     "set_reply_note":     {"keys": ["completed", "pending"]},
     "reply_render":       {"keys": ["reply_md", "shape_issues"]},
+    "read_material_link":   {"keys": ["ok"], "allow_false_ok": True, "note": "读用户给飞书链接；无权限/无网时允许 ok:false 但要有 stage"},
 }
 
 
@@ -99,6 +100,10 @@ def _check(name: str, r) -> tuple[bool, str]:
         bound = "已绑定" if r.get("bound") else "绑定待重试"
         return True, "判据 %s/%s（%s）" % (r.get("pass"), r.get("fail"), bound)
     if r.get("ok") is False:
+        if spec.get("allow_false_ok"):
+            if r.get("stage"):
+                return True, "可达但 %s：%s" % (r.get("stage"), str(r.get("msg") or "")[:80])
+            return False, "ok=false 且无 stage：%s" % str(r)[:100]
         return False, "ok=false：%s" % str(r.get("stage") or r.get("msg") or r.get("error"))[:100]
     # 逐工具附加判据
     if spec.get("pass_in") == "data":
@@ -218,6 +223,8 @@ def run() -> tuple[list[dict], dict]:
             ("figure_status", lambda: srv.figure_status("员工调动流程")),
             ("link_check", lambda: srv.link_check()),
             ("link_render", lambda: srv.link_render("all")),
+            ("read_material_link", lambda: srv.read_material_link(
+                "https://my.feishu.cn/wiki/WbzbwfjzQizP8dkhBCycEOoAnjG")),
         ]:
             try:
                 r = call()

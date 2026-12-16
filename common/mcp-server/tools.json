@@ -1,7 +1,7 @@
 {
   "name": "flow_expert",
-  "tool_count": 17,
-  "surface_sha256": "776588bfbc387c31d9e40daacde5da1c7aae8c362d4ba5f9f5721676a46507b7",
+  "tool_count": 18,
+  "surface_sha256": "94e2d3c5ee7004dcb548a374d9e3a6315250743cd1c609d78dafbfefecd1e801",
   "tools": [
     {
       "name": "capabilities",
@@ -195,6 +195,24 @@
       "input_schema": {
         "properties": {},
         "title": "prepare_statusArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "read_material_link",
+      "description": "读用户给的飞书文档链接（/wiki/… 或 /docx/…）—— 用飞书官方开放 API + 机器人自己的凭据。\n\n什么时候用：用户（尤其飞书机器人渠道）给了飞书文档/知识库链接、要你依据它写流程文件时。\n**这就是标准做法**：不要用 web_fetch（在线文档链接通常 302 到登录页，拿不到正文），\n也不要拿桌面 computer-use 去点客户端窗口。\n\n返回：\n  成功  {ok:true, kind:\"wiki\"|\"docx\", obj_type, title, token, chars, text}\n  失败  {ok:false, stage, code, msg, [guide]}\n    stage=permission —— 机器人（应用）没被授这篇文章的权限。**把 guide 里的话转给用户**：\n      告诉用户怎么给本应用授权（云文档「…→更多→添加文档应用」/ 知识库「设置→成员管理→添加应用」；\n      开发者后台的 wiki:wiki:readonly / docx:document:readonly 权限要发版本才生效）。\n      用户说已授权 → 再调一次本工具。\n    stage=no_credential / not_found / unsupported / api_error —— 如实说，别猜内容。\n",
+      "input_schema": {
+        "properties": {
+          "url": {
+            "description": "用户给的飞书文档链接：https://…/wiki/<node> 或 https://…/docx/<token>（也可直接给 token）",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "read_material_linkArguments",
         "type": "object"
       }
     },

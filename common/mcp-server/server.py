@@ -1277,6 +1277,33 @@ def prepare_status() -> dict:
 
 
 @mcp.tool()
+def read_material_link(
+    url: Annotated[str, Field(description="用户给的飞书文档链接：https://…/wiki/<node> 或 https://…/docx/<token>（也可直接给 token）")],
+) -> dict:
+    """读用户给的飞书文档链接（/wiki/… 或 /docx/…）—— 用飞书官方开放 API + 机器人自己的凭据。
+
+    什么时候用：用户（尤其飞书机器人渠道）给了飞书文档/知识库链接、要你依据它写流程文件时。
+    **这就是标准做法**：不要用 web_fetch（在线文档链接通常 302 到登录页，拿不到正文），
+    也不要拿桌面 computer-use 去点客户端窗口。
+
+    返回：
+      成功  {ok:true, kind:"wiki"|"docx", obj_type, title, token, chars, text}
+      失败  {ok:false, stage, code, msg, [guide]}
+        stage=permission —— 机器人（应用）没被授这篇文章的权限。**把 guide 里的话转给用户**：
+          告诉用户怎么给本应用授权（云文档「…→更多→添加文档应用」/ 知识库「设置→成员管理→添加应用」；
+          开发者后台的 wiki:wiki:readonly / docx:document:readonly 权限要发版本才生效）。
+          用户说已授权 → 再调一次本工具。
+        stage=no_credential / not_found / unsupported / api_error —— 如实说，别猜内容。
+    """
+    r = _run(_app_script("read_material_link.py"), [url, "--json"], cwd=APP)
+    d = r.get("data") if isinstance(r.get("data"), dict) else None
+    if d is None:
+        return {"ok": False, "stage": "api_error",
+                "msg": (r.get("stderr") or r.get("stdout") or "")[:400]}
+    return d
+
+
+@mcp.tool()
 def capabilities() -> dict:
     """返回工具面指纹、版本、可用交付后端、库指纹与关键路径。
 

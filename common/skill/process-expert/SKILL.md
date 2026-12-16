@@ -10,7 +10,7 @@ metadata:
 
 面向企业流程的三项能力：**诊断、编写、审视**。只讲证据、不给空话。本技能不绑定任何具体流程，也不绑定任何宿主平台。
 
-分工固定：**判断**由模型按本文件与 `references/` 做；**存取、校验、出稿、出图、交付**一律由 MCP 服务的 17 个工具做。
+分工固定：**判断**由模型按本文件与 `references/` 做；**存取、校验、出稿、出图、交付**一律由 MCP 服务的 18 个工具做。
 模型不直接改生成器、不手写判据、**不绕过工具去写脚本调函数**。
 
 ## 〇、最高原则（压过本技能其余条款）
@@ -19,7 +19,7 @@ metadata:
    **禁止**在工作区写一次性脚本（`fx_*.py`、`runpy`、`import server`）去直接调函数——
    那样绕过了工具的参数校验、返回值契约与注册表，是产品被架空的首要原因。
    工具不可用时**显式报错并停下**，不许静默降级成「自己写脚本」。
-   判断依据：`capabilities` 能返回 17 个工具，就说明工具可用。
+   判断依据：`capabilities` 能返回 18 个工具，就说明工具可用。
 
 1. **一条具体流程绑定一个记账渠道。** 研究、设计、编写、改稿、出图、发文档，都记录在该流程绑定的渠道里；换渠道必须显式 `rebind` 并留痕。渠道由 `doc_publish` 的 `backend` 决定（默认本地文件系统，可选在线文档后端），不是由宿主平台决定。
 2. **产品与生产分离。** 引擎、判据、沙箱、技能正文与配置属于流程专家本身，只在开发环境改；生产会话里发现产品缺陷，记录后交开发环境处理，不当场改产品。
@@ -86,11 +86,30 @@ python common/app/scripts/extract_material.py <文件>
 返回是统一 JSON：`{ok, kind, text, pages, engine, note}`。
 `engine` 是 `none` 时要老实告诉用户「这份 PDF 是扫描件读不出字」，别猜内容。
 
-## 工具面（17 个，数字以 `capabilities` 返回为准）
+### 用户给的**飞书链接** → 标准做法：用 `read_material_link`（飞书官方开放 API，机器人自己的身份）
+
+用户（尤其飞书机器人渠道）给的 `my.feishu.cn/wiki/…` / `…/docx/…` 链接，**直接用工具读**：
+
+1. 调 `read_material_link(url)` —— 它用飞书开放 API（wiki get_node → docx raw_content）拿正文；
+   返回 `{ok, title, text, chars}`。成功就直接依据它写，不用别的路。
+2. `ok:false` 且 `stage=permission`（机器人/应用没被授这篇文档的权限）→ **把返回的 `guide` 转述给用户**，
+   告诉用户怎么给**本应用**授权：
+   - 云文档（/docx/）：文档右上角「…」→「更多」→「添加文档应用」→ 搜应用名 → 可阅读
+   - 知识库（/wiki/）：知识库「…」→「知识库设置」→「成员管理」→ 添加应用 → 可阅读
+   - 开发者后台「权限管理」要开通 `wiki:wiki:readonly`、`docx:document:readonly`（并「版本管理与发布」发版本才生效）
+   用户说「已授权」→ 再调一次。
+3. `stage` = no_credential / not_found / unsupported / api_error → 如实说原因，别猜内容。
+
+**不要**做的事（它们是死路，不是标准做法）：`web_fetch` 这个链接（会 302 到 accounts.feishu.cn 登录页，
+拿到的不是正文）；用桌面 computer-use 去点飞书客户端窗口（那会触发系统授权询问，用户看不懂）。
+机器人**本来就有**读文档的能力（应用凭据 + 文档权限）—— 没权限就按上面第 2 条**引导用户授权**。
+
+## 工具面（18 个，数字以 `capabilities` 返回为准）
 
 | 组 | 工具 | 用途 |
 |---|---|---|
 | 流程库 | `list_process_docs` `search_process_docs` `read_process_doc` `write_process_doc` `save_review_report` | 读写 `library/` 下的流程与报告 |
+| 材料读取 | `read_material_link` | 读用户给的飞书文档链接（/wiki/… 或 /docx/…）正文 —— 标准做法，见「用户材料解读」|
 | 出稿流水线 | `doc_build` `doc_validate` `link_check` `link_render` `figure_status` `doc_publish` | 出稿、结构校验、链接、图位、交付 |
 | 图形引擎 | `figure_build` `figure_audit` | 由 spec 出泳道图；51 条判据审计 |
 | 交付回复 | `set_reply_note` `reply_render` | 写回复上下文；程序化拼装四段 `reply_md` |
