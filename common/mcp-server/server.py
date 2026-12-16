@@ -1282,8 +1282,8 @@ def deliver(
 ) -> dict:
     """交付入口（唯一主入口）—— 一条调用跑完整条交付链：前置自检 → 结构校验 → 图位检查 → 出稿 → 在线发布 → 四段回复。
 
-    什么时候用：收到「编写 / 改稿 / 重新生成流程文件」的请求。**先 prepare_status() 看有没有 blocker（有就转告用户），
-    然后直接调本工具** —— 不要再逐个调 doc_build / doc_validate / figure_* / doc_publish / reply_render。
+    什么时候用：收到「编写 / 改稿 / 重新生成流程文件」的请求 —— **直接调本工具**（也可先 prepare_status() 看 advisories：
+    如第 3 步口径待确认，照实转告用户，不影响出稿）；不要再逐个调 doc_build / doc_validate / figure_* / doc_publish / reply_render。
 
     返回（成功）：{ok:true, url, reply_md, must_send_verbatim:true, version, steps:[{step,ok}], advisories}
       → 把 **reply_md 原文**发给用户（一字不改），不要再自己写摘要/另编回复。
@@ -1291,7 +1291,6 @@ def deliver(
       stage=validate → 表头/主键不合格：按 data.issues 改数据后重试
       stage=figure   → 图位没就绪或图不合规：用 figure_build / figure_audit 排障后重试
       stage=publish  → 发布失败：按 reason/hint 处理
-      stage=prepare  → 前置自检不过：按 advisories / 返回的 fix 处理
     """
     name = _flow_name(flow)
     steps: list[dict] = []
