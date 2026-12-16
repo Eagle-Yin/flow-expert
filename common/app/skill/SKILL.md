@@ -152,6 +152,10 @@ python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
 
 **改了数据以后的固定顺序**：重生成两张 xlsx → `doc_validate` → 先更新在线支撑文件（如使用在线后端）→ `doc_build` → `doc_publish` → 回读。在线表一定在出稿/同步之前写完：否则会出现「正文说新版、点开表还是旧版」。
 
+**收到「编写/改稿」的要求，就从 `doc_build` 开始走上面这条线 —— 一步不许跳。**
+不许在 `rendered/` 下自建隔离区、自己用 pwsh/python-docx 造一份「初稿/评审稿」docx：那不是交付物（离线 Word 不是交付形态），
+也会把正式数据根与注册表绕开。拿不准就先 `prepare_status()`；它说 ready 就是能出稿，直接 `doc_build`。
+
 **判据报红先分三类**：脚本自己跑不起来（先 `py_compile`）、口径冲突（登记后统一）、真不合格（按 issues 修）。不要为了刷绿去放宽判据。
 
 ## 四表勾连不改
