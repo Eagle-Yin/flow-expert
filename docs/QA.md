@@ -99,3 +99,32 @@ G8/G9/G10 已关闭（第三期，2026-12-10）：定稿从单一 step3 贯穿�
 1. **改动不得让既有用例变红**：四道门禁是回归底线，任一红即回退。
 2. **新增能力必补用例**：改判据补反向探针，加功能补沙箱/错题集/定位闸条目。
 3. **同步三处**：改 PRD 重算 manifest 指纹（本技能无 manifest，锚 PRD frontmatter `version`）、追加 `CHANGELOG.md`、同轮更新技能侧。
+
+## 8. 2026-12-16 实测问题清单（谁发现：飞书实测 / 用户反馈）
+
+| # | 问题（现象） | 根因 | 处置 | 状态 |
+|---|---|---|---|---|
+| Q-01 | 用户对流程文件/支撑文件**没有编辑权限** | `.env` 的 `FEISHU_OWNER_OPEN_ID` 为空 → grant 静默失效（没做空检查/返回码） | 补 owner；grant 加空检查+返回码；`feishu_sync` patch 给 docx full_access | 已修 |
+| Q-02 | 「文件说明」B 列丢了「2、L6清单」「3、业务规则表」 | 生成时覆盖 | 补回 B 列三个页签名 | 已修 |
+| Q-03 | 1/2/3 页签合并缺失/主格为空 | 空值合并丢值 | `_auto_merge_groups`（同值连续段 + effective value 兜底） | 已修 |
+| Q-04 | 尾部空白行没删 | — | `_delete_trailing_blank_rows` | 已修 |
+| Q-05 | 下拉选项与值不匹配（66 处） | 模板 DV 与值不符 | 按选项改 23 处；余 43 处疑模板误设 → 待用户定（见 REQUIREMENTS §4.1） | 部分 |
+| Q-06 | 每章缺「质量审查总结」 | — | `render_docx.quality_block` + `data/quality_review.json`（7 章） | 已修 |
+| Q-07 | 豆包工作里看不到流程专家 mcp | dbx 插件 mcp.json 用 `${PLUGIN_ROOT}` 占位；插件市场只收远程 HTTPS | 智能体引导安装 dbx + 文档 | 已答复 |
+| Q-08 | DSH 连接器页不显示 flow-expert | 裸 `dsh-mcp-client` insert 行不是 mcp-manager 的 **server row** | 改 `mcp-server-flow-expert` server row | 已修 |
+| Q-09 | 飞书链接 `web_fetch` 吃到登录墙 → 模型去 cua 弹「Allow computer use…Feishu?」 | 没有链接读法；模型没走平台接口 | SKILL 轻量平台中立指引（先直接读→当前平台身份/标准接口→仍无权限按平台机制引导授权） | 已修 |
+| Q-10 | 实测「全崩」：回复是离线「业务评审初稿」，无在线文档、非四段 | 模型没调 `doc_build`/`doc_publish`（244 次调用仅 8 次 MCP）；在 `rendered/` 自建隔离区用 pwsh/python-docx 造稿 | SKILL 加硬规则（收到编写要求就从 doc_build 起走管线；不许自建隔离区）；清掉隔离区目录 | 已缓解，**待实测验证** |
+| Q-11 | P-38 假红（DSH 挂载段差异） | 比较口径 | 改用 P-38 口径（豁免挂载段） | 已修 |
+| Q-12 | `sync_from_source` 镜像删除源里没有的文件 | 镜像同步 | 新脚本必须先写唯一源（hermes flow-doc） | 注意项 |
+| Q-13 | 模型先读大量源码（105 次调用）才走岔 | 复杂度：17 工具 / 6 步 / 14 references / 9400 字 SKILL | P2 收敛入口（如单一 deliver） | 待做（P2） |
+| Q-14 | `rendered/` 遗留隔离区目录（f2draft-20261216、staff-restructure-work） | 前两场实测残留，被当先例 | 移出 → `_archived_drafts_20261216_1958/` | 已修 |
+
+### 8.1 新增 gap（未关闭）
+| # | 缺口 | 补法 | 优先级 |
+|---|---|---|---|
+| G12 | **MCP 工具遵从度**未在实测证明（模型是否真走 doc_build→doc_publish→四段回复） | 飞书实测一轮，程序核查调用序列 | 高 |
+| G13 | 修订行下沉（REQ-F15）未实跑 | 实测 | 高 |
+| G14 | 质量审查总结的「质量」未评审 | 用户评审 | 中 |
+| G15 | 本地模型可承担的职责边界未验证（现用于批量摘要：ok） | 继续扩大试用 | 中 |
+| G16 | 豆包生产应用未做 | 定版后 | 中 |
+| G17 | hermes 跨平台实测未做（先 DSH） | 待 DSH 定版后 | 低 |
