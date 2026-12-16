@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-16T23:41:30",
+  "generated_at": "2026-12-16T23:49:13",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -87,7 +87,7 @@
       "skill/references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "skill/references/writing-workflow.md": "66ea947b2d6201259645cc11d49bfa3cf5bc3a4d6dd0dc6b2e21015a24ae3ba9",
-      "skill/SKILL.md": "5c23e2aa70db9bb9edb5fe14fb1daf42b799149ee0f8bc1486e583b1dea87344",
+      "skill/SKILL.md": "bb23abca4f4eb8a1282409cb6cc6fdce27ed336d55845ed551638ece31f5cf53",
       "spec/3.2-员工调动.json": "6bfccc3f6378199c6d5485c41adff19120a316493f12d1c7a4d2d22ca2d734ce",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
       "spec/sandbox_fig.json": "c87412308294de230955233234df525456dadf9b28bd6a28a526a9d063928343",
@@ -113,7 +113,7 @@
       "references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "references/writing-workflow.md": "66ea947b2d6201259645cc11d49bfa3cf5bc3a4d6dd0dc6b2e21015a24ae3ba9",
-      "SKILL.md": "5c23e2aa70db9bb9edb5fe14fb1daf42b799149ee0f8bc1486e583b1dea87344"
+      "SKILL.md": "bb23abca4f4eb8a1282409cb6cc6fdce27ed336d55845ed551638ece31f5cf53"
     }
   }
 }
