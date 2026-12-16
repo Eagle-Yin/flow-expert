@@ -887,7 +887,7 @@ def _auto_merge_groups(token, tabs, wb):
                 return _mval[(r_, c_)]
             if v_ in (None, ""):
                 # **assets 的合并区可能是「错位」的**（主格无值，值在上一行）——
-                # 实测 C3:C16 的主格 C3=None，值在 C2='员工调动申请单'。
+                # 实测 C3:C16 的主格 C3=None，值在 C2（上一行的非空值）。
                 # 这时按「向上取最近非空」把组值补出来（与 _fill_down_blanks 同口径）。
                 for _rr in range(r_ - 1, 1, -1):
                     _v = ws.cell(_rr, c_).value
