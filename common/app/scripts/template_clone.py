@@ -55,7 +55,7 @@ def _sess_api(path, data=None, token=None, method=None):
         except Exception as e:  # noqa: BLE001
             last = {"code": -1, "msg": str(e)[:200]}
         # 飞书限流（99991400 request trigger frequency limit）：退避重试（1.5s, 3s, 4.5s…）
-        if isinstance(last, dict) and (last.get("code") == 99991400
+        if isinstance(last, dict) and (last.get("code") in (99991400, -1)
                                        or "frequency limit" in str(last.get("msg") or "")):
             import time as _tt
             _tt.sleep(1.5 * (attempt + 1))
