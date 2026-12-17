@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""企业流程图机械审图闸 —— 51 条判据（A01-A51），全部可机算。
+"""企业流程图机械审图闸 —— 53 条判据（A01-A53），全部可机算。
 
 用法：python flowaudit.py <outdir>
 输出：<outdir>/audit.json；退出码 0 = 全部通过，1 = 有失败项
@@ -19,7 +19,7 @@ import fa_checks_c as C
 
 
 def main():
-    """读 outdir 下的走线数据，跑完 51 条判据，写 audit.json 并打印结果。
+    """读 outdir 下的走线数据，跑完 53 条判据，写 audit.json 并打印结果。
 
     退出码：全通过 0，任一失败 1。
     """
@@ -70,6 +70,8 @@ def main():
     B.check_down_event(ctx)
     B.check_down_route(ctx)
     B.check_down_align(ctx)
+    B.check_up_hex_align(ctx)       # A52 REQ-66①
+    B.check_gate_center(ctx)        # A53 REQ-66②
 
     ok = sum(1 for r in res if r["ok"])
     json.dump({"pass": ok, "fail": len(res) - ok, "checks": res}, open(os.path.join(outdir, "audit.json"),

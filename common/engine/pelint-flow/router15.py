@@ -179,8 +179,16 @@ def stage_chain(ctx, edges, ext_edges, gap_hi, geo, nodes, pos):
             continue
         hb, tb = pos[f0], pos[t0]
         hy, ty = hb["y"] + hb["h"] / 2.0, tb["y"] + tb["h"] / 2.0
-        xr = tb["x"] - 40.0
-        ctx.routes[f0 + "->" + t0] = [[hb["x"] + hb["w"], hy], [xr, hy], [xr, ty], [tb["x"], ty]]
+        hxr = hb["x"] + hb["w"]
+        # REQ-66①（2026-12-17 用户实测）：六边形右缘已对齐其目标的「流入活动」右缘时 →
+        # 自右顶点竖直升落（上下对齐）到目标中心线，再右行进左缘；横平竖直。
+        preds = [e2["f"] for e2 in edges if e2["t"] == t0 and e2["f"] in pos
+                 and nodes.get(e2["f"], {}).get("type") == "act"]
+        if any(abs(pos[p0]["x"] + pos[p0]["w"] - hxr) <= 1.0 for p0 in preds):
+            ctx.routes[f0 + "->" + t0] = [[hxr, hy], [hxr, ty], [tb["x"], ty]]
+        else:
+            xr = tb["x"] - 40.0
+            ctx.routes[f0 + "->" + t0] = [[hb["x"] + hb["w"], hy], [xr, hy], [xr, ty], [tb["x"], ty]]
 
     # 六边形 → 开始：竖直落入开始顶边（模板附图：开始居中于六边形正下方）
     for e in edges:
@@ -197,6 +205,17 @@ def stage_chain(ctx, edges, ext_edges, gap_hi, geo, nodes, pos):
             sb, tb = pos[f0], pos[t0]
             sy, ty = sb["y"] + sb["h"] / 2.0, tb["y"] + tb["h"] / 2.0
             ctx.routes[k] = [[sb["x"] + sb["w"], sy], [tb["x"] - 40.0, sy], [tb["x"] - 40.0, ty], [tb["x"], ty]]
+    # REQ-66②：汇合符与唯一流入目标活动同中心线 → 自汇合符底边重心竖直线落入目标顶边（横平竖直）
+    for e in edges:
+        f0, t0 = e["f"], e["t"]
+        if nodes.get(f0, {}).get("type") not in ("and", "gate") or f0 not in pos or t0 not in pos:
+            continue
+        if nodes.get(t0, {}).get("type") != "act":
+            continue
+        gb, tb = pos[f0], pos[t0]
+        cx = gb["x"] + gb["w"] / 2.0
+        if abs(cx - (tb["x"] + tb["w"] / 2.0)) <= 1.0:
+            ctx.routes[f0 + "->" + t0] = [[cx, gb["y"] + gb["h"]], [cx, tb["y"]]]
 
 
 

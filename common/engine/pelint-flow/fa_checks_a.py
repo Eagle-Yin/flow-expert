@@ -142,6 +142,16 @@ def check_endpoint(ctx):
         if a not in pos or b not in pos:
             continue
         A, B = pos[a], pos[b]
+        # REQ-66②（2026-12-17 用户实测）：汇合符(and) 与唯一流入目标活动同中心线时 →
+        # 自汇合符底边重心竖直线进入目标顶边（横平竖直），豁免「左进右出」。
+        _ok_gate = (nodes.get(a, {}).get("type") in ("and", "gate")
+                    and nodes.get(b, {}).get("type") == "act"
+                    and abs(pts[0][0] - (A["x"] + A["w"] / 2)) <= 2
+                    and abs(pts[0][1] - (A["y"] + A["h"])) <= 2
+                    and abs(pts[-1][0] - (B["x"] + B["w"] / 2)) <= 2
+                    and abs(pts[-1][1] - B["y"]) <= 2)
+        if _ok_gate:
+            continue
         if abs(pts[0][0] - (A["x"] + A["w"])) > 2 or abs(pts[0][1] - (A["y"] + A["h"] / 2)) > 2:
             # 模板附图例外：上游场景事件六边形 → 开始，竖直从六边形底边中点下落到开始顶边
             if not (nodes.get(a, {}).get("type") == "hex" and nodes[a].get("band") == "up"

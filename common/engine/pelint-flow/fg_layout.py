@@ -641,6 +641,36 @@ class Lay:
                 pass
 
 
+    def stage_align_special(self):
+        """REQ-66（2026-12-17 用户飞书实测）两条对齐：
+        ① 上游触发六边形（band=up，目标是活动）→ 右缘对齐目标的「流入活动」（前驱 act）右缘；
+        ② 汇合符（and）唯一流出的目标活动若没有其它流入 → 汇合符与该活动同一水平中心线（居中）。
+        """
+        for nid, n in self.nodes.items():
+            if n.get("type") == "hex" and n.get("band") == "up" and nid in self.pos:
+                tg = [e["t"] for e in self.edges if e["f"] == nid and e["t"] in self.pos
+                      and self.nodes.get(e["t"], {}).get("type") == "act"]
+                if not tg:
+                    continue
+                t0 = tg[0]
+                preds = [e["f"] for e in self.edges if e["t"] == t0 and e["f"] in self.pos
+                         and self.nodes.get(e["f"], {}).get("type") == "act"]
+                if preds:
+                    hb, pb = self.pos[nid], self.pos[preds[0]]
+                    hb["x"] = pb["x"] + pb["w"] - hb["w"]      # 右缘对齐流入活动
+            if n.get("type") in ("and", "gate") and nid in self.pos:
+                outs = [e["t"] for e in self.edges if e["f"] == nid and e["t"] in self.pos
+                        and self.nodes.get(e["t"], {}).get("type") == "act"]
+                if len(outs) != 1:
+                    continue
+                t0 = outs[0]
+                ins = [e["f"] for e in self.edges if e["t"] == t0 and e["f"] in self.pos]
+                if len(ins) != 1:                              # 目标还有其它流入 → 不适用
+                    continue
+                gb, tb = self.pos[nid], self.pos[t0]
+                gb["x"] = tb["x"] + (tb["w"] - gb["w"]) / 2.0  # 与目标同中心线
+
+
 
     def run(self):
         """按阶段顺序推进；返回与旧 layout() 相同的 8 元组。"""
@@ -661,6 +691,7 @@ class Lay:
         self.stage_iface()
         self.stage_down_bands()
         self.stage_recenter()
+        self.stage_align_special()
         geo = dict(w=self.W, h=self.H, ncols=self.ncols, lane_bottom=self.lane_bottom,
                    lanes=self.lanes, x0=X0, pitch=PITCH, colw=COLW,
                    lane_y0=LANE_Y0, lane_h=LANE_H)
@@ -672,4 +703,3 @@ class Lay:
 def layout(spec):
     """把规格落成坐标与走线；实现分散在 Lay 的 12 个阶段方法里。"""
     return Lay(spec).run()
-

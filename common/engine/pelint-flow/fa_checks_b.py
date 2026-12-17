@@ -88,7 +88,11 @@ def check_up(ctx):
         bp = pos[b]
         if abs((hb["y"] + hb["h"] / 2.0) - (bp["y"] + bp["h"] / 2.0)) > 1.0:
             a36.append((h, "水平中心线错位"))
-        if nodes[h].get("band") == "up" and "S" in pos:
+        # REQ-66①（2026-12-17）：上游六边形若目标是活动（不再流入「开始」），
+        # 则「开始居中于六边形正下方」不适用（改为右缘对齐其目标的流入活动，见 A52）。
+        _to_s = any(k.startswith(h + "->") and nodes.get(k.split("->")[1], {}).get("type") == "term"
+                    for k in routes)
+        if nodes[h].get("band") == "up" and "S" in pos and _to_s:
             if abs((hb["x"] + hb["w"] / 2.0) - (pos["S"]["x"] + pos["S"]["w"] / 2.0)) > 1.0:
                 a36.append((h, "开始未居中"))
     rec("A36 上下游标识居中于场景事件", not a36, "异常 %d %s" % (len(a36), a36[:4]))
@@ -468,3 +472,64 @@ def check_down_align(ctx):
             bad51.append((k, round(pos[k]["x"], 1), round(ref, 1)))
     rec("A51 下游场景与结束节点左对齐", not bad51,
         "错位 %d %s" % (len(bad51), bad51[:4]))
+
+
+def check_up_hex_align(ctx):
+    """A52 上游触发六边形对齐（REQ-66①，2026-12-17 用户实测）：
+    上游六边形（band=up）目标为活动时：其右缘对齐目标的「流入活动」（前驱 act）右缘，
+    且流入线自六边形右顶点竖直下落（上下对齐）→ 横平竖直。
+    """
+    nodes, edges, routes, pos, rec = ctx["nodes"], ctx["edges"], ctx["routes"], ctx["pos"], ctx["rec"]
+    bad = []
+    for nid, n in nodes.items():
+        if n.get("type") != "hex" or n.get("band") != "up" or nid not in pos:
+            continue
+        tg = [e["t"] for e in edges if e["f"] == nid and e["t"] in pos
+              and nodes.get(e["t"], {}).get("type") == "act"]
+        if not tg:
+            continue
+        t0 = tg[0]
+        preds = [e["f"] for e in edges if e["t"] == t0 and e["f"] in pos
+                 and nodes.get(e["f"], {}).get("type") == "act"]
+        if not preds:
+            continue
+        hb, pb = pos[nid], pos[preds[0]]
+        hx = hb["x"] + hb["w"]
+        if abs(hx - (pb["x"] + pb["w"])) > 1.0:
+            bad.append((nid, "右缘未对齐流入活动"))
+            continue
+        pts = routes.get(nid + "->" + t0) or []
+        if not pts or abs(pts[0][0] - hx) > 1.0 or abs(pts[0][1] - (hb["y"] + hb["h"] / 2.0)) > 1.0:
+            bad.append((nid, "非自右缘出"))
+        elif len(pts) < 2 or abs(pts[1][0] - hx) > 1.0:
+            bad.append((nid, "流入线非竖直"))
+    rec("A52 上游触发六边形右对齐流入活动+竖直线", not bad, "异常 %d %s" % (len(bad), bad[:4]))
+
+
+def check_gate_center(ctx):
+    """A53 汇合符居中于唯一流入目标活动（REQ-66②，2026-12-17 用户实测）：
+    and/gate 唯一流出目标活动且该活动无其它流入 → 汇合符与目标同水平中心线、竖直进入目标顶边。
+    """
+    nodes, edges, routes, pos, rec = ctx["nodes"], ctx["edges"], ctx["routes"], ctx["pos"], ctx["rec"]
+    bad = []
+    for nid, n in nodes.items():
+        if n.get("type") not in ("and", "gate") or nid not in pos:
+            continue
+        outs = [e["t"] for e in edges if e["f"] == nid and e["t"] in pos
+                and nodes.get(e["t"], {}).get("type") == "act"]
+        if len(outs) != 1:
+            continue
+        t0 = outs[0]
+        ins = [e["f"] for e in edges if e["t"] == t0 and e["f"] in pos]
+        if len(ins) != 1:
+            continue
+        gb, tb = pos[nid], pos[t0]
+        gc = gb["x"] + gb["w"] / 2.0
+        tc = tb["x"] + tb["w"] / 2.0
+        if abs(gc - tc) > 1.0:
+            bad.append((nid, "未与目标同中心线"))
+            continue
+        pts = routes.get(nid + "->" + t0) or []
+        if len(pts) < 2 or abs(pts[0][0] - gc) > 1.0 or abs(pts[-1][0] - gc) > 1.0:
+            bad.append((nid, "连接线非竖直"))
+    rec("A53 汇合符居中于唯一流入目标活动", not bad, "异常 %d %s" % (len(bad), bad[:4]))
