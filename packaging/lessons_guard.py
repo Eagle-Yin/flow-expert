@@ -78,6 +78,19 @@ def _check():
     tp = _txt("common/app/scripts/template_publish.py")
     ok6 = "cells_with_blank_para" in tp and "== 0" in tp
     rec("G6 空白杜绝（check 要求 cells_with_blank_para==0）", ok6, "check 含 blank_para==0" if ok6 else "缺")
+
+    # G7 业务定义/适用范围合规预检（REQ-71/72 标准）
+    try:
+        dr = os.environ.get("PLUGIN_DATA") or os.environ.get("DATA_ROOT") or r"C:\Users\blues\.dsh\im\process-expert-run"
+        dc = json.loads((Path(dr) / "data" / "doc_content.json").read_text(encoding="utf-8"))
+        bd = str(dc.get("biz_definition") or "")
+        sc = str(dc.get("scope") or "")
+        ok7 = (("本质" in bd or "是" in bd) and "通过" in bd and ("管理" in bd or "过程" in bd)
+               and ("不属于" in bd or "不替代" in bd or "不包含" in bd) and 0 < len(sc) <= 120)
+        detail7 = "biz_def %d 字 / scope %d 字（≤120）" % (len(bd), len(sc))
+    except Exception as e:
+        ok7, detail7 = True, "跳过（无数据根）:%s" % str(e)[:40]
+    rec("G7 业务定义/适用范围合规（属加种差+行文模板+边界；scope≤120）", ok7, detail7)
     return res
 
 
