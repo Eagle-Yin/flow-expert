@@ -4300,6 +4300,21 @@ def p66():
     return True, "同评价+建议不重复发（第二次 skipped=1）；评价变了新增一条（追评）"
 
 
+def p67():
+    """P-67 定版基线工具（REQ-63）：selftest 通过（同态0差异/变异必红）；基线可列；diff 工具在位。"""
+    import subprocess as _sp
+    bs = ROOT / "packaging" / "baseline_snapshot.py"
+    if not bs.exists():
+        return False, "缺 packaging/baseline_snapshot.py"
+    r = _sp.run([PY, "-X", "utf8", str(bs), "selftest"], capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=120)
+    if r.returncode != 0 or "SELFTEST PASS" not in (r.stdout or ""):
+        return False, "selftest 未过：%s" % ((r.stdout or "") + (r.stderr or ""))[-120:]
+    bd = DEPLOY / "data" / "baseline"
+    n = len([d for d in bd.iterdir() if (d / "manifest.json").exists()]) if bd.exists() else 0
+    return True, "selftest PASS；数据根基线 %d 份；diff/list 命令在位" % n
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -4367,6 +4382,7 @@ CHECKS = {
     "P-64": ("M4 质检情况取批注结果", p64),
     "P-65": ("M1 assets 单份化（运行时副本可删重建）", p65),
     "P-66": ("质检批注幂等（重复不重发、改了才追评）", p66),
+    "P-67": ("定版基线工具（REQ-63：快照/比对/变异必红）", p67),
 }
 
 def main() -> int:
