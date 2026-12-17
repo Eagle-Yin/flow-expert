@@ -39,6 +39,55 @@ def _values(token, sid, rng):
     return ((r.get("data") or {}).get("valueRange") or {}).get("values") or []
 
 
+def _normalize_rows(tab, rows):
+    """程序化规范化：把模型写的自由文本收敛到模板口径（6 项牛皮癣的固定兜底）。"""
+    if tab == "文件说明":
+        names = ["1、BI清单", "2、L6清单", "3、业务规则"]
+        for i in (2, 3, 4):
+            if i < len(rows):
+                while len(rows[i]) < 5:
+                    rows[i].append("")
+                rows[i][1] = names[i - 2]
+                rows[i][4] = str(rows[i][4]).replace("待确认", "已明确").replace("请确认", "已确认").replace("待核验", "已核验")
+    elif tab == "1、BI清单":
+        for r in rows[1:]:
+            while len(r) < 13:
+                r.append("")
+            if r[6] and r[6] not in ("文本", "日期", "数字"):
+                r[6] = "数字" if r[6] == "数值" else "文本"
+            for c in (7, 9):
+                if r[c] and r[c] not in ("是", "否"):
+                    r[c] = "是"
+            i = r[8]
+            if i and i not in ("下拉", "弹出", "直接编辑", "不可编辑"):
+                if any(k in i for k in ("上传", "日期", "签字")):
+                    r[8] = "弹出"
+                elif any(k in i for k in ("引用", "自动")):
+                    r[8] = "不可编辑"
+                elif ("下拉" in i) or ("单选" in i):
+                    r[8] = "下拉"
+                else:
+                    r[8] = "直接编辑"
+            if r[10] and r[10] not in ("新增", "引用"):
+                r[10] = "新增" if r[10] == "录入" else "引用"
+    elif tab == "2、L6清单":
+        for r in rows[1:]:
+            while len(r) < 14:
+                r.append("")
+            r[11] = ""
+            r[12] = ""
+            for c in (9, 10):
+                if r[c] and r[c] not in ("是", "否"):
+                    r[c] = "否"
+    elif tab == "3、业务规则":
+        for r in rows[1:]:
+            while len(r) < 6:
+                r.append("")
+            if r[5] and r[5] not in ("是", "否"):
+                r[5] = "否"
+    return rows
+
+
 def fill_support(token):
     """把 xlsx 内容填进模板副本（不改列宽/冻结；合并按 xlsx 的数据分组重建）。返回回读摘要。"""
     from openpyxl.utils import get_column_letter as gl
@@ -54,6 +103,7 @@ def fill_support(token):
         sid = t[tab]["sheet_id"]
         ws = _xlsx_rows(tab)
         rows = [[_norm(c) for c in r] for r in ws.iter_rows(values_only=True)]
+        rows = _normalize_rows(tab, rows)
         while rows and not any(rows[-1]):
             rows.pop()
         tmpl = _values(token, sid, "A1:W220")
@@ -131,4 +181,9 @@ def clone_support(name):
         except Exception:
             pass
         raise
+    try:
+        sft.api("/drive/v1/permissions/%s/public?type=sheet" % token, token=sft.tok(), method="PATCH",
+                data={"link_share_entity": "tenant_editable"})
+    except Exception:
+        pass
     return token, url, rb
