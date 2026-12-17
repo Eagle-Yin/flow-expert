@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """REQ-68 模板克隆发布（S3 主链）：每次发布 = copy 模板 docx → 填内容 → 换登记。
 
-用法：python template_publish.py --flow 员工调动流程 [--version V2.0待确认稿] [--dry-run]
+用法：python template_publish.py --flow <流程名> [--version <版本>] [--dry-run]
 输出：最后一行 JSON {ok, doc_token, url, readback, ...}
 
 - 只写内容：格式=模板副本自带（template_clone.fill_document）。
@@ -73,7 +73,9 @@ def main():
         {"flow": a.flow, "doc_token": doc, "updated": now,
          "format": {"heads": rb.get("h1"), "tables": len(rb.get("tables") or []), "images": rb.get("images")}},
         ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({"ok": True, "doc_token": doc, "url": url, "mode": "template-clone",
+    _entry = {"doc_token": doc, "url": url, "version": version, "backend": "feishu",
+              "updated": now, "history": hist}
+    print(json.dumps({"ok": True, "doc_token": doc, "url": url, "mode": "template-clone", "entry": _entry,
                       "old_doc_token": old, "version": version, "updated": now, "readback": rb},
                      ensure_ascii=False))
     return 0
