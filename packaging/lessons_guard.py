@@ -91,6 +91,21 @@ def _check():
     except Exception as e:
         ok7, detail7 = True, "跳过（无数据根）:%s" % str(e)[:40]
     rec("G7 业务定义/适用范围合规（属加种差+行文模板+边界；scope≤120）", ok7, detail7)
+
+    # G8 模板固化：产品内模板 token == template-lock.json（用户 2026-12-17：别每次提醒）
+    try:
+        lk = json.loads((ROOT / "common/skill/process-expert/standards/template-lock.json").read_text(encoding="utf-8"))
+        tc_src = _txt("common/app/scripts/template_clone.py")
+        sft_src = _txt("common/app/scripts/sheet_from_template.py")
+        idx = json.loads(_txt("common/skill/process-expert/standards/index.json") or "{}")
+        qs = next((e for e in (idx.get("entries") or []) if e.get("id") == "quality-standard"), {})
+        ok8 = (lk["流程文件模版"]["token"] in tc_src and lk["流程支撑文件"]["token"] in sft_src
+               and qs.get("source_docx") == lk["流程质量管理参考规范"]["token"]
+               and qs.get("source_url") == lk["流程质量管理参考规范"]["wiki"])
+        rec("G8 模板/标准固化（产品内 token == template-lock.json 三条）", ok8,
+            "docx/sheet/quality = %s/%s/%s" % (lk["流程文件模版"]["token"][:8], lk["流程支撑文件"]["token"][:8], lk["流程质量管理参考规范"]["token"][:8]))
+    except Exception as e:
+        rec("G8 模板/标准固化（template-lock.json）", False, str(e)[:80])
     return res
 
 

@@ -4337,9 +4337,9 @@ def p68():
         return False, "缺 packaging/lessons_guard.py"
     r = _sp.run([PY, "-X", "utf8", str(lg)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     out = (r.stdout or "") + (r.stderr or "")
-    if r.returncode != 0 or "LESSONS PASS 7 / FAIL 0" not in out:
+    if r.returncode != 0 or "LESSONS PASS 8 / FAIL 0" not in out:
         return False, "lessons_guard 未过：%s" % out[-160:]
-    return True, "lessons_guard G1..G7 全过（LESSONS PASS 7 / FAIL 0）"
+    return True, "lessons_guard G1..G7 全过（LESSONS PASS 8 / FAIL 0）"
 
 
 CHECKS = {

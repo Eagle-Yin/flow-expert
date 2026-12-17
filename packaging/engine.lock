@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T22:50:11",
+  "generated_at": "2026-12-17T22:54:28",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -102,6 +102,7 @@
       "skill/standards/flow-template.md": "585b16d1dc2c9fbb8d35ba17dea25cc9c739c10fb1fe3c11d84899b197a69f09",
       "skill/standards/index.json": "2b366e3134ca480f022090387a17993c7d74d00b08daca80361370e1e94137f0",
       "skill/standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487",
+      "skill/standards/template-lock.json": "bbf545568f642380be39e598c8e652b1803da9cbe7ce6e732be681dd05e0feed",
       "spec/3.2-员工调动.json": "e5ce525fd033aa489e57f1a09db858e28acac87bcc9b05090195d6ec74ff1e6d",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
       "spec/sandbox_fig.json": "c87412308294de230955233234df525456dadf9b28bd6a28a526a9d063928343",
@@ -132,7 +133,8 @@
       "standards/business-definition.md": "ba065be69a8bd41f2b1103b86b95a4208bd6310922f75a8d8c4e4f2fe110b91f",
       "standards/flow-template.md": "585b16d1dc2c9fbb8d35ba17dea25cc9c739c10fb1fe3c11d84899b197a69f09",
       "standards/index.json": "2b366e3134ca480f022090387a17993c7d74d00b08daca80361370e1e94137f0",
-      "standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487"
+      "standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487",
+      "standards/template-lock.json": "bbf545568f642380be39e598c8e652b1803da9cbe7ce6e732be681dd05e0feed"
     }
   }
 }
