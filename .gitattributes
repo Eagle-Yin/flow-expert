@@ -1,0 +1,4 @@
+# 仓库内文本文件按字节原样检出（不做 CRLF 转换）：
+# 系统 gitconfig 的 core.autocrlf=true 会让 clone 出来的 .py 变成 CRLF，
+# 与 hermes 旧平台镜像（LF）哈希不一致 → clean_clone 的 P-52 误红。
+* -text

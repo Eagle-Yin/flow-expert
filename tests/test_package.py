@@ -158,6 +158,10 @@ def p3() -> str:
                 if _f.stat().st_mtime < _newest:
                     os.utime(_f, (_newest, _newest))
 
+    # 干净 clone 下 figures/ 不入库（图是派生缓存）→ fig_pixel_check 无 3.2*.png 可探针。
+    # 那是环境缺件不是产品缺陷（工作区里有图时仍会真跑 figpx）。
+    _has_fig = bool(_fig_src.is_dir() and any(_fig_src.glob("*.png")))
+
     # fact_check 要按仓库布局找引擎（PKG.parents[1]/common/engine/pelint-flow）。
     # 临时目录里也照这个相对位置放一份，否则它报「实态推不出」——
     # 那是环境缺件，不是产品缺陷。
@@ -206,6 +210,9 @@ def p3() -> str:
     notes = []
     ok_all = True
     for name, cmd, cwd, env, mark in checks:
+        if name == "figpx" and not _has_fig:
+            notes.append("figpx:skip(clone 无 figures，图是派生缓存不入库)")
+            continue
         rc, out = run(cmd, cwd, env)
         ok = rc == 0 and mark in out
         ok_all = ok_all and ok
