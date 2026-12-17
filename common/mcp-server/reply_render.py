@@ -142,7 +142,8 @@ def _overview_pending(raw) -> str:
     """待澄清/确认项 → 一段**概述**（≤200 字）：只报「需澄清 N 条、需确认 M 条 + 涉及哪些章」。"""
     cl, cf, chaps = [], [], []
     for ch, rows in _collect_pending(raw):
-        if ch and ch not in chaps:
+        # 只把「数字编号开头」的当章（如 1、… / 3.1 …）；advisory 的「第 3 步 定稿确认」不是章，不进概述
+        if ch and ch not in chaps and re.match(r"^\s*\d", str(ch)):
             chaps.append(ch)
         for r in rows:
             if r.startswith("需澄清："):
