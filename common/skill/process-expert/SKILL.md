@@ -190,7 +190,7 @@ python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
 
 ## 图与文对账
 
-图只用引擎生成的原图（`figure_build`），不手绘、不用 Mermaid。图必须与文对齐：活动编号双向齐全、节点泳道落在责任角色里、四类标记都有落点、外部流程有上下游出处、图与文同源。映射规则见 `references/flow-figure-mapping.md`；判据由 `figure_audit` 的 51 条兜住。
+图只用引擎生成的原图（`figure_build`），不手绘、不用 Mermaid。图必须与文对齐：活动编号双向齐全、节点泳道落在责任角色里、四类标记都有落点、外部流程有上下游出处、图与文同源。映射规则见 `references/flow-figure-mapping.md`；判据由 `figure_audit` 的 53 条兜住。
 
 ## 交付
 
