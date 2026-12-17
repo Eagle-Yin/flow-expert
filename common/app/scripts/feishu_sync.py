@@ -524,7 +524,7 @@ def upload_image(h, block_id, name, blob):
     return r.json()["data"]["file_token"]
 
 
-def sync_images(h, doc, docx_path):
+def _sync_images_pics(h, doc, pics):
     """图片块不吃逐块 patch：导入时按 cm 折 px 定死（15.5cm→439px），改图必须删块重建。
 
     重建走「空图片块 → 上传素材 → replace_image」，尺寸随原图固有像素，飞书按页宽显示、点开可放大到原图。
@@ -536,7 +536,6 @@ def sync_images(h, doc, docx_path):
         return ((api("GET", "/docx/v1/documents/%s/blocks/%s" % (doc, bid), h).get("data") or {})
                 .get("block") or {}).get("block_type")
     idxs = [i for i, b in enumerate(ch) if _btype(b) == 27]
-    pics = pic_blobs(docx_path)
     if not pics:
         return {"images": 0}
     at = idxs[0] if idxs else len(ch)
@@ -552,6 +551,28 @@ def sync_images(h, doc, docx_path):
             json={"replace_image": {"token": upload_image(h, nb, name, blob)}})
         n += 1
     return {"images": n}
+
+
+def sync_images(h, doc, docx_path):
+    """docx 路径：图片素材从 docx 里的内嵌图片取（与导入时同一批）。"""
+    return _sync_images_pics(h, doc, pic_blobs(docx_path))
+
+
+def figure_pics(flow):
+    """M3.2 model 路径的图片素材：与 render_docx 同口径，取 figures/3.2-<流程名>.png。
+
+    只认精确名字（不做 glob 取第一张 —— 同目录有多条流程的图，那样会张冠李戴）；
+    找不到就返回 []（不删线上已有图片块）。
+    """
+    fd = data_dir("figures")
+    names = [flow]
+    if flow.endswith("流程"):
+        names.append(flow[:-2])
+    for nm in names:
+        p = fd / ("3.2-%s.png" % nm)
+        if p.exists():
+            return [(p.name, p.read_bytes())]
+    return []
 
 
 def main():
@@ -574,8 +595,16 @@ def main():
     flow_short = flow[:-2] if flow.endswith("流程") else flow   # 命名用流程名（不带「流程」二字，与场景/支撑表名一致）
     title = a.title or (flow_short + "流程文件")
     version = a.version or dc.get("doc_version") or "V1.0"
+    want_mode = (os.environ.get("PE_DOC_WANT") or "docx").strip().lower()
+    reg = load_reg()
+    ent = reg.get(flow)
+
     tmp_docx = ""
-    if not a.docx:
+    # M3.2 在线直出：PE_DOC_WANT=model 且已有在线文档 → 不出本地 docx；
+    # want 由「在线模型 + 数据模型」直接产出（与 docx_seq 同形，走同一 diff/patch 引擎）。
+    # 首次建档（create）/ 强制换版（--replace）仍走 docx 导入的旧链（没有在线内容可读）。
+    use_model = bool(want_mode == "model" and not a.docx and ent and ent.get("doc") and not a.replace)
+    if not a.docx and not use_model:
         tmp_docx = os.path.join(tempfile.gettempdir(), "flow-doc-%s.docx" % time.strftime("%Y%m%d%H%M%S"))
         r = subprocess.run([sys.executable, "-X", "utf8", os.path.join(PKG, "scripts", "render_docx.py"), "-o", tmp_docx],
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -584,8 +613,6 @@ def main():
             print(json.dumps({"ok": False, "msg": "出稿失败", "err": (r.stderr or "")[-400:]}, ensure_ascii=False))
             return 2
         a.docx = tmp_docx
-    reg = load_reg()
-    ent = reg.get(flow)
 
     e = env()
     h = {"Authorization": "", "Content-Type": "application/json; charset=utf-8"}
@@ -594,13 +621,27 @@ def main():
     h["Authorization"] = "Bearer " + tok
     owner = "" if a.no_owner else e.get("FEISHU_OWNER_OPEN_ID", "")
 
-    sp = importlib.util.spec_from_file_location("spc", os.path.join(PKG, "scripts", "spec_check.py"))
-    spc = importlib.util.module_from_spec(sp); sp.loader.exec_module(spc)
-    report = spc.check(a.docx)
-
-    want = docx_seq(a.docx)
+    report = None
+    stats_model = {}
+    if use_model:
+        import online_doc_model as ODM
+        model = ODM.build_model(ent["doc"], tok)
+        dcx = dict(dc)
+        try:
+            dcx["_links"] = json.load(io.open(os.path.join(data_dir("data"), "links.json"), encoding="utf-8"))
+        except Exception:
+            pass
+        want = ODM.want_from_model(model, dcx)
+        stats_model = {"want_source": "model", "model_chapters": len(model.get("chapters") or []),
+                       "model_blocks": model.get("block_count")}
+    else:
+        sp = importlib.util.spec_from_file_location("spc", os.path.join(PKG, "scripts", "spec_check.py"))
+        spc = importlib.util.module_from_spec(sp); sp.loader.exec_module(spc)
+        report = spc.check(a.docx)
+        want = docx_seq(a.docx)
     if not want:
-        print(json.dumps({"ok": False, "msg": "docx 顶层块为空"}, ensure_ascii=False))
+        print(json.dumps({"ok": False, "msg": ("want 为空（在线模型无内容）" if use_model else "docx 顶层块为空")},
+                         ensure_ascii=False))
         return 1
 
     mode, stats, _mid = "create", {}, ""
@@ -615,7 +656,10 @@ def main():
             else:
                 mode, stats = sync_inplace(h, ent["doc"], want)
                 try:
-                    stats.update(sync_images(h, ent["doc"], a.docx))   # 图片不吃 patch，删块重建
+                    if use_model:
+                        stats.update(_sync_images_pics(h, ent["doc"], figure_pics(flow)))
+                    else:
+                        stats.update(sync_images(h, ent["doc"], a.docx))   # 图片不吃 patch，删块重建
                 except Exception as ex:
                     stats["images_err"] = str(ex)[:200]
 
@@ -659,10 +703,14 @@ def main():
                               "count": len(_f)}, ensure_ascii=False))
             return 3
 
+    stats.update(stats_model)
+    if report is None:
+        spec_stat = {"skipped": True, "reason": "M3.2 model 路径不出本地 docx，spec_check 由 deliver 前置单独跑"}
+    else:
+        spec_stat = {"passed": report["passed"], "total": report["total"], "rate": report["rate"],
+                     "fails": [f["item"] for f in report["fails"]]}
     stats.update({"ok": True, "mode": mode, "flow": flow, "title": title, "version": version,
-                  "docx_blocks": len(want), "spec": {"passed": report["passed"], "total": report["total"],
-                                                     "rate": report["rate"],
-                                                     "fails": [f["item"] for f in report["fails"]]}})
+                  "docx_blocks": len(want), "spec": spec_stat})
     print(json.dumps(stats, ensure_ascii=False))
     if tmp_docx and not a.keep and os.path.exists(tmp_docx):
         os.remove(tmp_docx)          # 本地不留 Word 稿：唯一交付物是飞书文档

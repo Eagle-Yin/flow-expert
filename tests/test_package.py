@@ -4094,6 +4094,86 @@ def p61():
     return True, "两个脚本 selftest 全过；技能写明开工查/收工记；%s" % note
 
 
+def p62():
+    """P-62 M3.2 在线直出：want_from_model 产出与 docx_seq 同形的 want（离线构造模型）。"""
+    _scripts = str(ROOT / "common" / "app" / "scripts")
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    try:
+        import importlib
+        ODM = importlib.import_module("online_doc_model")
+    except Exception as e:
+        return False, "载入 online_doc_model 失败：%s" % str(e)[:60]
+    if not hasattr(ODM, "want_from_model"):
+        return False, "缺 want_from_model"
+    model = {
+        "chapters": [
+            {"title": "1、业务定义与适用范围", "level": 1, "paragraphs": ["正文一"], "tables": [],
+             "blocks": [{"kind": "p", "text": "正文一", "bold": False, "block_type": 2, "link": ""}]},
+            {"title": "2、关键风险控制点", "level": 1, "paragraphs": [], "tables": [],
+             "blocks": [{"kind": "tbl", "rows": [["活动编号", "活动名称", "质量与风险控制要求", "配套PPI"],
+                                                   ["004", "发起", "• a\n• b", "过程"]],
+                         "cols": 4, "align": [[2, 2, 2, 2], [2, 1, 1, 1]],
+                         "widths_px": [1, 1, 1, 1]}]},
+            {"title": "3.1 流程场景清单", "level": 2, "paragraphs": ["• 甲流程场景清单"], "tables": [],
+             "blocks": [{"kind": "p", "text": "• 甲流程场景清单", "bold": False, "block_type": 2, "link": ""}]},
+            {"title": "3.2 业务流程设计图", "level": 2, "paragraphs": [], "tables": [],
+             "blocks": [{"kind": "img"}]},
+            {"title": "7.2 制度支撑文件", "level": 2, "paragraphs": [], "tables": [], "blocks": []},
+        ],
+        "images": 1,
+    }
+    dc = {"institution_files": ["制度甲"],
+          "_links": {"files": {"流程场景清单": {"url": "https://example.com/sc"}}}}
+    want = ODM.want_from_model(model, dc)
+    kinds = [w["kind"] for w in want]
+    if kinds != ["p", "p", "p", "tbl", "p", "p", "p", "img", "p", "p"]:
+        return False, "块序列不对：%s" % kinds
+    if want[0]["block_type"] != 3 or not want[0]["bold"]:
+        return False, "一级标题块不是 block_type=3/bold"
+    if want[4]["block_type"] != 4:
+        return False, "二级标题块不是 block_type=4"
+    if want[5]["link"] != "https://example.com/sc":
+        return False, "段落在在线丢 link 时没按 _links 兜底找回：%r" % want[5]
+    if want[7]["kind"] != "img":
+        return False, "图片块位置不对（应在 3.2 标题之后）"
+    tbl = want[3]
+    from table_widths import WIDTHS_KCP, AVAIL_CM, px2cm
+    if [round(x, 4) for x in tbl["widths_cm"]] != [round(x, 4) for x in px2cm(WIDTHS_KCP, AVAIL_CM)]:
+        return False, "列宽没走 table_widths 唯一事实源（被 widths_px 带偏）：%s" % tbl["widths_cm"][:2]
+    if tbl["align"][1] != [2, 1, 1, 1] or tbl["grid"][1][2] != "• a\n• b":
+        return False, "表格 align/grid 没原样带出"
+    if want[9]["text"] != "· 制度甲":
+        return False, "7.2 制度文件没从 doc_content 补出：%r" % want[9]
+    m2 = {"chapters": [{"title": "x", "level": 3, "paragraphs": [], "tables": [], "blocks": []}]}
+    if ODM.want_from_model(m2, {})[0]["block_type"] != 5:
+        return False, "三级标题 block_type 不对"
+    return True, "want_from_model 同形（p/tbl/img + bold/block_type/link/widths_cm/align）"
+
+
+def p63():
+    """P-63 M3.2.2 PE_DOC_WANT=docx|model 开关接线完整（默认 docx，model 走 want_from_model）。"""
+    fs = (ROOT / "common" / "app" / "scripts" / "feishu_sync.py").read_text(encoding="utf-8")
+    sp = (ROOT / "common" / "mcp-server" / "server.py").read_text(encoding="utf-8")
+    ad = (ROOT / "adapters" / "delivery" / "feishu.py").read_text(encoding="utf-8")
+    pr = (ROOT / "tests" / "probe_feishu_doc.py").read_text(encoding="utf-8")
+    need = [
+        (fs, "PE_DOC_WANT", "feishu_sync 没读 PE_DOC_WANT"),
+        (fs, "want_from_model", "feishu_sync 没接 want_from_model"),
+        (fs, "_sync_images_pics", "feishu_sync model 路径没走图片同步"),
+        (sp, "PE_DOC_WANT", "doc_publish 没读 PE_DOC_WANT 开关"),
+        (ad, "if docx else []", "feishu 后端空 docx 仍传 --docx"),
+        (pr, "_expected_multi", "probe D-12b 没改成按当前数据算期望"),
+    ]
+    miss = [why for src, kw, why in need if kw not in src]
+    if miss:
+        return False, "；".join(miss[:3])
+    _def = 'os.environ.get("PE_DOC_WANT") or "docx"'
+    if _def not in fs or _def not in sp:
+        return False, "默认值不是 docx（旧链 fallback 没保留）"
+    return True, "PE_DOC_WANT=docx|model 接线完整（默认 docx；model 走 want_from_model）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -4156,6 +4236,8 @@ CHECKS = {
     "P-59": ("章节动态显示、自检备注+列表", p59),
     "P-60": ("固化机制方案在位", p60),
     "P-61": ("问题清单与经验复用机制", p61),
+    "P-62": ("M3.2 在线直出 want_from_model 同形", p62),
+    "P-63": ("M3.2.2 PE_DOC_WANT 开关接线", p63),
 }
 
 def main() -> int:

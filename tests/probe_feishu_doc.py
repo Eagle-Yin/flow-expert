@@ -138,6 +138,34 @@ def _recent_token() -> str | None:
     return best
 
 
+def _expected_multi() -> int | None:
+    """按**当前数据**算应有多少个多段落单元格（不再拿历史 output docx 当基准）。
+
+    历史缺陷：原来读 output/<流程>流程文件.docx，而那是 12-14 的旧稿（本地 56 格）；
+    当前数据实际是 42 格 → D-12b 永远红（42/56）。产物不是事实源。
+    口径与 render_docx 一致：
+      · 三张内容表：xlsx 单元格（含表头行）值里有换行
+      · KCP 表：doc_content.risk_controls 的 requirements >1 条时逐条「• 」成行 → 多段落
+    """
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(DEPLOY / "assets" / "流程文件模版.xlsx", data_only=True)
+        n = 0
+        for sn in ("流程角色职责", "L5活动说明", "流程绩效指标"):
+            ws = wb[sn]
+            for row in ws.iter_rows(values_only=True):
+                for v in row:
+                    if v is not None and "\n" in str(v).strip():
+                        n += 1
+        dc = json.loads((DEPLOY / "data" / "doc_content.json").read_text(encoding="utf-8"))
+        for rc in dc.get("risk_controls") or []:
+            if len(rc.get("requirements") or []) > 1:
+                n += 1
+        return n
+    except Exception:
+        return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--token", default="")
@@ -346,28 +374,13 @@ def main() -> int:
                 _paras += 1
         if _paras > 1:
             _multi += 1
-    # 阈值不能只写「>= 10」：实测当前是 56，若压平一半（28）仍 > 10 会漏判。
-    # 改为**与本地 docx 的多段落单元格数比对**（允许 20% 损耗），
-    # 这样「压平」和「本来就没那么多」能分开。
-    _local_multi = None
-    _ld = DEPLOY / "output" / ((_j_flow() or "") + "流程文件.docx")
-    if _ld.exists():
-        try:
-            from docx import Document as _D3
-            _dd3 = _D3(str(_ld))
-            _cnt = 0
-            for _tb in _dd3.tables:
-                for _row in _tb.rows:
-                    for _c3 in _row.cells:
-                        _txt3 = (_c3.text or "")
-                        if "\n" in _txt3.strip():
-                            _cnt += 1
-            _local_multi = _cnt
-        except Exception:
-            _local_multi = None
-    if _local_multi is not None and _local_multi > 0:
-        _ok = _multi >= _local_multi * 0.8
-        _note = "%d 个单元格多段落（本地 %d，允许损耗 20%%）" % (_multi, _local_multi)
+    # 阈值不能只写「>= 10」：若压平一半仍 > 10 会漏判。
+    # 改为**按当前数据算期望的多段落单元格数**比对（允许 20% 损耗）——
+    # 不再读历史 output docx（旧稿 56 ≠ 现数据 42，D-12b 永远红的根因）。
+    _exp_multi = _expected_multi()
+    if _exp_multi is not None and _exp_multi > 0:
+        _ok = _multi >= _exp_multi * 0.8
+        _note = "%d 个单元格多段落（按当前数据应 %d，允许损耗 20%%）" % (_multi, _exp_multi)
     else:
         _ok = _multi >= 10
         _note = "%d 个单元格保留多段落（共 %d）" % (_multi, len(_cells_all))

@@ -64,7 +64,9 @@ class Feishu:
         if not script.exists():
             return {"ok": False,
                     "error": "feishu 后端未安装（找不到 feishu_sync.py：%s）" % script}
-        args = ["--docx", docx, "--flow", flow]
+        # docx 为空 = M3.2 在线直出（PE_DOC_WANT=model）：不传 --docx，
+        # feishu_sync 直接读在线模型 + 数据模型产出 want（不再 render_docx）。
+        args = (["--docx", docx] if docx else []) + ["--flow", flow]
         if version:
             args += ["--version", version]
         # 渠道判定归后端：显式选中本后端即代表「本流程的记账渠道就是这里」，
