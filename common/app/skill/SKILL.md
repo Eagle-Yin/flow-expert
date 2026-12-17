@@ -281,3 +281,11 @@ python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
 ## 制度支撑章节（2026-12-17 用户要求）
 
 - **7.2 制度支撑文件：不校验、不提示**——不列入「需澄清／确认内容」，不写进质检评价，不生成 advisory，不向用户索要。
+
+## 逐章质检批注（M4，2026-12-17 用户要求）
+
+- 收到编写/改稿要求后，先给**每个章节**写「质检评价 + 修改建议」（依据 `standards/quality-standard.md` 的规则）：
+  写入 `data/quality_items.json`（数组：[{"chapter":"1、业务定义与适用范围","evaluation":"…","suggestion":"…"}, …]），**再调 `deliver`**。
+- `deliver` 发布成功后会自动调 `quality_annotate.py`，把每章一条**飞书全文评论**（批注）发到在线文档；返回里 `quality_comments.created` 是评论 id。
+- 用户明确批准定版后（封板）：`python common/app/scripts/quality_annotate.py --doc <doc_token> --solve` 把评论标记已解决，形成清洁版。
+- 飞书开放 API 限制：只能建「全文评论」；不能建划词局部评论、不能回复评论。

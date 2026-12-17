@@ -1358,6 +1358,26 @@ def deliver(
         return {"ok": False, "stage": r.get("stage") or "publish",
                 "reason": r.get("reason") or r.get("error") or "",
                 "hint": r.get("hint") or "", "steps": steps}
+    # 5) 逐章质检批注（M4）：data/quality_items.json 有逐章评价时，发布后自动发飞书全文评论
+    try:
+        import json as _json3
+        _dr3 = os.environ.get("PLUGIN_DATA") or os.environ.get("DATA_ROOT") or str(Path.home() / ".dsh" / "im" / "process-expert-run")
+        _qip = Path(_dr3) / "data" / "quality_items.json"
+        _doc_tok = (r.get("entry") or {}).get("doc_token") or r.get("doc_token") or ""
+        if _doc_tok and _qip.exists():
+            _qi = _json3.loads(_qip.read_text(encoding="utf-8"))
+            if isinstance(_qi, list) and _qi:
+                _qit = Path(_dr3) / "data" / ".quality_items.tmp.json"
+                _qit.write_text(_json3.dumps(_qi, ensure_ascii=False), encoding="utf-8")
+                _qa = _run(_app_script("quality_annotate.py"),
+                           ["--doc", _doc_tok, "--items", str(_qit), "--state", str(Path(_dr3) / "data" / "quality_comments.json")],
+                           cwd=APP)
+                _qad = _qa.get("data") if isinstance(_qa.get("data"), dict) else {}
+                steps.append({"step": "quality_annotate", "ok": bool(_qa.get("ok"))})
+                r["quality_comments"] = {"ok": bool(_qa.get("ok")), "created": _qad.get("created") or [], "failed": _qad.get("failed") or []}
+    except Exception as _e3:
+        r["quality_comments"] = {"ok": False, "error": str(_e3)[:160]}
+
     r["steps"] = steps
     r["advisories"] = advisories
     return r
