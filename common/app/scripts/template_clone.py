@@ -174,10 +174,10 @@ def delete_rows(doc, table_id, start, end):
                        data={"delete_table_rows": {"row_start_index": start, "row_end_index": end}}), "delete_rows")
 
 
-def set_rows(doc, table_id, rows, skip=()):
+def set_rows(doc, table_id, rows, skip=(), B0=None):
     """把表调整为 len(rows) 行并逐格写内容（rows: [[str...], ...] 含表头）。
     skip: 不写的列号集合（如合并区/公式列）。返回 (rows_now, cols_now)。"""
-    B = byid(blocks(doc))
+    B = B0 if B0 is not None else byid(blocks(doc))
     rs, cs, w, cells, texts = get_table(doc, B, table_id)
     n = len(rows)
     if n > rs:
@@ -278,12 +278,12 @@ def _upload_image(block_id, name, blob):
     return r.json()["data"]["file_token"]
 
 
-def _scene_fill(doc, tid):
+def _scene_fill(doc, tid, B0=None):
     """场景清单表 7 活动列 → 按 xlsx 活动数扩列（合并区内插列，合并自动扩）。"""
     import time as _t
     S = xlsx_table("流程场景清单")
     n_act = len(S[1]) - 4
-    B = byid(blocks(doc))
+    B = B0 if B0 is not None else byid(blocks(doc))
     pr = B[tid]["table"]["property"]
     cur = pr["column_size"] - 4
     for _ in range(n_act - cur):
@@ -362,14 +362,14 @@ def fill_document(doc, flow_name=""):
     ch = root_children(doc, B)
     tables = [c for c in ch if B[c].get("block_type") == 31]
     # §2 KCP
-    set_rows(doc, tables[0], kcp_rows(dc))
+    set_rows(doc, tables[0], kcp_rows(dc), B0=B)
     # §3.1 场景
-    _scene_fill(doc, tables[2])
+    _scene_fill(doc, tables[2], B0=B)
     # §4 §5 §6
     for tid, sheet in ((tables[3], "流程角色职责"), (tables[4], "L5活动说明"), (tables[5], "流程绩效指标")):
         hdr = template_header(doc, B, tid)      # 表头未动，用前面快照即可（少读一次全量 blocks）
         data = xlsx_table(sheet)
-        set_rows(doc, tid, [hdr] + [r[:len(hdr)] for r in data[1:]])
+        set_rows(doc, tid, [hdr] + [r[:len(hdr)] for r in data[1:]], B0=B)
     # §3.2 图：删模板画板(43) → 同位置插 image 块 → 上传 → replace_image（引擎原图）
     # 根级 children 顺序/块 id 未变 → 复用上面的 B/ch 快照（不再整读 blocks）
     bi = [i for i, c in enumerate(ch) if B[c].get("block_type") == 43]
