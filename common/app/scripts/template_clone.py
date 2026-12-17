@@ -506,7 +506,8 @@ def fill_document(doc, flow_name=""):
     if url:
         _done7 = False
         for c in ch:
-            if B[c].get("block_type") == 12 and "mention_doc" in json.dumps(B[c], ensure_ascii=False):
+            if (B[c].get("block_type") == 12 and btext(B[c]).strip()
+                    and "mention_doc" in json.dumps(B[c], ensure_ascii=False)):
                 el = {"text_run": {"content": "• %s流程支撑文件" % flow_name,
                                    "text_element_style": {"link": {"url": url}}}}
                 _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
