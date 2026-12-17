@@ -57,7 +57,7 @@ def main(token):
     _last = ""
     for r in bi[1:]:
         r = (r + [""] * 13)
-        v = str(r[1]).strip()
+        v = ("" if len(r) < 2 or r[1] is None else str(r[1])).strip()
         if not v:
             v = _last          # 合并格只有锚点有值 → 向下填充
         else:
