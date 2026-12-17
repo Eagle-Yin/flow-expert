@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T00:03:27",
+  "generated_at": "2026-12-17T10:05:07",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -87,7 +87,11 @@
       "skill/references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "skill/references/writing-workflow.md": "afe506f8e058c9fa2db63df63bd82936a3ee88af7b42b3b6719e427635f27d4d",
-      "skill/SKILL.md": "bb23abca4f4eb8a1282409cb6cc6fdce27ed336d55845ed551638ece31f5cf53",
+      "skill/SKILL.md": "a1fb921f6133219255c34d5429ee8c478e757cbae65ee5a666210dd2c2bc330f",
+      "skill/standards/annotation-protocol.md": "3f4c1200f8205cd6c9be59c4147e85790512dfc42a707ee6ce9f9a7fc4e6f0a0",
+      "skill/standards/flow-template.md": "585b16d1dc2c9fbb8d35ba17dea25cc9c739c10fb1fe3c11d84899b197a69f09",
+      "skill/standards/index.json": "3076656e61ab8010048f1ecc9a80f2ce98978bd6d7971fb578ebdc222f102a83",
+      "skill/standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487",
       "spec/3.2-员工调动.json": "6bfccc3f6378199c6d5485c41adff19120a316493f12d1c7a4d2d22ca2d734ce",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
       "spec/sandbox_fig.json": "c87412308294de230955233234df525456dadf9b28bd6a28a526a9d063928343",
@@ -113,7 +117,11 @@
       "references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "references/writing-workflow.md": "afe506f8e058c9fa2db63df63bd82936a3ee88af7b42b3b6719e427635f27d4d",
-      "SKILL.md": "bb23abca4f4eb8a1282409cb6cc6fdce27ed336d55845ed551638ece31f5cf53"
+      "SKILL.md": "a1fb921f6133219255c34d5429ee8c478e757cbae65ee5a666210dd2c2bc330f",
+      "standards/annotation-protocol.md": "3f4c1200f8205cd6c9be59c4147e85790512dfc42a707ee6ce9f9a7fc4e6f0a0",
+      "standards/flow-template.md": "585b16d1dc2c9fbb8d35ba17dea25cc9c739c10fb1fe3c11d84899b197a69f09",
+      "standards/index.json": "3076656e61ab8010048f1ecc9a80f2ce98978bd6d7971fb578ebdc222f102a83",
+      "standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487"
     }
   }
 }

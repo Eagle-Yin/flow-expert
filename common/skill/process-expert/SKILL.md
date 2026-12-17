@@ -272,3 +272,8 @@ python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
 | `source-table-signatures.md` | 源表列序与主键 |
 | `generator-generality.md` | 引擎通用性硬约束 |
 | `selfcheck-triage.md` | 红项三分法与依赖完整性 |
+| `standards/flow-template.md` | **标准库 · 流程文件模版**（来源 wiki ZqoTw… / 5744 字 / 带出处+sha256）|
+| `standards/quality-standard.md` | **标准库 · 流程文件质量管理参考规范**（来源 wiki GKzf… / 8461 字）|
+| `standards/annotation-protocol.md` | **标准库 · 质检批注协议**（模板「业务定义」批注原文：逐章批注→用户改/批注回复→AI 刷新追评→封板清洁版）|
+
+标准库已随技能固化在 `standards/`（`index.json` 有来源/哈希）——**模板与质量规范不用再向用户要**。
