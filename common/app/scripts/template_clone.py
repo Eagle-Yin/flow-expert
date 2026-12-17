@@ -18,8 +18,27 @@ import sheet_from_template as sft  # noqa: E402
 
 # 连接复用：urllib 每调一次都重新握手（~0.4s/次 × ~100 次）；requests.Session 长连接把整篇填充压进 MCP 超时内。
 import requests as _rq  # noqa: E402
+import threading as _th  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor as _TPE  # noqa: E402
 
-_SESS = _rq.Session()
+_TLS = _th.local()
+
+
+def _sess():
+    s = getattr(_TLS, "s", None)
+    if s is None:
+        s = _rq.Session()
+        _TLS.s = s
+    return s
+
+
+def _par(fn, items, workers=2):
+    """并发跑独立的 PATCH（插行/列、改宽），把 88 次串行往返压下来。"""
+    items = list(items)
+    if len(items) <= 1:
+        return [fn(x) for x in items]
+    with _TPE(max_workers=workers) as ex:
+        return list(ex.map(fn, items))
 
 
 def _sess_api(path, data=None, token=None, method=None):
@@ -29,7 +48,7 @@ def _sess_api(path, data=None, token=None, method=None):
         headers["Authorization"] = "Bearer " + token
     m = (method or ("POST" if data is not None else "GET")).upper()
     try:
-        r = _SESS.request(m, url, json=(data if data is not None else None), headers=headers, timeout=90)
+        r = _sess().request(m, url, json=(data if data is not None else None), headers=headers, timeout=90)
         return r.json()
     except Exception as e:  # noqa: BLE001
         return {"code": -1, "msg": str(e)[:200]}
@@ -181,10 +200,10 @@ def set_rows(doc, table_id, rows, skip=(), B0=None):
     rs, cs, w, cells, texts = get_table(doc, B, table_id)
     n = len(rows)
     if n > rs:
-        # 注意：insert_table_row 进 batch_update 不稳定（多请求同块 1770001 invalid）→ 逐行 PATCH
+        # 注意：insert_table_row 进 batch_update 不稳定（1770001 invalid）；并发插行也不允许（1770026）→ 逐行 PATCH
         for i in range(n - rs):
             insert_row(doc, table_id, rs + i)
-            time.sleep(0.05)
+            time.sleep(0.03)
     elif n < rs:
         delete_rows(doc, table_id, n, rs)
         time.sleep(0.1)
@@ -287,9 +306,11 @@ def _scene_fill(doc, tid, B0=None):
     pr = B[tid]["table"]["property"]
     cur = pr["column_size"] - 4
     for _ in range(n_act - cur):
+        # 并发插列会撞（同一 index 5 的并发 insert_table_column → 返回非 JSON）→ 顺序
         _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
                     data={"insert_table_column": {"column_index": 5}}), "insert_col")
-        _t.sleep(0.05)
+        _t.sleep(0.03)
+    _t.sleep(0.1)
     B = byid(blocks(doc))
     _w_now = (B[tid]["table"]["property"].get("column_width") or [])
     for i in range(4, 4 + n_act):
@@ -300,11 +321,11 @@ def _scene_fill(doc, tid, B0=None):
                     data={"update_table_property": {"column_width": 76, "column_index": i}}), "col_width")
     _t.sleep(0.08)
     rs0 = B[tid]["table"]["property"]["row_size"]
+    # 场景表刚插过列/改过宽 → batch 增行 1770001 invalid；逐行 PATCH（只 2 行）
     for i in range(len(S) - rs0):
-        # 场景表刚插过列/改过宽 → 紧接着 batch 增行会 1770001 invalid；这里逐行插（只 2 次）
         _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
                     data={"insert_table_row": {"row_index": rs0 + i}}), "insert_row_scene")
-        _t.sleep(0.08)
+        _t.sleep(0.03)
     _t.sleep(0.3)
     B = byid(blocks(doc))
     pr = B[tid]["table"]["property"]
