@@ -50,76 +50,32 @@ def _as_text(x) -> str:
 
 
 def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
-    """纯函数渲染四段交付回复（用户 2026-12-14 定稿口径）。
+    """纯函数渲染交付回复（2026-12-17 用户定稿口径：三部分各**一段概述**，不按章节罗列）。
 
-    四段，不多不少：
-      ① 标题 + 在线文档链接
-      ② 已完成 —— 按章节罗列（AI 写的、人改后 AI 调整的）
-      ③ 待澄清 —— 按章节罗列（人在对话中要求的、直接动手改后 AI 调整的、
-                     AI 建议的、不清楚/不确认的、检查出前后歧义需调整的）
-      ④ 格式自检 —— **只针对格式、文件数量等，不针对具体内容**
-
-    渲染：md 标准格式、跨平台；裸列表 + 图标，**禁用表格**。
+    ① 标题 + 在线文档链接
+    ② 新增／修改内容：completed 各项并成**一段**概述（不列章节、不列点）
+    ③ 需澄清／确认内容：pending 各项并成**一段**概述（没有就不显示这一段）
+    ④ 质检情况：有批注结果取批注（一段概述 + 数字），无批注回退格式自检（一段）
+    渲染：md、跨平台；段间空一行；**禁用表格**。
     """
     url = _as_text((registry_entry or {}).get("url"))
-    # **标题（主题）加粗**：用户 2026-12-14 明确「主题、正文标题都应该加粗」。
-    # 飞书 post 的 md 子集里 `**X**` 转成 style:["bold"]，加粗前必须有空格或行首，
-    # 这里 `**` 在行首，符合规则。
     lines = ["**《%s》%s** [打开在线文档](%s)" % (flow, SEC_TITLE, url), ""]
 
-    # ---- ② 已完成：按章节罗列 ----
-    # **动态显示**（用户 2026-12-15 定）：没有完成/修改内容的章节就不显示；
-    # 整段没有内容时**连段标一起不显示**。原来这里会挂一句兜底话
-    # 「本次已按现有数据重新产出流程文件」——用户已明确那属于「内容不合格」。
-    _done = _group_by_chapter(note.get("completed") or note.get("summary") or [])
+    # ---- ② 新增／修改内容：一段概述（不按章节罗列）----
+    _done = _overview_done(note.get("completed") or note.get("summary") or [])
     if _done:
         lines.append(SEC_DONE)
-    # **飞书卡片 markdown 子集的写法规则**（官方文档「支持的语法」）：
-    #   1 加粗 `**粗体**` 前后各要留一个空格，否则不渲染、星号被吃掉
-    #     —— 实测 `• **章节**` 中间无空格时，飞书显示成 `・章节`（星号消失）
-    #   2 无序列表行首必须直接是 `- `，前面加半角空格会不成列表、`- ` 被吃掉
-    #     —— 实测 `  - 内容` 显示成裸文字「内容」
-    for ch, items in _done:
-        if ch:
-            # **飞书列表嵌套**：子项用「两个空格 + `- `」；
-            # 顶层用「行首直接 `- `」。飞书按缩进宽度判层级，
-            # 两个空格 = 二级，四个空格 = 三级。
-            # 之前写成「- 章节」+「- 内容」平级，看不出层级关系。
-            lines.append("- **%s**" % ch)
-            for it in items:
-                lines.append("  - %s" % it)
-        else:
-            for it in items:
-                lines.append("- %s" % it)
-    # **段间只留单换行，不留空行**：微信把每个 \n 渲染成段落分隔，
-    # 给 \n\n 会变成视觉上的大间隔（实测用户看到「多出两个空行」）。
-    # 用单换行分隔四段，微信/飞书/QQ 都紧凑可读。
+        lines.append(_done)
+        lines.append("")
 
-    # **段间留一个空行**：飞书 markdown 靠空行分段，
-    # 不留空行时四段会挤成一坨（上一轮我为「消除多余空行」删过头了）。
-    lines.append("")
-
-    # ---- ③ 待澄清：按章节罗列（动态显示，空则不显示）----
-    _pend = note.get("pending") or []
-    _pend = _collect_pending(_pend)
+    # ---- ③ 需澄清／确认内容：一段概述（动态显示，空则不显示）----
+    _pend = _overview_pending(note.get("pending") or [])
     if _pend:
         lines.append(SEC_PENDING)
-    for ch, items in _pend:
-        if ch:
-            # **飞书列表嵌套**：子项用「两个空格 + `- `」；
-            # 顶层用「行首直接 `- `」。飞书按缩进宽度判层级，
-            # 两个空格 = 二级，四个空格 = 三级。
-            # 之前写成「- 章节」+「- 内容」平级，看不出层级关系。
-            lines.append("- **%s**" % ch)
-            for it in items:
-                lines.append("  - %s" % it)
-        else:
-            for it in items:
-                lines.append("- %s" % it)
-    lines.append("")
+        lines.append(_pend)
+        lines.append("")
 
-    # ---- ④ 格式自检：只管格式与数量 ----
-    # 自检段是「备注 + 无序列表」多行文本，中间有换行，直接 append 会串行。
+    # ---- ④ 质检情况（一段）----
     lines.append(_selfcheck_line(facts))
 
     # **去掉连续空行**：动态显示后，空段不输出内容但 lines.append("") 还在，
@@ -136,6 +92,45 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     while _out and not _out[-1].strip():
         _out.pop()
     return "\n".join(_out)
+
+
+def _overview_done(items) -> str:
+    """完成/修改项 → 一段概述：按出现顺序取 content，用「；」连接（不列章节、不用列表符号）。"""
+    parts = []
+    for it in items:
+        if isinstance(it, dict):
+            ct = _as_text(it.get("content")).replace("\n", " ").strip()
+        else:
+            ct = _as_text(it).strip()
+        ct = ct.rstrip("。；; ")
+        if ct and ct not in parts:
+            parts.append(ct)
+    return ("；".join(parts) + "。") if parts else ""
+
+
+def _overview_pending(raw) -> str:
+    """待澄清/确认项 → 一段概述：「需澄清：…。需确认：…」（不分章节、不列点；重复去重）。"""
+    cl, cf = [], []
+    for ch, rows in _collect_pending(raw):
+        for r in rows:
+            if r.startswith("需澄清："):
+                t = r[len("需澄清："):].strip().rstrip("。；; ")
+                if t and t not in cl:
+                    cl.append(t)
+            elif r.startswith("需确认："):
+                t = r[len("需确认："):].strip().rstrip("。；; ")
+                if t and t not in cf:
+                    cf.append(t)
+            else:
+                t = r.strip().rstrip("。；; ")
+                if t and t not in cl:
+                    cl.append(t)
+    out = []
+    if cl:
+        out.append("需澄清：" + "；".join(cl) + "。")
+    if cf:
+        out.append("需确认：" + "；".join(cf) + "。")
+    return "".join(out)
 
 
 def _group_by_chapter(items):
@@ -192,27 +187,21 @@ def _collect_pending(raw):
 
 
 def _quality_line(q: dict) -> str:
-    """④ 质检情况（M4）—— **取批注结果**：逐章质检评价已作为飞书批注发到在线文档。
+    """④ 质检情况（M4）—— **取批注结果**，一段概述（2026-12-17 用户要求：不按章节罗列）。
 
-    数字只来自冻结事实 facts["quality"]（批注 state 里的 comment_id 才算发出），
-    没发出的章节明写「批注未发出」；不编造。形态同自检段：一行备注 + 无序列表。
+    数字只来自冻结事实 facts["quality"]（批注 state 里的 comment_id 才算发出）；
+    没发全判 🔴 并写明几章未发出；不编造。逐章评价与建议只在在线文档的批注里看。
     """
     rows = q.get("rows") or []
     total = int(q.get("total") or len(rows))
     ok = int(q.get("annotated") or 0)
     icon = "🟢" if (total > 0 and ok == total) else "🔴"
-    lines = ["**质检情况：逐章质检批注 %d/%d 章** %s" % (ok, total, icon)]
-    for r in rows:
-        ch = _as_text(r.get("chapter"))
-        ev = _as_text(r.get("evaluation")).replace("\n", " ")
-        sg = _as_text(r.get("suggestion")).replace("\n", " ")
-        t = "- **%s**：%s" % (ch, ev) if ev else "- **%s**" % ch
-        if sg:
-            t += "；建议：%s" % sg
-        if not r.get("comment_id"):
-            t += "（批注未发出）"
-        lines.append(t)
-    return "\n".join(lines)
+    head = "**质检情况：逐章质检批注 %d/%d 章** %s" % (ok, total, icon)
+    msg = ("各章质检评价与修改建议已以批注形式发到在线文档对应章节，"
+           "请对照批注修改或在批注中提出意见，定稿批准后统一封板（完成全部批注）。")
+    if total > 0 and ok < total:
+        msg += "有 %d 章批注未发出，请稍后重试。" % (total - ok)
+    return head + " " + msg
 
 
 def _selfcheck_line(facts: dict) -> str:
@@ -304,11 +293,7 @@ def _selfcheck_line(facts: dict) -> str:
             shape = " · 七段 %s 个一级标题 / %s 张表 / %s 张图" % (_h, _t, _i)
     except Exception:
         shape = ""
-    # **自检部分＝备注 + 无序列表**（用户 2026-12-15 定）。
-    # 原来挤在一行里（「规范自检：70/70 通过（100%）（格式自检 19/19 + 图形判据 51/51）
-    # 🟢 格式全部符合 · 七段 7 个一级标题 / 4 张表 / 1 张图」），
-    # 数字、口径、形态事实三类信息揉成一句，读起来要停下来拆。
-    # 现在拆成：一行备注（结论+通过率），下面无序列表逐项列事实。
+    # 2026-12-17 用户要求：质检情况也是「一段概述」——一行结论 + 口径 + 形态事实（同一段）。
     _head = "**质检情况：格式自检 %d/%d 通过（%d%%）** %s %s" % (
         grand_pass, grand_total, pct, icon, tail)
     _items = []
@@ -319,7 +304,7 @@ def _selfcheck_line(facts: dict) -> str:
         _items.append("格式自检 %d/%d" % (passed, total))
     if shape:
         _items.append(shape.lstrip(" ·"))
-    return "\n".join([_head] + ["- %s" % x for x in _items])
+    return _head + " " + "；".join(_items) + "。"
 
 
 def shape_check(md: str, facts: dict | None = None) -> list[str]:

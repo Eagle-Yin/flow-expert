@@ -566,15 +566,10 @@ def r9_reply_shape() -> tuple[bool, str]:
             return False, "reply_md 为空"
         if "|" in md:
             return False, "reply_md 含表格符号 |"
-        # **列表标记放宽**：飞书卡片 markdown 子集里，无序列表的标准写法是
-        # 行首 `- `（`• ` 会被当普通字符，且加粗前不留空格会吃掉星号）。
-        # 判据原本只认 `•`，改语法后必红 —— 判据要跟着渲染规则走。
-        _has_list = ("•" in md) or any(
-            ln.lstrip().startswith(("- ", "* ", "+ ")) or
-            (ln.lstrip()[:2].isdigit() and ". " in ln.lstrip()[:4])
-            for ln in md.splitlines())
-        if not _has_list:
-            return False, "reply_md 不是列表形式（既无 • 也无 - ）"
+        # 2026-12-17 用户新口径：三段各一段概述，**不再按章节罗列/列点**。
+        # 不再要求列表标记；改判不得出现「- **章节**」。
+        if any(ln.startswith("- **") for ln in md.splitlines()):
+            return False, "reply_md 仍按章节罗列（用户 2026-12-17：不要按章节罗列）"
         # **文案跟着改**（用户 2026-12-15）：自检段从「规范自检：…」改成
         # 「**质检情况：格式自检 X/Y 通过（Z%）**」+ 无序列表；而且
 

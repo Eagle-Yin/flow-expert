@@ -137,9 +137,10 @@ def main() -> int:
     flat = ["".join(s.get("text", "") for s in p) for p in paras]
     alltext = "".join(flat)
 
-    # 1 段落数：四段 + 列表项至少 6 段
-    if len(paras) < 6:
-        problems.append("段落数 %d < 6（结构被压平了）" % len(paras))
+    # 1 段落数：标题 + ✅段标 + 概述段 + ❓段标 + 概述段 + 质检情况 ≥ 4 段即可
+    #   （2026-12-17 起回复改成三段各一段概述，不再有列表项）
+    if len(paras) < 4:
+        problems.append("段落数 %d < 4（结构被压平了）" % len(paras))
     # 2 加粗生效：至少一处 style 含 bold
     has_bold = any("bold" in (s.get("style") or [])
                    for p in paras for s in p)
@@ -152,9 +153,9 @@ def main() -> int:
     for mark in ("✅", "❓"):
         if not any(ln.lstrip().startswith(mark) for ln in flat):
             problems.append("段标 %s 没有独立成段" % mark)
-    # 5 列表项独立成段（以 - 开头）
-    if not any(ln.startswith("- ") for ln in flat):
-        problems.append("没有独立成段的列表项（- 被吃了）")
+    # 5 2026-12-17 起：不再要求列表项；改判「没有按章节罗列」
+    if any(ln.startswith("- **") for ln in flat):
+        problems.append("出现按章节罗列的 - **章节**（用户 2026-12-17：不要按章节罗列）")
 
     if problems:
         print("FAIL 飞书渲染 | " + "；".join(problems[:3]))
@@ -166,4 +167,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

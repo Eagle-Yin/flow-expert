@@ -3756,7 +3756,8 @@ def p56():
     t = f.read_text(encoding="utf-8", errors="replace")
     problems = []
     for must, why in (
-        ("• **", "已完成/待澄清必须按章节分组（文档里没有 • **章节** 形式）"),
+        ("一段概述", "没写明「三段各一段概述」要求"),
+        ("不按章节罗列", "没写明「不按章节罗列」"),
         ("格式自检 a/b + 图形判据 c/d", "格式自检分项口径没写成「格式自检 a/b + 图形判据 c/d」"),
         ("定稿留痕类不进这一段", "没写明「定稿留痕类不进格式自检」"),
         ("禁用表格", "没写明「禁用表格」"),
@@ -3764,7 +3765,7 @@ def p56():
         if must not in t:
             problems.append(why)
     # 反向：不许再出现旧口径
-    for bad in ("22/24 通过（92%）", "待补：风险控制点完整"):
+    for bad in ("22/24 通过（92%）", "待补：风险控制点完整", "- **章节**"):
         if bad in t:
             problems.append("文档里还有旧口径示例：%s" % bad)
     if problems:
@@ -3829,19 +3830,10 @@ def p57():
     if md.count("**") % 2:
         problems.append("`**` 不是成对出现")
 
-    # 2 列表行行首
-    for n, ln in enumerate(md.splitlines(), 1):
-        s = ln
-        if not s.strip():
-            continue
-        if s.startswith(("**", "《", "✅", "❓", "规范自检")):
-            continue
-        if s.startswith("- "):
-            continue
-        if s.startswith("  - "):
-            continue
-        problems.append("第 %d 行不是合法列表行：%r" % (n, s[:24]))
-        break
+    # 2 2026-12-17 起回复改「三段各一段概述」，不再要求列表行；
+    #   但仍不得出现旧的「- **章节**」按章节罗列（用户明确说不要按章节罗列）。
+    if "- **" in md:
+        problems.append("出现按章节罗列的「- **章节**」（用户 2026-12-17：不要按章节罗列）")
 
     # 3 禁表格
     if "|" in md:
@@ -3853,24 +3845,19 @@ def p57():
 
     if problems:
         return False, "；".join(problems[:3])
-    return True, "符合飞书 md 子集（加粗留空格/列表行首/无表格/段间空行）"
+    return True, "符合飞书 md 子集（加粗留空格/无表格/段间空行/无按章节罗列）"
 
 
 def p58():
-    """P-58 交付回复：主题与正文标题都必须加粗；已完成必须按章节罗列。
+    """P-58 交付回复：主题与段标加粗；三段各**一段概述**（2026-12-17 用户新口径：不按章节罗列）。
 
-    用户 2026-12-14 原话：
-      「md 渲染上，主题、正文标题都应该加粗」
-      「已完成……按章节直接展示、概述，你为什么没有？」
-    两条都是**用户原始要求**，此前一直没做到：
-      · 只有章节名加了粗，标题与段标还是裸文字
-      · completed 为空时只给一句兜底话，七章内容一个字没有
-
-    本项验四件事：
-      1 首行（主题）含 **...**
-      2 两个段标（✅/❓）各自被 **...** 包住
-      3 章节行是「- **章节名**」形式（列表符号在粗体外）
-      4 已完成段至少有 3 个章节（不是一句兜底话）
+    用户 2026-12-17 飞书实测反馈：「回复内容太繁杂…按三部分如实概述即可…
+    不需要再按章节罗列。一段概述总结，增、改哪些就哪些，需澄清、确认什么就概述什么。」
+    验：
+      1 首行（主题）加粗
+      2 段标（✅/❓）与「质检情况」行都加粗
+      3 不再出现「- **章节**」按章节罗列
+      4 已完成段是**一段**非空正文（不是多行列表/按章罗列）
     """
     import importlib
     import sys as _sys
@@ -3906,27 +3893,32 @@ def p58():
         elif not any("**" in ln for ln in hit):
             problems.append("段标 %s 没加粗" % mark)
 
-    # 3 章节行形式：- **X**
-    _ch = [ln for ln in lines if ln.startswith("- **") and ln.rstrip().endswith("**")]
-    if len(_ch) < 3:
-        problems.append("加粗的章节行只有 %d 个（至少 3 个）" % len(_ch))
+    # 3 质检情况行也要加粗
+    _q = [ln for ln in lines if ln.strip().startswith(("**质检情况：", "质检情况："))]
+    if not _q:
+        problems.append("缺质检情况行")
+    elif "**" not in _q[0]:
+        problems.append("质检情况行没加粗")
 
-    # 4 已完成段不能只有一句兜底话
+    # 4 不再按章节罗列（不得出现 - **章节**）
+    if any(ln.startswith("- **") for ln in lines):
+        problems.append("仍出现「- **章节**」按章节罗列（应改成一段概述）")
+
+    # 5 已完成段只有一段正文（段标行与下一个段标之间）
     try:
         _i = next(n for n, ln in enumerate(lines) if "✅" in ln)
-        _j = next(n for n, ln in enumerate(lines) if "❓" in ln)
+        _j = next((n for n, ln in enumerate(lines) if ("❓" in ln) or ("质检情况" in ln)), len(lines))
         _body = [ln for ln in lines[_i + 1:_j] if ln.strip()]
-        if len(_body) < 3:
-            problems.append("已完成段只有 %d 行（应按章节罗列，至少 3 行）" % len(_body))
-        if any("本次已按现有数据重新产出流程文件" == ln.strip().lstrip("- ").strip()
-               for ln in _body):
-            problems.append("已完成段仍是兜底话，没有按章节罗列")
+        if len(_body) != 1:
+            problems.append("已完成段应为一段概述（实得 %d 段）" % len(_body))
+        elif len(_body[0]) < 30 or _body[0].lstrip().startswith("- "):
+            problems.append("已完成概述段不合格：%r" % _body[0][:40])
     except StopIteration:
-        problems.append("找不到 ✅/❓ 段标，无法切分")
+        problems.append("找不到 ✅ 段标，无法切分")
 
     if problems:
         return False, "；".join(problems[:3])
-    return True, "主题/段标/章节均加粗，已完成 %d 个章节行" % len(_ch)
+    return True, "主题/段标/质检情况加粗；三段各一段概述，无按章节罗列"
 
 
 def p59():
@@ -3985,22 +3977,24 @@ def p59():
     if "✅" in md:
         problems.append("已完成为空时仍显示了 ✅ 段标")
 
-    # D 自检段形态（用 A 的产物）
+    # D 质检情况段形态（用 A 的产物；2026-12-17 用户要求：一段概述，不再无序列表）
     md = _r({"completed": [{"chapter": "某章", "content": "某内容"}], "pending": []})
     _lines = md.splitlines()
     _i = next((i for i, ln in enumerate(_lines)
                if ln.strip().startswith("**质检情况：格式自检")
                or ln.strip().startswith("质检情况：格式自检")), -1)
     if _i < 0:
-        problems.append("自检段不是「质检情况：格式自检 …」开头")
+        problems.append("质检情况段不是「**质检情况：格式自检 …」开头")
     else:
-        _nxt = _lines[_i + 1] if _i + 1 < len(_lines) else ""
-        if not _nxt.lstrip().startswith("- "):
-            problems.append("自检备注下面没有无序列表项")
+        _seg = [x for x in _lines[_i:] if x.strip()]
+        if len(_seg) != 1:
+            problems.append("质检情况不是一段（实得 %d 行）" % len(_seg))
+        elif not _seg[0].lstrip().startswith("**质检情况：格式自检"):
+            problems.append("质检情况段没有加粗")
 
     if problems:
         return False, "；".join(problems[:3])
-    return True, "动态显示四种状态均正确；自检为备注+无序列表"
+    return True, "动态显示四种状态均正确；质检情况为一段概述"
 
 
 def p60():
@@ -4198,10 +4192,13 @@ def p64():
     ]})
     ENT = {"url": "https://example.com/x"}
     md = RR.render(FQ, {"completed": [], "pending": []}, ENT, "某流程")
-    if "**质检情况：逐章质检批注 2/2 章**" not in md:
+    if "**质检情况：逐章质检批注 2/2 章** 🟢" not in md:
         return False, "质检情况没有取批注结果：%r" % md.splitlines()[-3:][:1]
-    if "范围清楚" not in md or "补边界" not in md or "已覆盖" not in md:
-        return False, "批注的评价/建议没进质检情况段"
+    # 2026-12-17 用户要求：质检情况也是一段概述，不再按章罗列逐章评价/建议
+    if "范围清楚" in md or "补边界" in md or "已覆盖" in md:
+        return False, "质检情况段仍在按章罗列评价/建议（应改一段概述）"
+    if "\n- " in md:
+        return False, "质检情况段仍是列表（应改一段概述）"
     if "格式自检" in md:
         return False, "有批注结果时质检情况段仍写格式自检"
     if RR.shape_check(md, FQ):
@@ -4210,7 +4207,7 @@ def p64():
     FQ2 = dict(FQ, quality={"ran": True, "total": 2, "annotated": 1, "rows": [
         FQ["quality"]["rows"][0], dict(FQ["quality"]["rows"][1], comment_id="")]})
     md2 = RR.render(FQ2, {}, ENT, "某流程")
-    if "1/2 章" not in md2 or "🔴" not in md2 or "批注未发出" not in md2:
+    if "1/2 章" not in md2 or "🔴" not in md2 or "未发出" not in md2:
         return False, "批注未发出时没有如实报红：%r" % md2.splitlines()[-3:]
     # 回退：没有 quality_items（ran=False）→ 仍用格式自检（旧形状不丢）
     FQ3 = dict(F, quality={"ran": False, "rows": []})
@@ -4361,8 +4358,8 @@ CHECKS = {
     "P-55": ("统一验收入口可信", p55),
     "P-56": ("回复模板文档与实现同口径", p56),
     "P-57": ("回复符合飞书 md 子集", p57),
-    "P-58": ("主题与标题加粗、已完成按章节", p58),
-    "P-59": ("章节动态显示、自检备注+列表", p59),
+    "P-58": ("主题/段标加粗、三段各一段概述", p58),
+    "P-59": ("段落动态显示、质检情况一段概述", p59),
     "P-60": ("固化机制方案在位", p60),
     "P-61": ("问题清单与经验复用机制", p61),
     "P-62": ("M3.2 在线直出 want_from_model 同形", p62),
