@@ -4165,12 +4165,14 @@ def p63():
     miss = [why for src, kw, why in need if kw not in src]
     if miss:
         return False, "；".join(miss[:3])
-    _def = 'os.environ.get("PE_DOC_WANT") or "model"'
-    if _def not in fs or _def not in sp:
-        return False, "默认值不是 model（验证通过后应切 model，docx 留作显式回退）"
-    if 'want_mode == "model"' not in fs or '_want_mode != "model"' not in sp:
-        return False, "显式 PE_DOC_WANT=docx 的回退分支没保留"
-    return True, "PE_DOC_WANT=docx|model 接线完整（默认 model；显式 docx 仍可回退）"
+    # REQ-68（2026-12-17 用户定）：模板克隆为默认主链 → server/未显式给 docx 的适配器默认 "template"；
+    # 旧 feishu_sync 仍读 PE_DOC_WANT 并保留显式 model 分支（作为回退），docx 回退分支也保留。
+    _def_tpl = 'os.environ.get("PE_DOC_WANT") or "template"'
+    if _def_tpl not in sp or _def_tpl not in ad:
+        return False, "默认值不是 template（REQ-68：模板克隆为默认主链，model/docx 留作显式回退）"
+    if 'want_mode == "model"' not in fs or '_want_mode not in ("model", "template")' not in sp:
+        return False, "显式 PE_DOC_WANT=docx|model 的回退分支没保留"
+    return True, "PE_DOC_WANT=template(默认)|model|docx 接线完整（model/docx 显式回退保留）"
 
 
 def p64():
