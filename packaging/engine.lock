@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T16:13:03",
+  "generated_at": "2026-12-17T16:57:52",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -10,7 +10,7 @@
     "files": {
       ".gitignore": "ec70853b62786fa09b9635b88ceca1efcf25673db279bd6398f28a74f00a74a9",
       "CHANGELOG.md": "23fda49b5d60e61b046d89dc6fb13eec07c2c1cc119855d846efd679dc27b5c4",
-      "DEPLOY.md": "826db49bc02757b05ace9db28dcd40fe77f3db0de0e5726158f1220f84306e55",
+      "DEPLOY.md": "4f7f64b59d37b58c19878b285528421468805fd47af8a8320828171b851ba129",
       "fa_checks_a.py": "2c4e54847c9b435b08bde5a9192c19063d710e6f8cbd329bc1222e3fe793ee91",
       "fa_checks_b.py": "201530247f50968cf2890317e3db309e000a0dd18fab4358a88e22375d53f71d",
       "fa_checks_c.py": "bdeb15512f9078898c7b0985d769e2f2d48efa93e78003f9024fa63282d044c5",
@@ -22,7 +22,7 @@
       "flowgen.py": "fa99a6efa6405ebc710e63486b6b70844ead48ff03416a21dd4e4c8a1b338c68",
       "LICENSE": "37bfa2a4f12a5cc3f0c4f97f27d6463d4172c49ad043b3dff36e6b0930ae372c",
       "r15_base.py": "365f0a5ec6592b909463a018ef3d179b5abf9e304ca961245bb99440a1fe9482",
-      "README.md": "de5454796d77f57835a50d937c78eedc68275efa586ab43c81424125559b9d55",
+      "README.md": "fb4a633701e82ca0be5ad3e3c763671fe335b563f710dd894958770f5392caad",
       "requirements.txt": "98b742dd2931a748eb32e8b05980c3bcdb98f03821c84ddae925649d14590a02",
       "router15.py": "dfd5aefd3087b9b957232a1aca14d5573b1205401e8f99d6d09cf302279610d0",
       "SKILL.md": "46d8924f3ba6a6e5c048ba4bf821bc14a0602deab1efeafe59605aa391058455",
@@ -61,7 +61,7 @@
       "scripts/positioning_check.py": "71d7b2a8001066bdd2adc30469eaa84f3fe98069f366d02046c6c7bfc42f9d37",
       "scripts/qa_distill.py": "ce67d1fd110f3ee848efe4559ee1964c6e8b41cd03d2f2b0d59490f654986580",
       "scripts/qa_log.py": "dc3f6f807031c9e045456782128e632149de13191b705fa5196ab21d802026a1",
-      "scripts/quality_annotate.py": "7fa230af86320cead40dc3763c6d8a63f458bff187c8d7b124c8cf12e2717ccf",
+      "scripts/quality_annotate.py": "7cfe8a326e56f49935c87908e40f6a14f4b7186f43a6053210f9131720d99635",
       "scripts/read_online_doc.py": "18e98a9f9872abb84d07cb57f5deba8a902709289d4afd236f420dbf5aa00027",
       "scripts/render_docx.py": "221ee165885199fb87bf5f15a22e8b7fc219556d848f284805b0f5ff38f5e8dc",
       "scripts/sandbox_test.py": "79bdb340645e0705f83156b301d44745790624dca80e5e15c2ed11bc53370614",
@@ -77,6 +77,8 @@
       "scripts/sync_from_online.py": "4bec42f533de3e68073e5df1465ce4fac7964242b33ba9e24b7d05362cf4c4fa",
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",
+      "scripts/template_clone.py": "9f715a7c29786e1e36adfba6a0e627a89e3eb524973f9246c018f667b12bdb56",
+      "scripts/template_publish.py": "6998a092b99dcd1df4d728af9bf2cacebf5fcb6c20153f50053e0aacf638577f",
       "scripts/update_sheets.py": "9165a384cb6e5f8b79e481437a5ec74df3d94c500d2a4a48d0458228edbc22c0",
       "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
       "skill/references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
