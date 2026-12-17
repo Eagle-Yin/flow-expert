@@ -45,12 +45,20 @@ def main():
     version = a.version or ent.get("version") or ""
     name = "%s流程文件" % a.flow
     old = ent.get("doc_token") or ""
-    doc, url, rb = tc.build_from_template(name, a.flow)
+    inplace = bool(old) and not a.dry_run
+    if inplace:
+        # 用户 2026-12-17 23:42：一个流程始终对应一份在线文档；同流程更新=就地同一 doc（URL 不变），
+        # 只有新增流程（registry 无 doc_token）才 copy 模板新建。
+        doc, url = old, (ent.get("url") or ("https://my.feishu.cn/docx/%s" % old))
+        rb = tc.fill_document(doc, flow_name=a.flow)
+    else:
+        doc, url, rb = tc.build_from_template(name, a.flow)
     if not check_readback(rb):
-        try:
-            tc.delete_doc(doc)
-        except Exception:
-            pass
+        if not inplace:
+            try:
+                tc.delete_doc(doc)
+            except Exception:
+                pass
         print(json.dumps({"ok": False, "error": "模板副本回读校验未过", "readback": rb}, ensure_ascii=False))
         return 1
     if a.dry_run:

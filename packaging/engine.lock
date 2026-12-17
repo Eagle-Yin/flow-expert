@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T22:54:34",
+  "generated_at": "2026-12-17T23:43:02",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -79,7 +79,7 @@
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",
       "scripts/template_clone.py": "d08446821a43960afd04f0765ea8883c599b8f1931ac21dcf00797329aeda54e",
-      "scripts/template_publish.py": "5cb61078a930007505a8001c1447dba618668f851c5302f8fb337bf18ea57d08",
+      "scripts/template_publish.py": "4e65fb664254eb604050a7fbefca4e73013cdb3a8f681ce26ddf6089b179e457",
       "scripts/update_sheets.py": "9165a384cb6e5f8b79e481437a5ec74df3d94c500d2a4a48d0458228edbc22c0",
       "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
       "skill/references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
