@@ -167,8 +167,9 @@ def _doc_from_registry():
         d = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return ""
-    if isinstance(d, dict):
-        for v in d.values():
+    _flows = d.get("flows") if isinstance(d, dict) else None
+    if isinstance(_flows, dict):
+        for v in _flows.values():
             if isinstance(v, dict) and (v.get("doc") or v.get("doc_token")):
                 return v.get("doc") or v.get("doc_token")
     return ""
