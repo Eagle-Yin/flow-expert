@@ -1,5 +1,9 @@
 # -*- coding: utf-8 -*-
-"""把本地两张 xlsx 的最新内容覆盖写入已建好的飞书在线表格（不新建、链接不变）。"""
+"""[DEPRECATED 2026-12-17 M1] 把本地两张 xlsx 的最新内容覆盖写入已建好的飞书在线表格（不新建、链接不变）。
+
+已废弃：online-first 后数据根 xlsx 不再是权威（在线文档/在线表为准），
+一次性覆盖脚本退出主链，保留仅供排障对照；新能力走 deliver / doc_publish。
+"""
 import os as _os_boot, sys as _sys_boot
 _d = _os_boot.path.dirname(_os_boot.path.abspath(__file__))
 if _d not in _sys_boot.path: _sys_boot.path.insert(0, _d)

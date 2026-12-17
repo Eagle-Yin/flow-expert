@@ -4224,6 +4224,55 @@ def p64():
     return True, "质检情况取批注结果（2/2 🟢；1/2 🔴 且写明未发出）；无批注回退格式自检"
 
 
+def p65():
+    """P-65 M1 assets 单份化：仓库 common/app/assets 是唯一源，数据根 assets 是运行时副本（可删重建）。"""
+    import subprocess as _sp
+    import tempfile as _tf
+    tmp = Path(_tf.mkdtemp(prefix="assets-rt-"))
+    try:
+        code = ("import sys,json;sys.path.insert(0,%r);"
+                "import _paths;"
+                "p=_paths.assets_dir();"
+                "print(json.dumps({'dir':str(p),'files':sorted(x.name for x in p.glob('*.xlsx'))}))"
+                % str(ROOT / "common" / "app" / "scripts"))
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+               "DATA_ROOT": str(tmp), "PLUGIN_DATA": str(tmp)}
+        env.pop("PYTHONPATH", None)
+        r = _sp.run([PY, "-X", "utf8", "-c", code], capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", env=env, timeout=60)
+        try:
+            j = json.loads((r.stdout or "").strip().splitlines()[-1])
+        except Exception:
+            return False, "assets_dir 调用失败：%s" % ((r.stdout or "") + (r.stderr or ""))[-120:]
+        if Path(j["dir"]).resolve() != (tmp / "assets").resolve():
+            return False, "运行时副本没建在数据根：%s" % j["dir"]
+        src = ROOT / "common" / "app" / "assets"
+        for f in src.glob("*.xlsx"):
+            b = tmp / "assets" / f.name
+            if not b.exists() or b.read_bytes() != f.read_bytes():
+                return False, "运行时副本与仓库源不一致：%s" % f.name
+        # 删掉副本 → 再调 assets_dir → 必须自动从仓库重建（可删可重建）
+        (tmp / "assets" / "流程文件模版.xlsx").unlink()
+        r2 = _sp.run([PY, "-X", "utf8", "-c", code], capture_output=True, text=True,
+                     encoding="utf-8", errors="replace", env=env, timeout=60)
+        rebuilt = tmp / "assets" / "流程文件模版.xlsx"
+        if r2.returncode != 0 or not rebuilt.exists():
+            return False, "数据根副本删后没自动重建"
+        if rebuilt.read_bytes() != (src / "流程文件模版.xlsx").read_bytes():
+            return False, "重建的副本与仓库源不一致"
+        # 一次性脚本已标 DEPRECATED（不删：P-53 要求可 import）
+        sc = ROOT / "common" / "app" / "scripts"
+        for n in ("update_sheets.py", "fix_support_template.py",
+                  "support_version_append.py", "sync_from_online.py"):
+            t = (sc / n).read_text(encoding="utf-8", errors="replace")
+            head = t.split('"""')[1][:200] if '"""' in t else ""
+            if "DEPRECATED" not in head:
+                return False, "%s 未标 DEPRECATED" % n
+        return True, "仓库=唯一源、数据根 assets 副本可删重建；4 个一次性脚本已标 DEPRECATED"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -4289,6 +4338,7 @@ CHECKS = {
     "P-62": ("M3.2 在线直出 want_from_model 同形", p62),
     "P-63": ("M3.2.2 PE_DOC_WANT 开关接线", p63),
     "P-64": ("M4 质检情况取批注结果", p64),
+    "P-65": ("M1 assets 单份化（运行时副本可删重建）", p65),
 }
 
 def main() -> int:

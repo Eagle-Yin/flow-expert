@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
 
 # 默认数据根 = 脚本所在目录的父目录（PKG）。flow-doc 源与 flow-expert 包里，
 # data/figures/rendered/spec/assets 的公共父目录都是它。
@@ -62,3 +63,29 @@ def data_dir(name: str) -> Path:
     """数据子目录的绝对路径（相对数据根）。"""
     name = (name or "").strip("/\\")
     return _DATA_ROOT / name
+
+
+def assets_dir(ensure: bool = True) -> Path:
+    """资产（模板 xlsx）：仓库 common/app/assets 是唯一源；数据根 assets/ 是运行时副本。
+
+    M1（2026-12-17）assets 单份化：数据根副本可删可重建，不再手工维护。
+    ensure=True（默认）时：副本缺文件或与仓库源字节不同 → 从仓库复制。
+    """
+    src = PKG / "assets"
+    dst = _DATA_ROOT / "assets"
+    if dst == src:
+        return src
+    if ensure:
+        try:
+            todo = []
+            for f in src.glob("*.xlsx"):
+                t = dst / f.name
+                if (not t.exists()) or t.read_bytes() != f.read_bytes():
+                    todo.append(f)
+            if todo:
+                dst.mkdir(parents=True, exist_ok=True)
+                for f in todo:
+                    shutil.copy2(f, dst / f.name)
+        except Exception:
+            pass
+    return dst if dst.exists() else src

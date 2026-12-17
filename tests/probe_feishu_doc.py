@@ -149,7 +149,11 @@ def _expected_multi() -> int | None:
     """
     try:
         from openpyxl import load_workbook
-        wb = load_workbook(DEPLOY / "assets" / "流程文件模版.xlsx", data_only=True)
+        wbp = DEPLOY / "assets" / "流程文件模版.xlsx"
+        if not wbp.exists():
+            # 数据根 assets 是运行时副本（M1 起可删重建）→ 副本缺失回退仓库唯一源
+            wbp = ROOT / "common" / "app" / "assets" / "流程文件模版.xlsx"
+        wb = load_workbook(wbp, data_only=True)
         n = 0
         for sn in ("流程角色职责", "L5活动说明", "流程绩效指标"):
             ws = wb[sn]

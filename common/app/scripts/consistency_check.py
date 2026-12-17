@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """一致性校验（阶段二 R2，2026-12-17 用户实测问题后新增）。
 
@@ -40,8 +40,23 @@ def _root(arg: str) -> Path:
     return Path.cwd()
 
 
+def _asset(root: Path, name: str) -> Path:
+    """资产文件：数据根运行时副本优先；副本缺失（可删重建）→ 回退仓库唯一源 / 自动重建。"""
+    p = root / "assets" / name
+    if p.exists():
+        return p
+    try:
+        from _paths import assets_dir
+        q = assets_dir() / name
+        if q.exists():
+            return q
+    except Exception:
+        pass
+    return p
+
+
 def _l5_codes(root: Path) -> list[str]:
-    p = root / "assets" / "流程文件模版.xlsx"
+    p = _asset(root, "流程文件模版.xlsx")
     w = load_workbook(p, data_only=True)
     s = w["L5活动说明"]
     out = []
@@ -53,7 +68,7 @@ def _l5_codes(root: Path) -> list[str]:
 
 
 def _l6_codes(root: Path) -> list[str]:
-    p = root / "assets" / "流程支撑文件.xlsx"
+    p = _asset(root, "流程支撑文件.xlsx")
     w = load_workbook(p, data_only=True)
     s = w["2、L6清单"]
     out = []
