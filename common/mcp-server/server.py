@@ -1322,6 +1322,25 @@ def deliver(
                 "hint": "按 issues 修数据后再试：KCP 编号须在 L5 活动内；L6 的 L5编号要覆盖全部 L5；流程图活动节点须与 L5 活动一致。",
                 "checks": ccd.get("checks"), "issues": ccd.get("issues"), "steps": steps}
 
+    # 2.6) 在线模型一致性（M3.1 online-first）：registry 有 doc 时以在线为准
+    try:
+        import json as _json2
+        _dr = os.environ.get("PLUGIN_DATA") or os.environ.get("DATA_ROOT") or str(Path.home() / ".dsh" / "im" / "process-expert-run")
+        _rj = _json2.loads((Path(_dr) / "data" / "registry.json").read_text(encoding="utf-8"))
+        _flows = _rj.get("flows") or {}
+        _has_doc = any(isinstance(v, dict) and (v.get("doc_token") or v.get("doc")) for v in _flows.values())
+    except Exception:
+        _has_doc = False
+    if _has_doc:
+        cc2 = _run(_app_script("consistency_online.py"), [], cwd=APP)
+        cc2d = cc2.get("data") if isinstance(cc2.get("data"), dict) else {}
+        ok_c2 = bool(cc2.get("ok")) and cc2d.get("ok") is True
+        steps.append({"step": "consistency_online", "ok": ok_c2})
+        if not ok_c2:
+            return {"ok": False, "stage": "consistency_online",
+                    "reason": "；".join(str(x) for x in (cc2d.get("issues") or [])[:3]) or str(cc2d.get("error") or "在线一致性校验未通过"),
+                    "issues": cc2d.get("issues"), "steps": steps}
+
     # 3) 图位：规范图 3.2-<流程>.png 必须就位
     fs = figure_status(flow=name)
     ok_f = bool(fs.get("ok")) and fs.get("bound") is True
