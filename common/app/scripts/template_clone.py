@@ -440,6 +440,8 @@ def readback(doc):
             tabs.append({"rows": rs, "cols": cs, "widths": w})
     return {"root_children": len(ch),
             "headings": [btext(B[c]) for c in ch if B[c].get("block_type") in (3, 4)],
+            "h1": sum(1 for c in ch if B[c].get("block_type") == 3),
+            "h2": sum(1 for c in ch if B[c].get("block_type") == 4),
             "tables": tabs,
             "images": sum(1 for c in ch if B[c].get("block_type") == 27),
             "boards": sum(1 for c in ch if B[c].get("block_type") == 43),

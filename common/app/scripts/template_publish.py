@@ -68,6 +68,11 @@ def main():
     fd = json.loads(fdp.read_text(encoding="utf-8")) if fdp.exists() else {}
     fd[a.flow] = {"doc": doc, "url": url, "title": name, "version": version, "updated": now}
     fdp.write_text(json.dumps(fd, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 形态事实（format 自检）以模板回读为准：H1×7 / 表 6 / 图 1（旧本地 docx 计数已不代表在线文档）
+    (ddir / "template_last_publish.json").write_text(json.dumps(
+        {"flow": a.flow, "doc_token": doc, "updated": now,
+         "format": {"heads": rb.get("h1"), "tables": len(rb.get("tables") or []), "images": rb.get("images")}},
+        ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"ok": True, "doc_token": doc, "url": url, "mode": "template-clone",
                       "old_doc_token": old, "version": version, "updated": now, "readback": rb},
                      ensure_ascii=False))

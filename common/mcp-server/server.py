@@ -1039,9 +1039,22 @@ def _measure_facts() -> dict:
     # 所以这里量的就是这三样；量不到就留 None，渲染端会略过而不编数字。
     fmt = {"heads": None, "tables": None, "images": None}
     try:
+        # REQ-68 模板克隆：在线文档 = copy 模板 + 填内容（不出本地 docx）→ 形态事实以模板克隆回读为准
+        # （旧本地 output/*.docx 是自造格式旧稿：4 张表，不代表在线文档的 6 张模板表）
+        _tsp = DATA / "template_last_publish.json"
+        if _tsp.exists():
+            _ts = json.loads(_tsp.read_text(encoding="utf-8"))
+            _regf = read_registry(DAPP) if read_registry else {}
+            _entf = ((_regf.get("flows") or {}).get(_ts.get("flow") or "") or {})
+            if _ts.get("doc_token") and _ts.get("doc_token") == (_entf.get("doc_token") or ""):
+                _tf = _ts.get("format") or {}
+                fmt = {"heads": _tf.get("heads"), "tables": _tf.get("tables"), "images": _tf.get("images")}
+    except Exception:
+        fmt = {"heads": None, "tables": None, "images": None}
+    try:
         # 产出 docx 的规范路径与 doc_build 一致：DATA/output/<流程名>流程文件.docx
         _dx = DATA / "output" / ("%s流程文件.docx" % _flow_name(""))
-        if _dx.exists():
+        if fmt.get("tables") is None and _dx.exists():
             from docx import Document as _Doc
             _d = _Doc(str(_dx))
             _h1 = sum(1 for p in _d.paragraphs
