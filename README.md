@@ -168,5 +168,3 @@ python packaging/build_skill_zip.py --check   # 校验 zip 结构（YAML 头 / r
 
 MIT，见 [`LICENSE`](LICENSE)。
 
-
-引用：`common/app/scripts/__p22_nope.py`
