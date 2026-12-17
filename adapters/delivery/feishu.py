@@ -60,6 +60,28 @@ class Feishu:
         return self.app
 
     def publish(self, docx: str, flow: str, version: str = "", rebind: bool = False) -> dict:
+        # REQ-68 模板克隆主链（2026-12-17 用户定）：发布 = copy wiki《流程文件模版》→ 只填内容。
+        # PE_DOC_WANT=template（默认）且未给 docx → 走 template_publish.py；=model 才回到旧 feishu_sync 路。
+        _mode = (os.environ.get("PE_DOC_WANT") or "template").strip().lower()
+        if not docx and _mode == "template":
+            ts = self.root / "common" / "app" / "scripts" / "template_publish.py"
+            if ts.exists():
+                targs = ["--flow", flow] + (["--version", version] if version else [])
+                rc2, out2, err2 = _run(ts, targs, cwd=ts.parent.parent)
+                payload2 = {}
+                for line in reversed((out2 or "").strip().splitlines()):
+                    line = line.strip()
+                    if line.startswith("{") and line.endswith("}"):
+                        try:
+                            payload2 = json.loads(line)
+                            break
+                        except Exception:
+                            continue
+                if rc2 == 0 and payload2.get("ok"):
+                    payload2["backend"] = self.name
+                    return payload2
+                return {"ok": False, "backend": self.name, "stage": "template",
+                        "error": "模板克隆发布失败：" + ((payload2.get("error") or err2 or out2 or "")[:300])}
         script = self._script()
         if not script.exists():
             return {"ok": False,

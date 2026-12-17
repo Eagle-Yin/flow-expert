@@ -579,8 +579,8 @@ def doc_publish(
     flow = _flow_name(flow)
     version = _flow_version(version)
 
-    _want_mode = (os.environ.get("PE_DOC_WANT") or "model").strip().lower()
-    if not docx and _want_mode != "model":
+    _want_mode = (os.environ.get("PE_DOC_WANT") or "template").strip().lower()
+    if not docx and _want_mode not in ("model", "template"):
         tmp = DATA / "output" / ".build" / ("%s流程文件.docx" % flow)
         tmp.parent.mkdir(parents=True, exist_ok=True)
         built = _run(_app_script("render_docx.py"), ["-o", str(tmp)], cwd=APP)

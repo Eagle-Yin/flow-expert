@@ -96,7 +96,8 @@ def annotate(tk, doc, items, st, p):
     seen = set()
     for c in st.get("comments") or []:
         t = str(c.get("text") or "").strip()
-        if t:
+        # 幂等只在「同一份文档」内生效：模板克隆发布后 doc_token 变新，新文档必须重新发批注
+        if t and str(c.get("doc") or "") == doc:
             seen.add(t)
     for it in items:
         chapter = str(it.get("chapter") or "").strip()
