@@ -4329,6 +4329,19 @@ def p67():
     return True, "selftest PASS；数据根基线 %d 份；diff/list 命令在位" % n
 
 
+def p68():
+    """P-68 教训闸 lessons_guard（REQ-69）：T1–T8 教训 → 可机算闸（G1..G6）。"""
+    import subprocess as _sp
+    lg = ROOT / "packaging" / "lessons_guard.py"
+    if not lg.exists():
+        return False, "缺 packaging/lessons_guard.py"
+    r = _sp.run([PY, "-X", "utf8", str(lg)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    out = (r.stdout or "") + (r.stderr or "")
+    if r.returncode != 0 or "LESSONS PASS 6 / FAIL 0" not in out:
+        return False, "lessons_guard 未过：%s" % out[-160:]
+    return True, "lessons_guard G1..G6 全过（LESSONS PASS 6 / FAIL 0）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -4397,6 +4410,7 @@ CHECKS = {
     "P-65": ("M1 assets 单份化（运行时副本可删重建）", p65),
     "P-66": ("质检批注幂等（重复不重发、改了才追评）", p66),
     "P-67": ("定版基线工具（REQ-63：快照/比对/变异必红）", p67),
+    "P-68": ("教训闸 lessons_guard（REQ-69 T1–T8→闸）", p68),
 }
 
 def main() -> int:
