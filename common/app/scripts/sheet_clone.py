@@ -44,6 +44,12 @@ def fill_support(token):
     from openpyxl.utils import get_column_letter as gl
     t = sft.tabs(token)
     out = {}
+    # 模板的合并只发生在「单列、上下连续同值成组」的列（文件说明 A；BI B/C/D…；L6 A/B/C）
+    # → 记下这些列，按我们的数据重算同值组（结构规则来自模板，不再用 xlsx 的合并区乱盖）
+    tmpl_mcols = {}
+    for _nm, _s in t.items():
+        tmpl_mcols[_nm] = sorted({m["start_column_index"] for m in (_s.get("merges") or [])
+                                   if m.get("start_column_index") == m.get("end_column_index")})
     for tab in TABS:
         sid = t[tab]["sheet_id"]
         ws = _xlsx_rows(tab)
@@ -73,9 +79,24 @@ def fill_support(token):
             vr.append({"range": "%s!A%d:%s%d" % (sid, clear_from, gl(ncol), old_ne),
                        "values": [[""] * ncol for _ in range(old_ne - clear_from + 1)]})
         sft.put(token, [(x["range"], x["values"]) for x in vr])
-        # 合并按 xlsx 分组重建
-        for rg in ws.merged_cells.ranges:
-            sft.merge(token, "%s!%s" % (sid, str(rg)))
+        # 合并：按模板规则（同列连续同值/空白延续成组）对我们的数据重算
+        n = len(want)
+        for c in tmpl_mcols.get(tab, []):
+            i = 1 if tab != "文件说明" else 1
+            while i < n:
+                v = str(want[i][c] if c < len(want[i]) else "").strip()
+                if not v:
+                    i += 1
+                    continue
+                j = i + 1
+                while j < n:
+                    w = str(want[j][c] if c < len(want[j]) else "").strip()
+                    if w and w != v:
+                        break
+                    j += 1
+                if j - 1 > i:
+                    sft.merge(token, "%s!%s%d:%s%d" % (sid, gl(c + 1), i + 1, gl(c + 1), j))
+                i = j
         out[tab] = {"rows": len(want), "old_nonempty": old_ne}
     return readback(token, out)
 
