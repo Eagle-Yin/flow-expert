@@ -1041,10 +1041,11 @@ def _measure_facts() -> dict:
     try:
         # REQ-68 模板克隆：在线文档 = copy 模板 + 填内容（不出本地 docx）→ 形态事实以模板克隆回读为准
         # （旧本地 output/*.docx 是自造格式旧稿：4 张表，不代表在线文档的 6 张模板表）
-        _tsp = DATA / "template_last_publish.json"
+        _tsp = DATA / "data" / "template_last_publish.json"
         if _tsp.exists():
             _ts = json.loads(_tsp.read_text(encoding="utf-8"))
-            _regf = read_registry(DAPP) if read_registry else {}
+            _rp = DATA / "data" / "registry.json"
+            _regf = json.loads(_rp.read_text(encoding="utf-8")) if _rp.exists() else {}
             _entf = ((_regf.get("flows") or {}).get(_ts.get("flow") or "") or {})
             if _ts.get("doc_token") and _ts.get("doc_token") == (_entf.get("doc_token") or ""):
                 _tf = _ts.get("format") or {}
