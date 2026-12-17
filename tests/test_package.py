@@ -4168,10 +4168,53 @@ def p63():
     miss = [why for src, kw, why in need if kw not in src]
     if miss:
         return False, "；".join(miss[:3])
-    _def = 'os.environ.get("PE_DOC_WANT") or "docx"'
+    _def = 'os.environ.get("PE_DOC_WANT") or "model"'
     if _def not in fs or _def not in sp:
-        return False, "默认值不是 docx（旧链 fallback 没保留）"
-    return True, "PE_DOC_WANT=docx|model 接线完整（默认 docx；model 走 want_from_model）"
+        return False, "默认值不是 model（验证通过后应切 model，docx 留作显式回退）"
+    if 'want_mode == "model"' not in fs or '_want_mode != "model"' not in sp:
+        return False, "显式 PE_DOC_WANT=docx 的回退分支没保留"
+    return True, "PE_DOC_WANT=docx|model 接线完整（默认 model；显式 docx 仍可回退）"
+
+
+def p64():
+    """P-64 M4 质检情况取【批注结果】：有批注报批注（与批注一致），没发出如实 🔴；无批注回退格式自检。"""
+    _mcp = str(ROOT / "common" / "mcp-server")
+    if _mcp not in sys.path:
+        sys.path.insert(0, _mcp)
+    try:
+        import importlib
+        RR = importlib.import_module("reply_render")
+    except Exception as e:
+        return False, "载入 reply_render 失败：%s" % str(e)[:60]
+    F = {"spec": {"ran": True, "total": 24, "passed": 24, "fails": []},
+         "figure": {"ran": True, "pass": 51, "fail": 0},
+         "format": {"heads": 7, "tables": 4, "images": 1}}
+    FQ = dict(F, quality={"ran": True, "total": 2, "annotated": 2, "rows": [
+        {"chapter": "1、业务定义与适用范围", "evaluation": "范围清楚", "suggestion": "补边界", "comment_id": "c1", "solved": False},
+        {"chapter": "2、关键风险控制点", "evaluation": "已覆盖", "suggestion": "", "comment_id": "c2", "solved": False},
+    ]})
+    ENT = {"url": "https://example.com/x"}
+    md = RR.render(FQ, {"completed": [], "pending": []}, ENT, "某流程")
+    if "**质检情况：逐章质检批注 2/2 章**" not in md:
+        return False, "质检情况没有取批注结果：%r" % md.splitlines()[-3:][:1]
+    if "范围清楚" not in md or "补边界" not in md or "已覆盖" not in md:
+        return False, "批注的评价/建议没进质检情况段"
+    if "格式自检" in md:
+        return False, "有批注结果时质检情况段仍写格式自检"
+    if RR.shape_check(md, FQ):
+        return False, "取批注结果的回复形状不合格：%s" % RR.shape_check(md, FQ)[:1]
+    # 反向：有一条没发出 → 必须 🔴 且写明未发出，不能谎报全绿
+    FQ2 = dict(FQ, quality={"ran": True, "total": 2, "annotated": 1, "rows": [
+        FQ["quality"]["rows"][0], dict(FQ["quality"]["rows"][1], comment_id="")]})
+    md2 = RR.render(FQ2, {}, ENT, "某流程")
+    if "1/2 章" not in md2 or "🔴" not in md2 or "批注未发出" not in md2:
+        return False, "批注未发出时没有如实报红：%r" % md2.splitlines()[-3:]
+    # 回退：没有 quality_items（ran=False）→ 仍用格式自检（旧形状不丢）
+    FQ3 = dict(F, quality={"ran": False, "rows": []})
+    md3 = RR.render(FQ3, {}, ENT, "某流程")
+    if "**质检情况：格式自检" not in md3:
+        return False, "无批注时没有回退格式自检"
+    return True, "质检情况取批注结果（2/2 🟢；1/2 🔴 且写明未发出）；无批注回退格式自检"
 
 
 CHECKS = {
@@ -4238,6 +4281,7 @@ CHECKS = {
     "P-61": ("问题清单与经验复用机制", p61),
     "P-62": ("M3.2 在线直出 want_from_model 同形", p62),
     "P-63": ("M3.2.2 PE_DOC_WANT 开关接线", p63),
+    "P-64": ("M4 质检情况取批注结果", p64),
 }
 
 def main() -> int:

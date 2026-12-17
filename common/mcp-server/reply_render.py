@@ -191,6 +191,30 @@ def _collect_pending(raw):
     return [(ch, bucket[ch]) for ch in order if bucket.get(ch)]
 
 
+def _quality_line(q: dict) -> str:
+    """④ 质检情况（M4）—— **取批注结果**：逐章质检评价已作为飞书批注发到在线文档。
+
+    数字只来自冻结事实 facts["quality"]（批注 state 里的 comment_id 才算发出），
+    没发出的章节明写「批注未发出」；不编造。形态同自检段：一行备注 + 无序列表。
+    """
+    rows = q.get("rows") or []
+    total = int(q.get("total") or len(rows))
+    ok = int(q.get("annotated") or 0)
+    icon = "🟢" if (total > 0 and ok == total) else "🔴"
+    lines = ["**质检情况：逐章质检批注 %d/%d 章** %s" % (ok, total, icon)]
+    for r in rows:
+        ch = _as_text(r.get("chapter"))
+        ev = _as_text(r.get("evaluation")).replace("\n", " ")
+        sg = _as_text(r.get("suggestion")).replace("\n", " ")
+        t = "- **%s**：%s" % (ch, ev) if ev else "- **%s**" % ch
+        if sg:
+            t += "；建议：%s" % sg
+        if not r.get("comment_id"):
+            t += "（批注未发出）"
+        lines.append(t)
+    return "\n".join(lines)
+
+
 def _selfcheck_line(facts: dict) -> str:
     """④ 格式自检 —— **只针对格式、文件数量等，不针对具体内容**。
 
@@ -204,6 +228,11 @@ def _selfcheck_line(facts: dict) -> str:
 
     铁律：任一子检查**未执行** → 明确报「未跑」并判不合格，**绝不**给百分比。
     """
+    # M4：有批注结果时，「质检情况」取批注结果；没有逐章质检批注（quality_items）才回退格式自检。
+    q = facts.get("quality") or {}
+    if q.get("ran") and (q.get("rows") or []):
+        return _quality_line(q)
+
     spec = facts.get("spec") or {}
     fig = facts.get("figure") or {}
     fmt = facts.get("format") or {}
@@ -304,8 +333,8 @@ def shape_check(md: str, facts: dict | None = None) -> list[str]:
     # 没有完成/修改内容，对应的章节连段标都不显示。
     # 所以不能再要求两个段标都在 —— 否则「内容为空」这种合法状态会被判红。
     # 仍要求：**至少有一段有内容**，且自检段必须在（它永远有）。
-    if SEC_SELFCHECK not in md:
-        issues.append("S1 缺自检段：%s" % SEC_SELFCHECK)
+    if "**质检情况：" not in md:
+        issues.append("S1 缺质检情况段：**质检情况：")
     # **两段都空是合法状态**：用户 2026-12-15 要求「没有完成/修改内容，
     # 对应的章节就不需要显示」——那么「既没改动、也没待澄清」时两段都不显示，
     # 只剩标题与自检，这是对的，不该判红。

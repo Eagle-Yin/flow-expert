@@ -595,7 +595,7 @@ def main():
     flow_short = flow[:-2] if flow.endswith("流程") else flow   # 命名用流程名（不带「流程」二字，与场景/支撑表名一致）
     title = a.title or (flow_short + "流程文件")
     version = a.version or dc.get("doc_version") or "V1.0"
-    want_mode = (os.environ.get("PE_DOC_WANT") or "docx").strip().lower()
+    want_mode = (os.environ.get("PE_DOC_WANT") or "model").strip().lower()
     reg = load_reg()
     ent = reg.get(flow)
 

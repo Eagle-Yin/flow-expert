@@ -579,7 +579,7 @@ def doc_publish(
     flow = _flow_name(flow)
     version = _flow_version(version)
 
-    _want_mode = (os.environ.get("PE_DOC_WANT") or "docx").strip().lower()
+    _want_mode = (os.environ.get("PE_DOC_WANT") or "model").strip().lower()
     if not docx and _want_mode != "model":
         tmp = DATA / "output" / ".build" / ("%s流程文件.docx" % flow)
         tmp.parent.mkdir(parents=True, exist_ok=True)
@@ -604,7 +604,7 @@ def doc_publish(
             return {"ok": False, "error": "出稿脚本返回成功但没有产出文件",
                     "docx": docx, "build": built}
     # M3.2 在线直出：PE_DOC_WANT=model 且调用方没给 docx → 不出本地 docx，
-    # 由 feishu 后端读在线模型 + 数据模型直接生成 want（feishu_sync --docx 留空）。
+    # 由在线文档后端读在线模型 + 数据模型直接生成 want（后端调用不传 --docx）。
 
     if not backend:
         reg = read_registry(DAPP) if read_registry else {"flows": {}}
@@ -955,6 +955,46 @@ def _note_texts(flow: str) -> list[str]:
 FACTS = DAPP / "data" / "delivery_facts.json"
 
 
+def _quality_facts() -> dict:
+    """M4：质检情况取【批注结果】——读 data/quality_items.json + data/quality_comments.json。
+
+    只有 state 里真有 comment_id（飞书批注已发出）才算「已批注」；
+    evaluation/suggestion 取本次 quality_items（逐章质检评价）。没有 items → ran=False（回退格式自检）。
+    """
+    qip = DATA / "data" / "quality_items.json"
+    qcp = DATA / "data" / "quality_comments.json"
+    items = []
+    try:
+        if qip.exists():
+            d = json.loads(qip.read_text(encoding="utf-8"))
+            if isinstance(d, list):
+                items = [x for x in d if isinstance(x, dict) and str(x.get("chapter") or "").strip()]
+    except Exception:
+        items = []
+    by_ch = {}
+    try:
+        if qcp.exists():
+            st = json.loads(qcp.read_text(encoding="utf-8"))
+            for c in st.get("comments") or []:
+                ch = str(c.get("chapter") or "").strip()
+                if ch and c.get("comment_id"):
+                    by_ch[ch] = c
+    except Exception:
+        by_ch = {}
+    rows = []
+    for it in items:
+        ch = str(it.get("chapter") or "").strip()
+        c = by_ch.get(ch) or {}
+        rows.append({"chapter": ch,
+                     "evaluation": str(it.get("evaluation") or "").strip(),
+                     "suggestion": str(it.get("suggestion") or "").strip(),
+                     "comment_id": str(c.get("comment_id") or ""),
+                     "solved": bool(c.get("solved"))})
+    done = sum(1 for r in rows if r["comment_id"])
+    return {"ran": bool(rows), "total": len(rows), "annotated": done, "rows": rows,
+            "source": "quality_comments.json"}
+
+
 def _measure_facts() -> dict:
     """**执行一次**测量并返回事实（只在 publish/freeze 时调用，渲染时绝不调用）。"""
     spec = {"ran": False, "total": 0, "passed": 0, "fails": []}
@@ -1013,7 +1053,7 @@ def _measure_facts() -> dict:
     except Exception:
         pass
 
-    return {"spec": spec, "figure": figure, "format": fmt,
+    return {"spec": spec, "figure": figure, "format": fmt, "quality": _quality_facts(),
             "sources": {"spec_check": "spec_check.py", "flowaudit": "flowaudit.py",
                         "engine": _engine_version()}}
 
@@ -1382,6 +1422,20 @@ def deliver(
                 r["quality_comments"] = {"ok": bool(_qa.get("ok")), "created": _qad.get("created") or [], "failed": _qad.get("failed") or []}
     except Exception as _e3:
         r["quality_comments"] = {"ok": False, "error": str(_e3)[:160]}
+
+    # M4：「质检情况」段取批注结果 —— 批注发出后重冻事实并重渲染回复
+    # （渲染只读冻结事实；不带批注结果的那次 reply_md 作废）。
+    if r.get("ok") and isinstance(r.get("quality_comments"), dict):
+        try:
+            _fr2 = freeze_facts(name)
+            if _fr2.get("ok"):
+                _md2, _meta2 = _render_reply_md(name)
+                r["reply_md"] = _md2
+                r["reply_md_sha256"] = hashlib.sha256(_md2.encode("utf-8")).hexdigest()
+                r["must_send_verbatim"] = True
+                r["shape_issues"] = _meta2.get("shape_issues") or []
+        except Exception as _e4:
+            r["quality_reply_error"] = str(_e4)[:160]
 
     r["steps"] = steps
     r["advisories"] = advisories

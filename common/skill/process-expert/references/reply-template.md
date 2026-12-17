@@ -26,6 +26,9 @@
 - 标题常量：`SEC_DONE`（新增／修改内容）、`SEC_PENDING`（需澄清／确认内容）、`SEC_SELFCHECK`（质检情况）。
 - 旧四段（✅ 本次完成／修改 · ❓ 待澄清／确认 · 备注：格式自检 …）**已被本版取代**。
 - 程序输出的数字只能来自 `reply_render` 的 `_selfcheck_line`，模型禁止自估。
+- **M4（2026-12-17）**：「质检情况」段优先取**批注结果**（冻结事实 `facts["quality"]` ← `data/quality_items.json` + `data/quality_comments.json` 的 comment_id）：
+  `**质检情况：逐章质检批注 a/b 章** 🟢/🔴` + 每章一条无序列表（章节：质检评价；建议：修改建议）；没发出的章明写「批注未发出」并判 🔴。
+  只有没有逐章质检批注（无 quality_items）时才回退旧的「格式自检 a/b 通过（c%）」形态。
 
 ## 平台 markdown 语法规则（飞书卡片）
 飞书卡片用 `tag: markdown` 元素渲染，支持 md 子集，三条硬规则：
