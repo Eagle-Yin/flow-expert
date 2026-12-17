@@ -194,12 +194,38 @@ def _sweep_cells(doc):
         kids = list(b.get("children") or [])
         if len(kids) <= 1:
             continue
-        full = "".join(btext(B.get(k, {})) for k in kids)
+        # 多个子块 = 原来的多段 → 合并进首块时用换行连接（保住"多段落"，D-12b），空块不参与
+        full = "\n".join(t for t in (btext(B.get(k, {})) for k in kids) if t.strip())
         set_text(doc, kids[0], full)
         for i in range(len(kids) - 1, 0, -1):
             sft.api("/docx/v1/documents/%s/blocks/%s/children/batch_delete" % (doc, bid),
                     token=sft.tok(), method="DELETE", data={"start_index": i, "end_index": i + 1})
         n += 1
+    return n
+
+
+def _split_multiline(doc):
+    """收尾：单子块但文本含换行的表格单元格 → 按行拆成多个段落子块（保住「多段落/换行」D-12b），
+    不产生空段。返回新增的段落块数。"""
+    B = byid(blocks(doc))
+    n = 0
+    for bid, b in B.items():
+        if b.get("block_type") != 32:
+            continue
+        kids = list(b.get("children") or [])
+        if len(kids) != 1:
+            continue
+        txt = btext(B.get(kids[0], {}))
+        if "\n" not in txt:
+            continue
+        lines = txt.split("\n")
+        set_text(doc, kids[0], lines[0])
+        rest = [{"block_type": 2, "text": {"elements": [{"text_run": {"content": ln}}]}}
+                for ln in lines[1:] if ln.strip()]
+        if rest:
+            sft.api("/docx/v1/documents/%s/blocks/%s/children" % (doc, bid), token=sft.tok(), method="POST",
+                    data={"children": rest})
+            n += len(rest)
     return n
 
 
@@ -475,6 +501,7 @@ def fill_document(doc, flow_name=""):
                 break
     _t.sleep(0.4)
     _sweep_cells(doc)
+    _split_multiline(doc)
     return readback(doc)
 
 
@@ -489,10 +516,15 @@ def readback(doc):
             tabs.append({"rows": rs, "cols": cs, "widths": w})
     _etb = sum(1 for b in B.values() if b.get("block_type") == 2 and not btext(b).strip())
     _mcc = 0
+    _bcp = 0
     for b in B.values():
         if b.get("block_type") == 32:
-            if len(b.get("children") or []) > 1:
+            _kids = b.get("children") or []
+            if len(_kids) > 1:
                 _mcc += 1
+            _ts = [btext(B.get(k, {})) for k in _kids]
+            if any(not t.strip() for t in _ts) and any(t.strip() for t in _ts):
+                _bcp += 1
     return {"root_children": len(ch),
             "headings": [btext(B[c]) for c in ch if B[c].get("block_type") in (3, 4)],
             "h1": sum(1 for c in ch if B[c].get("block_type") == 3),
@@ -501,7 +533,7 @@ def readback(doc):
             "images": sum(1 for c in ch if B[c].get("block_type") == 27),
             "boards": sum(1 for c in ch if B[c].get("block_type") == 43),
             "template_note_left": any("模板说明" in btext(B[c]) for c in ch),
-            "empty_text_blocks": _etb, "multi_child_cells": _mcc}
+            "empty_text_blocks": _etb, "multi_child_cells": _mcc, "cells_with_blank_para": _bcp}
 
 
 def build_from_template(name, flow_name=""):
