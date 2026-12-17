@@ -1,10 +1,10 @@
-# pelint-flow · 流程图设计与机算审图（51 条判据）
+# pelint-flow · 流程图设计与机算审图（53 条判据）
 
 给企业流程文件里的「流程设计图」用的一套**可机算**规范与审图器：规范说清图该长什么样，审图器把每一条变成能跑出结果的判据。
 
 ## 为什么需要它
 
-流程图最常见的病不是画错，而是「看起来差不多」：六边形差半个行高、两条线只差 6px、回退用一根反向箭头代替跳出/跳入。这类问题人眼看不出、评审时说不清、改一版又退回去。本工具把这 51 条变成机器判定，改完就能立刻知道过没过。
+流程图最常见的病不是画错，而是「看起来差不多」：六边形差半个行高、两条线只差 6px、回退用一根反向箭头代替跳出/跳入。这类问题人眼看不出、评审时说不清、改一版又退回去。本工具把这 53 条变成机器判定，改完就能立刻知道过没过。
 
 ## 两条命令
 
@@ -12,11 +12,11 @@
 # 1) 生成：从 flow_spec.json 出图（可选，已有图则跳过）
 python flowgen.py samples/员工调动V1.1/flow_spec.json out/
 
-# 2) 审图：对一张已生成的图跑 51 条判据
+# 2) 审图：对一张已生成的图跑 53 条判据
 python flowaudit.py samples/员工调动V1.1
 ```
 
-通过时最后一行是 `PASS 51 / FAIL 0`，退出码 0；任一判据失败则逐条列出违规对象并返回退出码 1。
+通过时最后一行是 `PASS 53 / FAIL 0`，退出码 0；任一判据失败则逐条列出违规对象并返回退出码 1。
 
 ## 输入是什么
 
@@ -29,7 +29,7 @@ python flowaudit.py samples/员工调动V1.1
 
 这两个文件由任何绘图流程产出即可，不限于本仓库的 `flowgen.py`——Excel、Visio 导出、自己写的绘制器都行，只要能给出上述结构。
 
-## 51 条判据的分布
+## 53 条判据的分布
 
 | 组 | 编号 | 管什么 |
 |---|---|---|
@@ -41,6 +41,7 @@ python flowaudit.py samples/员工调动V1.1
 | 对齐与排布 | A39–A45 | 场景事件与活动同中心线、同源兄弟并列优先、只落流入/流出活动行、**六边形不得切断同行活动直连**、**同源兄弟六边形必须同列（上下对齐）**、**AND/OR 只做汇合（入度≥2）** |
 | 多角色协同 | A46–A47 | **副本只 ghost 连（无实线）**、**虚线框 = 1 主份 + N 副本** |
 | 符号语义 | A48–A51 | **汇合符 gate 与入边语义一致（异或·表左不表右）**、**下游必经场景事件六边形**、**下游场景入线竖直段连续（不绕顶）**、**下游场景与结束节点左对齐** |
+| 对齐（REQ-66） | A52–A53 | **上游触发六边形右缘对齐其目标的流入活动 + 流入线竖直**、**汇合符居中于唯一流入目标活动 + 竖直进入** |
 
 `SPEC.md` 是规范全文，含每条判据的定义、为什么这么定、以及一张「判据 → 本图实例」的对照表，改图时按它反查。
 
@@ -58,10 +59,10 @@ export PELINT_FONT_BOLD=/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc
 两个入口脚本各自按职责拆成模块，对外命令不变：
 
 ```
-flowaudit.py          入口：rec 闭包 + 51 条判据的编排
+flowaudit.py          入口：rec 闭包 + 53 条判据的编排
 fa_common.py          共用工具：几何、六边形、IO 度、偏移计算
 fa_checks_a.py        判据族 A01–A29（版面、走线、图例、跳转）
-fa_checks_b.py        判据族 A34–A51（事件通道、对齐排布、汇合与协同语义）
+fa_checks_b.py        判据族 A34–A53（事件通道、对齐排布、汇合与协同语义）
 fa_checks_c.py        判据族 A10、A30–A33（文字溢出、场景事件出度、折线最小化）
 
 flowgen.py            入口：命令行 + 布局/渲染编排
@@ -82,7 +83,7 @@ Python 3.9+。`flowaudit.py` 纯标准库，无需任何第三方包。
 
 ```bash
 pip install -r requirements.txt
-python flowaudit.py samples/员工调动V1.1   # 必须 PASS 51 / FAIL 0，exit 0
+python flowaudit.py samples/员工调动V1.1   # 必须 PASS 53 / FAIL 0，exit 0
 python flowgen.py samples/员工调动V1.1/flow_spec.json out/   # 必须 exit 0 并产出 PNG
 ```
 
@@ -92,7 +93,7 @@ python flowgen.py samples/员工调动V1.1/flow_spec.json out/   # 必须 exit 0
 
 | 检查 | 期望 |
 |---|---|
-| `python flowaudit.py samples/员工调动V1.1` | `PASS 51 / FAIL 0`，exit 0 |
+| `python flowaudit.py samples/员工调动V1.1` | `PASS 53 / FAIL 0`，exit 0 |
 | 反向造错：把 `HX_EVT5_020` 的 `y` 改为 `2183`（落回 `012` 行、横插在 `012→020` 直连段内） | `FAIL A43 … 切断 1`，exit 1 |
 | 反向造错：把 `HX_EVT5_020` 的 `y` 改为 `2178`（cy 差 5px） | `FAIL A42 … 第三行`，exit 1 |
 

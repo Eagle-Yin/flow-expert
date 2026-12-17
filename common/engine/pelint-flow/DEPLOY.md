@@ -21,7 +21,7 @@ pip install -r requirements.txt       # 实际只需 Pillow
 # 2) 出图：flow_spec.json -> out/ 下的 PNG 与 sidecar
 python flowgen.py <flow_spec.json 路径> out/
 
-# 3) 审图：51 条判据，全绿才算过
+# 3) 审图：53 条判据，全绿才算过
 python flowaudit.py out/
 ```
 
@@ -43,7 +43,7 @@ python flowaudit.py out/
 | 文件 | 作用 |
 |---|---|
 | `SKILL.md` | 技能说明书（怎么用、做了什么、产出什么） |
-| `SPEC.md` | 51 条判据的规范正文与「判据 → 实例」对照表 |
+| `SPEC.md` | 53 条判据的规范正文与「判据 → 实例」对照表 |
 | `CHANGELOG.md` | 引擎自己的版本日志（与产品版本的 CHANGELOG 分开） |
 | `VERSION` | 引擎版本号（当前见文件内容） |
 | `LICENSE` | MIT |

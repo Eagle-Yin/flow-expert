@@ -2,7 +2,7 @@
 
 跨平台的流程文件专家：**技能（方法论）+ MCP 连接器（工具）**。装到豆包工作 / WorkBuddy / OpenCode 后，可直接做流程诊断、流程文件编写、质量审视、泳道图生成与交付。
 
-一条流程一份文件，判据机器可算：文档结构有闸、图形走线有 51 条判据、交付有注册表。不绑定任何一家协作平台——默认本地文件系统，可选飞书适配器。
+一条流程一份文件，判据机器可算：文档结构有闸、图形走线有 53 条判据、交付有注册表。不绑定任何一家协作平台——默认本地文件系统，可选飞书适配器。
 
 架构：**通用标准核心（`common/`，零平台私有逻辑）+ 宿主平台适配（`adapters/`）**；开发项目与部署完全分离，真实数据/产物只落在部署态 `DATA_ROOT`，不进仓库。
 
@@ -44,7 +44,7 @@
 | schema | `common/schema/` | 工具入参/出参 schema 唯一事实源（指向 `tools.json`） |
 | 模板 | `common/templates/` | 流程文件标准模板（指向 `common/app/assets/`） |
 | 程序层 | `common/app/` | 出稿、结构校验、支撑文件、图文对账、错题集与质量自检 |
-| 图引擎 | `common/engine/pelint-flow/` | spec → 泳道图 PNG + 走线数据；51 条机械审图判据（A01–A51） |
+| 图引擎 | `common/engine/pelint-flow/` | spec → 泳道图 PNG + 走线数据；53 条机械审图判据（A01–A53） |
 | 交付后端 | `adapters/delivery/` | `localfs`（默认）/ `feishu`（可选）；一条流程绑定一个渠道 |
 | 宿主适配 | `adapters/doubao/` `adapters/workbuddy/` | 豆包/WorkBuddy 纯配置（manifest.yaml + mcp.json + 微调技能），无独立代码 |
 | 同步/打包 | `packaging/` | 唯一源同步 + 哈希锁、技能 zip 构建、OpenCode 配置样例 |
@@ -105,7 +105,7 @@ MCP_TRANSPORT=http MCP_PORT=8787 python common/mcp-server/server.py
 
 1. **诊断**：读流程库现状 + 四张内容表，按 `references/diagnosis-checklist.md` 出问题清单。
 2. **编写**：七段骨架写流程文件（场景清单 / 角色职责 / L5 活动 / 绩效指标 / 风险控制 / 支撑文件 / 设计图）。
-3. **校验**：`doc_validate` 验结构签名；`figure_build` → `figure_audit` 验图（51 条）。
+3. **校验**：`doc_validate` 验结构签名；`figure_build` → `figure_audit` 验图（53 条）。
 4. **交付**：`doc_publish` 绑定渠道；同一流程二次发布就地更新，注册表仍 1 条。
 5. **审视**：按 `references/quality-review-rubric.md` 打分，`save_review_report` 落报告。
 
