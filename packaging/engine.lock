@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T19:56:03",
+  "generated_at": "2026-12-17T20:26:12",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -65,7 +65,7 @@
       "scripts/read_online_doc.py": "18e98a9f9872abb84d07cb57f5deba8a902709289d4afd236f420dbf5aa00027",
       "scripts/render_docx.py": "221ee165885199fb87bf5f15a22e8b7fc219556d848f284805b0f5ff38f5e8dc",
       "scripts/sandbox_test.py": "79bdb340645e0705f83156b301d44745790624dca80e5e15c2ed11bc53370614",
-      "scripts/sheet_clone.py": "3390142518d4f48585a80613d8d979dda1c110a388b219abad223fa2821b0a24",
+      "scripts/sheet_clone.py": "eb63a9aaf627a866edbfc3ad662b1564b173e4380a5945f513a83e415cec5482",
       "scripts/sheet_from_template.py": "955ff5e6cb0ee03ae0011715907cc9f62e61cc5788e3a0f4594a67283a71db4d",
       "scripts/sheet_spec.py": "bddb45cb2a768db1d0ab2845d2df43f2ce18c3a4281add3d4e8382ebe796537d",
       "scripts/spec_check.py": "d94b3631986b03fe6a499669603df2037d52adbccd68f1552909bac4f60c2fc6",
@@ -78,8 +78,8 @@
       "scripts/sync_from_online.py": "4bec42f533de3e68073e5df1465ce4fac7964242b33ba9e24b7d05362cf4c4fa",
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",
-      "scripts/template_clone.py": "c287cc614e75fc6af0547f9d255d5f1361e283c23cf2e00883e890d695a10915",
-      "scripts/template_publish.py": "30c7c1435edfb17150585964c7ffdd9b37affc35ecb6529ce6c7b469e1cd3c24",
+      "scripts/template_clone.py": "d545bab8777fcc380e4e23c31fcad5b2785fefdbc401acd50468bb294504add8",
+      "scripts/template_publish.py": "7a23a01f5465886276e0022b3440095870a2c456da7eba0d7d2c186165e2a306",
       "scripts/update_sheets.py": "9165a384cb6e5f8b79e481437a5ec74df3d94c500d2a4a48d0458228edbc22c0",
       "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
       "skill/references/business-rules-protocol.md": "6b728b5b301375e55686f0f45e0fd25d7799b0ac87cd7133ed9bbb867f09c959",
@@ -96,10 +96,11 @@
       "skill/references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "skill/references/writing-workflow.md": "afe506f8e058c9fa2db63df63bd82936a3ee88af7b42b3b6719e427635f27d4d",
-      "skill/SKILL.md": "524c3f54893e9490232436416516e3f26782d661e7ed7f814edcb6841a8ebb3c",
+      "skill/SKILL.md": "f1aab80ab3b07e21c1545a12858a41427da63f1bc4a1d03e499771c36bd05e68",
       "skill/standards/annotation-protocol.md": "3f4c1200f8205cd6c9be59c4147e85790512dfc42a707ee6ce9f9a7fc4e6f0a0",
+      "skill/standards/business-definition.md": "bc63c0873acd86452efb4ca1d2284768f06de284b5283d6946cddaa117a3b02f",
       "skill/standards/flow-template.md": "585b16d1dc2c9fbb8d35ba17dea25cc9c739c10fb1fe3c11d84899b197a69f09",
-      "skill/standards/index.json": "3076656e61ab8010048f1ecc9a80f2ce98978bd6d7971fb578ebdc222f102a83",
+      "skill/standards/index.json": "2b366e3134ca480f022090387a17993c7d74d00b08daca80361370e1e94137f0",
       "skill/standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487",
       "spec/3.2-员工调动.json": "e5ce525fd033aa489e57f1a09db858e28acac87bcc9b05090195d6ec74ff1e6d",
       "spec/3.2-荣誉评选.json": "cab8fc6428c052c1e0e7e8e40c4dd999fa9c2f11a1ed16886fe73c9d41cfef65",
@@ -126,10 +127,11 @@
       "references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
       "references/writing-workflow.md": "afe506f8e058c9fa2db63df63bd82936a3ee88af7b42b3b6719e427635f27d4d",
-      "SKILL.md": "524c3f54893e9490232436416516e3f26782d661e7ed7f814edcb6841a8ebb3c",
+      "SKILL.md": "f1aab80ab3b07e21c1545a12858a41427da63f1bc4a1d03e499771c36bd05e68",
       "standards/annotation-protocol.md": "3f4c1200f8205cd6c9be59c4147e85790512dfc42a707ee6ce9f9a7fc4e6f0a0",
+      "standards/business-definition.md": "bc63c0873acd86452efb4ca1d2284768f06de284b5283d6946cddaa117a3b02f",
       "standards/flow-template.md": "585b16d1dc2c9fbb8d35ba17dea25cc9c739c10fb1fe3c11d84899b197a69f09",
-      "standards/index.json": "3076656e61ab8010048f1ecc9a80f2ce98978bd6d7971fb578ebdc222f102a83",
+      "standards/index.json": "2b366e3134ca480f022090387a17993c7d74d00b08daca80361370e1e94137f0",
       "standards/quality-standard.md": "2c236e890f78fce484e7890750a1fd3f3e0ad7dcd2916979ec97ba61bc6d7487"
     }
   }

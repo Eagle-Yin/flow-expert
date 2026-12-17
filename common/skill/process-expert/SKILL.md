@@ -276,6 +276,7 @@ python common/app/scripts/qa_log.py add --asked "<用户问/要求什么>" \
 | `standards/flow-template.md` | **标准库 · 流程文件模版**（来源 wiki ZqoTw… / 5744 字 / 带出处+sha256）|
 | `standards/quality-standard.md` | **标准库 · 流程文件质量管理参考规范**（来源 wiki GKzf… / 8461 字）|
 | `standards/annotation-protocol.md` | **标准库 · 质检批注协议**（模板「业务定义」批注原文：逐章批注→用户改/批注回复→AI 刷新追评→封板清洁版）|
+| `standards/business-definition.md` | **标准库 · 业务定义写法标准（REQ-71/72）**：属加种差（属/种差/边界/内涵）+ 四件东西（本质/内涵/价值主张·目的/指导原则）+ 行文模板「XXX是【本质描述】…为【管理目的】，通过…的【价值主张】，制定/设立/进行 XXX 管理」+ 适用范围只写组织/人员须遵守执行范围（制度有则引用、不重写）|
 
 标准库已随技能固化在 `standards/`（`index.json` 有来源/哈希）——**模板与质量规范不用再向用户要**。
 

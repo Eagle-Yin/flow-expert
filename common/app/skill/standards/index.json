@@ -1,7 +1,7 @@
 {
   "name": "流程专家标准库",
   "version": 1,
-  "updated_at": "2026-12-17T10:05:00+08:00",
+  "updated_at": "2026-12-17T20:20:00+08:00",
   "note": "模板/质量规范/批注协议 的固化副本（带出处标注）。产品不再每次向用户要标准；升级时按 source_url 重新拉取并更新 sha256。",
   "entries": [
     {
@@ -33,6 +33,15 @@
       "source_docx": "QGUodU29no1DcAxP05QcwfF5ntf",
       "chars": 511,
       "sha256": "b06af54e85fd84ce"
+    },
+    {
+      "id": "business-definition",
+      "title": "业务定义写法标准（属加种差 + 行文模板 + 适用范围）",
+      "kind": "standard",
+      "file": "business-definition.md",
+      "source_url": "Hermes writing-workflow-8-steps §1.1/1.2 + 用户 2026-12-17 19:55 飞书实测要求",
+      "chars": 1786,
+      "sha256": "bc63c0873acd8645"
     }
   ]
 }
