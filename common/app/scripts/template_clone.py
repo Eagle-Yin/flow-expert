@@ -458,10 +458,13 @@ def fill_document(doc, flow_name=""):
     tables = [c for c in ch if B[c].get("block_type") == 31]
     # §2 KCP
     set_rows(doc, tables[0], kcp_rows(dc), B0=B)
-    # §3.1 场景
-    _scene_fill(doc, tables[2], B0=B)
+    # §3.1 场景清单：只留在线表格（AMOK…）→ 文档里不再保留场景表：删模板场景表块（列随 L5 增删只在在线表做）
+    _si = ch.index(tables[2])
+    _delete_child(doc, _si)
+    ch = ch[:_si] + ch[_si + 1:]
+    tables = [tables[0], tables[1], tables[3], tables[4], tables[5]]
     # §4 §5 §6
-    for tid, sheet in ((tables[3], "流程角色职责"), (tables[4], "L5活动说明"), (tables[5], "流程绩效指标")):
+    for tid, sheet in ((tables[2], "流程角色职责"), (tables[3], "L5活动说明"), (tables[4], "流程绩效指标")):
         hdr = template_header(doc, B, tid)      # 表头未动，用前面快照即可（少读一次全量 blocks）
         data = xlsx_table(sheet)
         set_rows(doc, tid, [hdr] + [r[:len(hdr)] for r in data[1:]], B0=B)
