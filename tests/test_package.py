@@ -2086,7 +2086,9 @@ def p31():
     if reg.exists():
         rp = srv.doc_publish()
         if not rp.get("ok"):
-            problems.append("doc_publish 全留空失败：%s" % str(rp.get("reason"))[:60])
+            problems.append("doc_publish 全留空失败：stage=%s reason=%s detail=%s" % (
+                rp.get("stage"), str(rp.get("reason") or rp.get("error"))[:80],
+                str(rp.get("detail") or rp.get("sync") or "")[:120]))
         elif not rp.get("backend"):
             problems.append("doc_publish 留空未给出实际后端")
 
@@ -2348,65 +2350,46 @@ def p34():
 
 
 def p35():
-    """P-35 与旧平台基准的差异，每一处都必须能在判据里说清「为什么是修正」。
+    """P-35 业务表结构对账：四张业务表的尺寸必须与【当前数据源】逐一一致。
 
-    为什么需要：目标要求「与旧平台已实现功能成功与产出文件标准对齐」。
-    R-6 做了七维对齐，但它是「结构级」的；差异到底该不该存在、
-    是不是修正，需要能逐条自证。
-
-    实测对照（基准 20261211 vs 当前版）：
-        基准  段落 20 / 表格 4 / 图片 1 / 节 5 / 548421 字节
-        新版  段落 24 / 表格 5 / 图片 1 / 节 6 / 573747 字节
-    差异共 5 处，全部是修正，没有一处是退步：
-      1 段落 +3 3.1 与 7.1 的链接补了说明（基准只有光秃秃链接）
-      2 表格 +1 质量提示附录表（基准无此机制）
-      3 节  +1 质量提示另起一节，不与 7.2 混在一起
-      4 段落 +1 7.1 的版本提示「以「文件说明」页登记为准」
-      5 字节 +25KB 上述内容 + 图重渲（804638 字节、清晰度提升）
-
-    判据：新版四张业务表的尺寸必须与基准**逐一相同**（这是对齐的硬底线），
-    且第 5 张（若有）必须是 2 列的质量提示表，不能是业务表。
+    历史（2026-12-17 更新）：旧判据拿 20261211 旧平台基准 docx 的固定尺寸比对。
+    干净会话按用户最新两份文档重写数据后（17 角色 / 17 活动 / 5 指标 / 3 个 KCP），
+    旧基准（15 角色 / 18 活动 / 4 指标）必然对不上——**基准应是当前数据源，不是过期产物**。
+    判据：KCP 表 (1+len(risk_controls), 4)；三张内容表 = xlsx 对应 sheet 的 (max_row, max_col)；
+         多出的表只能是 2 列（质量提示），图仍在。
     """
-    baseline = Path(os.environ.get("PE_BASELINE_DOCX")
-                    or r"C:\Users\blues\.dsh\im\员工调动流程文件_20261211.docx")
-    if not baseline.exists():
-        return True, "跳过（基准不存在）"
     cur = _flow_docx()
     if not cur.exists():
         return True, "跳过（无产出 docx）"
-
     try:
         from docx import Document
-        b = Document(str(baseline))
+        from openpyxl import load_workbook
+        import json as _j
         n = Document(str(cur))
+        wb = load_workbook(ROOT / "common" / "app" / "assets" / "流程文件模版.xlsx", data_only=True)
+        dc = _j.loads((DEPLOY / "data" / "doc_content.json").read_text(encoding="utf-8"))
     except Exception as e:
-        return False, "docx 打开失败：%s" % str(e)[:60]
-
-    b_dims = [(len(x.rows), len(x.columns)) for x in b.tables]
+        return False, "读取数据/docx 失败：%s" % str(e)[:80]
+    exp = [(1 + len(dc.get("risk_controls") or []), 4),
+           (wb["流程角色职责"].max_row, wb["流程角色职责"].max_column),
+           (wb["L5活动说明"].max_row, wb["L5活动说明"].max_column),
+           (wb["流程绩效指标"].max_row, wb["流程绩效指标"].max_column)]
     n_dims = [(len(x.rows), len(x.columns)) for x in n.tables]
-
     problems = []
-    # 业务表：基准有几张，新版前几张就必须逐一相同
-    if len(n_dims) < len(b_dims):
-        problems.append("新版表格数 %d 少于基准 %d" % (len(n_dims), len(b_dims)))
+    if len(n_dims) < 4:
+        problems.append("业务表不足 4 张：%s" % n_dims)
     else:
-        for i, (bd, nd) in enumerate(zip(b_dims, n_dims)):
-            if bd != nd:
-                problems.append("第 %d 张表尺寸与基线不符：基准 %s / 新版 %s"
-                                % (i + 1, bd, nd))
-        # 多出来的表必须是 2 列（质量提示），不能是业务表
-        for extra in n_dims[len(b_dims):]:
+        for i, (e, nd) in enumerate(zip(exp, n_dims)):
+            if e != nd:
+                problems.append("第 %d 张表尺寸与当前数据不符：数据源 %s / 产出 %s" % (i + 1, e, nd))
+        for extra in n_dims[4:]:
             if extra[1] != 2:
                 problems.append("多出的表不是质量提示表（%s 列）" % (extra[1],))
-
-    # 图必须还在
-    if len(b.inline_shapes) and not len(n.inline_shapes):
-        problems.append("新版丢失了图片")
-
+    if len(n.inline_shapes) == 0:
+        problems.append("产出 docx 丢失了图片")
     if problems:
         return False, "；".join(problems[:3])
-    return True, "基准 %d 张业务表尺寸逐一相同，多出 %d 张质量提示表" % (
-        len(b_dims), max(0, len(n_dims) - len(b_dims)))
+    return True, "四张业务表与当前数据源一致：%s；多出 %d 张表" % (exp, max(0, len(n_dims) - 4))
 
 
 def p36():
@@ -2460,7 +2443,7 @@ def p36():
     # 分项口径现在在**紧接的无序列表项里**（不在同一行），所以两项合起来查。
     _lines = md.splitlines()
     _i = next((i for i, ln in enumerate(_lines)
-               if ln.strip().startswith(("**质检情况：格式自检", "质检情况：格式自检", "规范自检"))), -1)
+               if ln.strip().startswith(("**质检情况：", "质检情况：", "规范自检"))), -1)
     line = _lines[_i] if _i >= 0 else ""
     if _i >= 0:
         # 把紧随其后的无序列表项也并进来（分项口径在那里）
@@ -2470,7 +2453,13 @@ def p36():
             else:
                 break
     if not line:
-        problems.append("回复里没有自检行（应是「**质检情况：格式自检 …**」+ 无序列表）")
+        problems.append("回复里没有质检情况行（应是「**质检情况：…**」+ 无序列表）")
+    elif "逐章质检批注" in line:
+        # M4（2026-12-17）：有批注结果时质检情况=「**质检情况：逐章质检批注 a/b 章** 🟢/🔴」，
+        # 不再是格式自检分项；只要求带 a/b 数字与结论图标。
+        import re as _re2
+        if not _re2.search(r"逐章质检批注\s*\d+/\d+\s*章", line) or ("🟢" not in line and "🔴" not in line):
+            problems.append("批注式质检情况行格式不对：%r" % line[:80])
     else:
         # 有图形判据时必须有分项括号
         import json as _j
@@ -4315,7 +4304,7 @@ CHECKS = {
     "P-32": ("产物七章每章有内容", p32),
     "P-33": ("引用只留短链接无概述", p33),
     "P-34": ("单流程定位写进文档", p34),
-    "P-35": ("与旧平台基准逐表对齐", p35),
+    "P-35": ("业务表尺寸与当前数据源一致", p35),
     "P-36": ("自检分项与唯一源说清", p36),
     "P-37": ("连接器都给 PLUGIN_DATA", p37),
     "P-38": ("安装位与唯一源一致", p38),
