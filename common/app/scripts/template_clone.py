@@ -96,12 +96,19 @@ def set_cell(doc, B, cell_id, text):
     """把表格单元格的文字块内容替换为 text（只改第一个文字子块）。"""
     cb = B.get(cell_id) or {}
     kids = list(cb.get("children") or [])
+    first = None
     for k in kids:
         kb = B.get(k) or {}
         if btext(kb) or kb.get("block_type") in (2, 12, 13, 14, 15, 16, 17, 18, 19):
-            # 保留换行：文本里 \n 用多个 text_run？飞书 text_run content 支持 \n
-            set_text(doc, k, text)
-            return
+            first = k
+            break
+    if first is not None:
+        set_text(doc, first, text)
+        # 模板单元格可能是多个文字子块（如 ["002","推荐提名"]）→ 其余子块必须清空，否则残留旧字
+        for k in kids:
+            if k != first and btext(B.get(k, {})):
+                set_text(doc, k, "")
+        return
     # 没有文字子块 → 新建
     _ok(sft.api("/docx/v1/documents/%s/blocks/%s/children" % (doc, cell_id), token=sft.tok(), method="POST",
                 data={"children": [{"block_type": 2, "text": {"elements": [{"text_run": {"content": text}}]}}]}), "add_cell_text")
