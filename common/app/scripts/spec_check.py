@@ -194,8 +194,10 @@ def check(docx_path):
         if inn:
             ch7.append(p)
     links7 = [plink(d, p) for p in ch7 if plink(d, p)]
-    add("7.1 只留流程支撑文件", links7 == [sup["url"]],
-        "第 7 章链接为 %s，应只有一条指向流程支撑文件的链接" % (links7 or "无"))
+    # 新模板有 7.2 制度支撑文件 → 第 7 章可另有一条制度文件链接（旧口径只许一条）
+    _ok13 = bool(links7) and links7[0] == sup["url"] and len(links7) <= 2
+    add("7.1 只留流程支撑文件", _ok13,
+        "第 7 章链接为 %s，应含流程支撑文件链接（7.2 制度支撑文件可另有一条）" % (links7 or "无"))
 
     # 14 链接用无序列表（2026-12-08 定）
     link_paras = [p for p in d.paragraphs if plink(d, p) in (sc_url, sup["url"])]

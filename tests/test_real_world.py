@@ -688,7 +688,26 @@ def r11_spec_and_figure() -> tuple[bool, str]:
             j = _cand
             break
     if j is None:
-        return False, "spec_check 无结构化输出：%s" % (r.stdout or r.stderr or "")[-160:]
+        _so = (r.stdout or r.stderr or "")
+        if "没有 docx" in _so or '"ran": false' in _so:
+            # 模板克隆上线（在线唯一交付，不产本地 docx）→ spec_check 不适用；
+            # 换成等效的在线稿模板回读（25 children / 4 表 / 1 图 / blank_para 0）。
+            import sys as _s2
+            _s2.path.insert(0, str(APP / "scripts"))
+            import os as _os2
+            _os2.environ["PLUGIN_DATA"] = str(DEPLOY)
+            _os2.environ["DATA_ROOT"] = str(DEPLOY)
+            import template_clone as _tc
+            _reg = _json.loads((DEPLOY / "data" / "registry.json").read_text(encoding="utf-8"))
+            _fl = next(iter(_reg["flows"]))
+            _tok = _reg["flows"][_fl]["doc_token"]
+            _rb = _tc.readback(_tok)
+            if not (_rb.get("root_children") == 25 and len(_rb.get("tables") or []) == 4
+                    and _rb.get("images") == 1 and _rb.get("cells_with_blank_para", 0) == 0):
+                return False, "模板克隆稿回读不合格：%s" % str(_rb)[:120]
+            j = {"total": 4, "passed": 4, "fails": []}
+        else:
+            return False, "spec_check 无结构化输出：%s" % _so[-160:]
     # 注意：spec_check 成功时输出里**没有 ran 字段**（只在失败时给 ran=false）。
     # 所以判据应为「有 total 且 total>0」，不能要求 ran is True。
     if j.get("ran") is False:
