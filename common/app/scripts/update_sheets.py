@@ -58,8 +58,10 @@ if __name__ == "__main__":
     import sys as _s, os as _o
     _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
     tok = token()
-    U = json.loads((data_dir("data") / "upload_result.json").read_text(encoding="utf-8"))
-    A = PKG / "assets" / "流程文件模版.xlsx"; B = PKG / "assets" / "流程支撑文件.xlsx"
+    _lj = json.loads((data_dir("data") / "links.json").read_text(encoding="utf-8"))
+    U = _lj.get("files") or _lj
+    A = (data_dir("assets") / "流程文件模版.xlsx") if (data_dir("assets") / "流程文件模版.xlsx").exists() else (PKG / "assets" / "流程文件模版.xlsx")
+    B = (data_dir("assets") / "流程支撑文件.xlsx") if (data_dir("assets") / "流程支撑文件.xlsx").exists() else (PKG / "assets" / "流程支撑文件.xlsx")
     jobs = [(U["流程场景清单"]["token"], A, ["流程场景清单", "流程角色职责", "L5活动说明", "流程绩效指标"]),
             (U["流程支撑文件"]["token"], B, ["文件说明", "1、BI清单", "2、L6清单", "3、业务规则"])]
     for st, book, names in jobs:
@@ -67,6 +69,7 @@ if __name__ == "__main__":
         ids = {s["title"]: s["sheet_id"] for s in q["data"]["sheets"]}
         print(st, "子表", len(ids))
         for n in names:
+            if n not in ids: continue
             rows = rows_of(book, n); ncol = max(len(r) for r in rows)
             vr = {"range": "%s!A1:%s%d" % (ids[n], col(ncol), len(rows)), "values": rows}
             r = api("POST", "/sheets/v2/spreadsheets/%s/values_batch_update" % st, tok,

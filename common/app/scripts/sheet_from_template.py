@@ -52,7 +52,10 @@ LINKS = json.loads((data_dir("data") / "links.json").read_text(encoding="utf-8")
 L4 = CFG["l4_name"]
 STREAM = L4[:-2] if L4.endswith("流程") else L4   # 表名前缀用流程名（不带“流程”二字）
 VER = CFG["doc_version"]
-WB = load_workbook(PKG / "assets" / "流程文件模版.xlsx", data_only=True)
+_WB_SRC = (data_dir("assets") / "流程文件模版.xlsx")
+if not _WB_SRC.exists():
+    _WB_SRC = PKG / "assets" / "流程文件模版.xlsx"
+WB = load_workbook(_WB_SRC, data_only=True)
 SCENE = pw.parse_scene(WB["流程场景清单"])
 ACTS = SCENE["activities_definition"]
 
@@ -296,7 +299,9 @@ def fill_from_xlsx(token, t, keep_template=False):
     """
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter as col
-    book = PKG / "assets" / "流程支撑文件.xlsx"
+    book = data_dir("assets") / "流程支撑文件.xlsx"
+    if not book.exists():
+        book = PKG / "assets" / "流程支撑文件.xlsx"
     if not book.exists():
         return {"filled": 0, "why": "源表不存在"}
     wb = load_workbook(book, data_only=True)
