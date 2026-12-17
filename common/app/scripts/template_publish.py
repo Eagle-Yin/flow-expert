@@ -28,7 +28,8 @@ def _ddir():
 
 def check_readback(rb):
     return (rb.get("root_children") == 28 and len(rb.get("tables") or []) == 6
-            and rb.get("images") == 1 and rb.get("boards") == 0 and not rb.get("template_note_left"))
+            and rb.get("images") == 1 and rb.get("boards") == 0 and not rb.get("template_note_left")
+            and rb.get("multi_child_cells", 0) == 0)
 
 
 def main():

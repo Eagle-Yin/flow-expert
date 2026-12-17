@@ -153,7 +153,7 @@ def set_texts_batch(doc, pairs, chunk=100):
 
 
 def _cell_pairs(B, cell_id, text):
-    """单元格 → 要写的 [(bid, text)]：首子块写 text，其余有字子块清空；无文字子块返回 None。"""
+    """单元格 → 要写的 [(bid, text)]：只写首子块；多余有字子块由 _clean_extra 直接删除（不留空段）。"""
     cb = B.get(cell_id) or {}
     kids = list(cb.get("children") or [])
     first = None
@@ -164,11 +164,43 @@ def _cell_pairs(B, cell_id, text):
             break
     if first is None:
         return None
-    out = [(first, text)]
+    return [(first, text)]
+
+
+def _clean_extra(doc, B, cell_id):
+    """模板单元格常带多个文字子块（如 ["002","推荐提名"]）→ 除首块外有字子块必须**删除**，
+    不能 set_text("")（会留下空段落 → 文档里"多处空白"，2026-12-17 用户实测 REQ-70）。"""
+    kids = list((B.get(cell_id) or {}).get("children") or [])
+    first = None
     for k in kids:
-        if k != first and btext(B.get(k, {})):
-            out.append((k, ""))
-    return out
+        kb = B.get(k) or {}
+        if btext(kb) or kb.get("block_type") in (2, 12, 13, 14, 15, 16, 17, 18, 19):
+            first = k
+            break
+    extra = [i for i, k in enumerate(kids) if k != first]      # 其余子块一律删（含空的）
+    for i in sorted(extra, reverse=True):
+        sft.api("/docx/v1/documents/%s/blocks/%s/children/batch_delete" % (doc, cell_id),
+                token=sft.tok(), method="DELETE", data={"start_index": i, "end_index": i + 1})
+    return len(extra)
+
+
+def _sweep_cells(doc):
+    """收尾清扫：任何仍 >1 个子块的表格单元格 → 合并全文进首块、删其余块（消除空段/多段留白）。"""
+    B = byid(blocks(doc))
+    n = 0
+    for bid, b in B.items():
+        if b.get("block_type") != 32:
+            continue
+        kids = list(b.get("children") or [])
+        if len(kids) <= 1:
+            continue
+        full = "".join(btext(B.get(k, {})) for k in kids)
+        set_text(doc, kids[0], full)
+        for i in range(len(kids) - 1, 0, -1):
+            sft.api("/docx/v1/documents/%s/blocks/%s/children/batch_delete" % (doc, bid),
+                    token=sft.tok(), method="DELETE", data={"start_index": i, "end_index": i + 1})
+        n += 1
+    return n
 
 
 def set_cell(doc, B, cell_id, text):
@@ -183,10 +215,8 @@ def set_cell(doc, B, cell_id, text):
             break
     if first is not None:
         set_text(doc, first, text)
-        # 模板单元格可能是多个文字子块（如 ["002","推荐提名"]）→ 其余子块必须清空，否则残留旧字
-        for k in kids:
-            if k != first and btext(B.get(k, {})):
-                set_text(doc, k, "")
+        # 模板单元格可能是多个文字子块 → 其余有字子块直接删除（不留空段）
+        _clean_extra(doc, B, cell_id)
         return
     # 没有文字子块 → 新建
     _ok(sft.api("/docx/v1/documents/%s/blocks/%s/children" % (doc, cell_id), token=sft.tok(), method="POST",
@@ -222,6 +252,7 @@ def set_rows(doc, table_id, rows, skip=(), B0=None):
         B = byid(blocks(doc))
         rs, cs, w, cells, texts = get_table(doc, B, table_id)
     _todo = []
+    _delc = []
     for r in range(min(n, rs)):
         for c in range(min(cs, len(rows[r]))):
             if c in skip:
@@ -236,8 +267,11 @@ def set_rows(doc, table_id, rows, skip=(), B0=None):
                     set_cell(doc, B, cells[idx], val)
                 else:
                     _todo.extend(_p)
+                    _delc.append(cells[idx])
     if _todo:
         set_texts_batch(doc, _todo)
+    for _cid in _delc:
+        _clean_extra(doc, B, _cid)
     return rs, cs
 
 
@@ -347,6 +381,7 @@ def _scene_fill(doc, tid, B0=None):
         mat.append([str(S[r][c] or "") for c in range(cs)])
     mg = pr.get("merge_info") or []
     _todo = []
+    _delc = []
     for r in range(rs):
         for c in range(cs):
             idx = r * cs + c
@@ -360,8 +395,11 @@ def _scene_fill(doc, tid, B0=None):
                     set_cell(doc, B, cells[idx], val)
                 else:
                     _todo.extend(_p)
+                    _delc.append(cells[idx])
     if _todo:
         set_texts_batch(doc, _todo)
+    for _cid in _delc:
+        _clean_extra(doc, B, _cid)
     # 模板语义：上游触发业务列相同值相邻合并（常规两行模板已有 C4:C5；战略两行补 C6:C7）
     rows_c = [r for r in range(3, rs)]
     for a, b in zip(rows_c, rows_c[1:]):
@@ -436,6 +474,7 @@ def fill_document(doc, flow_name=""):
                 _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
                 break
     _t.sleep(0.4)
+    _sweep_cells(doc)
     return readback(doc)
 
 
@@ -448,6 +487,12 @@ def readback(doc):
         if B[c].get("block_type") == 31:
             rs, cs, w, cells, texts = get_table(doc, B, c)
             tabs.append({"rows": rs, "cols": cs, "widths": w})
+    _etb = sum(1 for b in B.values() if b.get("block_type") == 2 and not btext(b).strip())
+    _mcc = 0
+    for b in B.values():
+        if b.get("block_type") == 32:
+            if len(b.get("children") or []) > 1:
+                _mcc += 1
     return {"root_children": len(ch),
             "headings": [btext(B[c]) for c in ch if B[c].get("block_type") in (3, 4)],
             "h1": sum(1 for c in ch if B[c].get("block_type") == 3),
@@ -455,7 +500,8 @@ def readback(doc):
             "tables": tabs,
             "images": sum(1 for c in ch if B[c].get("block_type") == 27),
             "boards": sum(1 for c in ch if B[c].get("block_type") == 43),
-            "template_note_left": any("模板说明" in btext(B[c]) for c in ch)}
+            "template_note_left": any("模板说明" in btext(B[c]) for c in ch),
+            "empty_text_blocks": _etb, "multi_child_cells": _mcc}
 
 
 def build_from_template(name, flow_name=""):
