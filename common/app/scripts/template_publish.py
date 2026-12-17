@@ -27,7 +27,7 @@ def _ddir():
 
 
 def check_readback(rb):
-    return (rb.get("root_children") == 27 and len(rb.get("tables") or []) == 5
+    return (rb.get("root_children") == 25 and len(rb.get("tables") or []) == 4
             and rb.get("images") == 1 and rb.get("boards") == 0 and not rb.get("template_note_left")
             and rb.get("cells_with_blank_para", 0) == 0)
 

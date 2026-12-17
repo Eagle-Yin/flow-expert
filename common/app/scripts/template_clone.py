@@ -456,18 +456,35 @@ def fill_document(doc, flow_name=""):
     B = byid(blocks(doc))
     ch = root_children(doc, B)
     tables = [c for c in ch if B[c].get("block_type") == 31]
-    # §2 KCP
-    set_rows(doc, tables[0], kcp_rows(dc), B0=B)
-    # §3.1 场景清单：只留在线表格（AMOK…）→ 文档里不再保留场景表：删模板场景表块（列随 L5 增删只在在线表做）
-    _si = ch.index(tables[2])
-    _delete_child(doc, _si)
-    ch = ch[:_si] + ch[_si + 1:]
-    tables = [tables[0], tables[1], tables[3], tables[4], tables[5]]
+
+    def _hdr(tid):
+        return [str(x or "") for x in (template_header(doc, B, tid) or [])]
+
+    def _pick(kw):
+        for _t in tables:
+            if kw in " ".join(_hdr(_t)):
+                return _t
+        return None
+
+    # §2 KCP（按表头识别；兼容模板换版：旧版 6 表 / 新版 4 表，不再写死下标）
+    _kcp = _pick("质量与风险控制要求") or _pick("活动编号")
+    if _kcp:
+        set_rows(doc, _kcp, kcp_rows(dc), B0=B)
+    # §3.1 旧版模板若还带场景表 → 删（我们只留在线表）；新版模板已无场景表
+    _scene = _pick("流程场景")
+    if _scene:
+        _si = ch.index(_scene)
+        _delete_child(doc, _si)
+        ch = ch[:_si] + ch[_si + 1:]
+        tables = [x for x in tables if x != _scene]
     # §4 §5 §6
-    for tid, sheet in ((tables[2], "流程角色职责"), (tables[3], "L5活动说明"), (tables[4], "流程绩效指标")):
-        hdr = template_header(doc, B, tid)      # 表头未动，用前面快照即可（少读一次全量 blocks）
-        data = xlsx_table(sheet)
-        set_rows(doc, tid, [hdr] + [r[:len(hdr)] for r in data[1:]], B0=B)
+    for _kw, _sheet in (("角色职责", "流程角色职责"), ("活动描述", "L5活动说明"), ("指标名称", "流程绩效指标")):
+        _tid = _pick(_kw)
+        if not _tid:
+            continue
+        _hdrv = template_header(doc, B, _tid)
+        _data = xlsx_table(_sheet)
+        set_rows(doc, _tid, [_hdrv] + [r[:len(_hdrv)] for r in _data[1:]], B0=B)
     # §3.2 图：删模板画板(43) → 同位置插 image 块 → 上传 → replace_image（引擎原图）
     # 根级 children 顺序/块 id 未变 → 复用上面的 B/ch 快照（不再整读 blocks）
     bi = [i for i, c in enumerate(ch) if B[c].get("block_type") == 43]
