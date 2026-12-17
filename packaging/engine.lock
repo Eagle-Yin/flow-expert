@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T10:05:07",
+  "generated_at": "2026-12-17T10:05:47",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -38,6 +38,7 @@
       "iron/state/flowdoc_channel.flag": "89228f182debc5c63ad4ef61180420b5ba3b408a8cc78cf13e7ab5f80c322e43",
       "scripts/_paths.py": "9b2a42ea8305073d3b66fa86cb9d1bdb255f8137da67b1af3fb2bc688b917c00",
       "scripts/cmp_support.py": "c5ea67a9c7a5d744c5e3cf4933373ab55f360398bc5beda9597b5e99e2bb5101",
+      "scripts/consistency_check.py": "2d98d2017ecd4b9a55b39f64587ab1941202461b6b1b7dd9cc70b2a0ae20f2c5",
       "scripts/dump_feishu_tables.py": "cf87a106e3c4cab52d1535bd7d2534fafd1a6c96b527c794c7180ffd3914a9b8",
       "scripts/errata_check.py": "c8e1aa3c15cccfdae2aa6932338b2ac51ab6180a7e794c9d8808283465c06fce",
       "scripts/extract_material.py": "11b86154be4f792356e62774b5c15a53281fb9951b4000217f0adac80caa1326",
