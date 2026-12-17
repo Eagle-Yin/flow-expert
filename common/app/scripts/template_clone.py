@@ -170,3 +170,21 @@ def kcp_rows(dc):
         ppi = ("配套指标：%s。%s" % (kpi, rc.get("kpi_note") or "")).strip()
         rows.append([rc.get("code") or "", rc.get("activity") or "", body, ppi])
     return rows
+
+
+def xlsx_table(name):
+    """读 assets/流程文件模版.xlsx 的一张内容表 → [[str,...],...]（含表头行）。只取内容，不取样式。"""
+    from openpyxl import load_workbook
+    root = _data_root()
+    wb = load_workbook(os.path.join(root, "assets", "流程文件模版.xlsx"), data_only=True)
+    ws = wb[name]
+    out = []
+    for r in ws.iter_rows(values_only=True):
+        out.append(["" if c is None else (c.strftime("%Y-%m-%d") if hasattr(c, "strftime") else str(c).strip())
+                    for c in r])
+    return out
+
+
+def template_header(doc, B, table_id):
+    rs, cs, w, cells, texts = get_table(doc, B, table_id)
+    return texts[:cs]
