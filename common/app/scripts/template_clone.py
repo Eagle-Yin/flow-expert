@@ -513,12 +513,24 @@ def fill_document(doc, flow_name=""):
     # §3.1 场景清单短链：模板「流程场景清单：」bullet 挂超链接 → 在线场景清单（D-11 要两个登记链接都在）
     surl = (links.get("流程场景清单") or {}).get("url", "")
     if surl:
+        _done = False
         for c in ch:
             if B[c].get("block_type") == 12 and btext(B[c]).startswith("流程场景清单"):
                 el = {"text_run": {"content": btext(B[c]),
                                    "text_element_style": {"link": {"url": surl}}}}
                 _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
+                _done = True
                 break
+        if not _done:
+            # 新版模板 3.1 下的 bullet 是空的 → 补「流程场景清单：」文字 + 超链接
+            _h31 = next((i for i, c in enumerate(ch) if B[c].get("block_type") == 4 and "3.1" in btext(B[c])), None)
+            if _h31 is not None:
+                for c in ch[_h31 + 1:]:
+                    if B[c].get("block_type") == 12:
+                        el = {"text_run": {"content": "流程场景清单：",
+                                           "text_element_style": {"link": {"url": surl}}}}
+                        _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
+                        break
     _t.sleep(0.4)
     _sweep_cells(doc)
     _split_multiline(doc)
