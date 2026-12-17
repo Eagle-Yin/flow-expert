@@ -49,6 +49,28 @@ def _as_text(x) -> str:
     return ("" if x is None else str(x)).strip()
 
 
+_OVERVIEW_MAX = 200          # 用户 2026-12-17：每部分概述 200 字以内
+
+
+def _chap_label(ch: str) -> str:
+    """「1、业务定义与适用范围」→「业务定义与适用范围」（去掉章号前缀，用于短概述）。"""
+    s = re.sub(r"^\s*\d+(?:\.\d+)*\s*[、.．:：]?\s*", "", str(ch or "")).strip()
+    return s or str(ch or "").strip()
+
+
+def _cap_overview(s: str, limit: int = _OVERVIEW_MAX) -> str:
+    """概述硬上限：>200 字时在标点处截断并加「…」。"""
+    s = (s or "").strip()
+    if len(s) <= limit:
+        return s
+    cut = s[:limit - 1]
+    for p in ("；", "。", "，"):
+        i = cut.rfind(p)
+        if i >= int(limit * 0.6):
+            return cut[:i + 1] + "…"
+    return cut + "…"
+
+
 def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
     """纯函数渲染交付回复（2026-12-17 用户定稿口径：三部分各**一段概述**，不按章节罗列）。
 
@@ -95,23 +117,33 @@ def render(facts: dict, note: dict, registry_entry: dict, flow: str) -> str:
 
 
 def _overview_done(items) -> str:
-    """完成/修改项 → 一段概述：按出现顺序取 content，用「；」连接（不列章节、不用列表符号）。"""
-    parts = []
+    """完成/修改项 → 一段**概述**（≤200 字，2026-12-17 用户：不要流水账、要格式）：
+    只报「更新了哪些章」，不再把各章正文拼成长串。"""
+    chaps = []
     for it in items:
         if isinstance(it, dict):
-            ct = _as_text(it.get("content")).replace("\n", " ").strip()
-        else:
-            ct = _as_text(it).strip()
+            ch = _as_text(it.get("chapter"))
+            if ch and ch not in chaps:
+                chaps.append(ch)
+    if chaps:
+        labels = "、".join(_chap_label(c) for c in chaps)
+        return _cap_overview("**本次更新 %d 章**：%s；内容已按最新口径重写或更新。" % (len(chaps), labels))
+    # 无 chapter 的自由文本 → 拼接后截到 200 字以内
+    parts = []
+    for it in items:
+        ct = _as_text(it.get("content") if isinstance(it, dict) else it).replace("\n", " ").strip()
         ct = ct.rstrip("。；; ")
         if ct and ct not in parts:
             parts.append(ct)
-    return ("；".join(parts) + "。") if parts else ""
+    return _cap_overview(("；".join(parts) + "。") if parts else "")
 
 
 def _overview_pending(raw) -> str:
-    """待澄清/确认项 → 一段概述：「需澄清：…。需确认：…」（不分章节、不列点；重复去重）。"""
-    cl, cf = [], []
+    """待澄清/确认项 → 一段**概述**（≤200 字）：只报「需澄清 N 条、需确认 M 条 + 涉及哪些章」。"""
+    cl, cf, chaps = [], [], []
     for ch, rows in _collect_pending(raw):
+        if ch and ch not in chaps:
+            chaps.append(ch)
         for r in rows:
             if r.startswith("需澄清："):
                 t = r[len("需澄清："):].strip().rstrip("。；; ")
@@ -125,12 +157,15 @@ def _overview_pending(raw) -> str:
                 t = r.strip().rstrip("。；; ")
                 if t and t not in cl:
                     cl.append(t)
-    out = []
+    if not cl and not cf:
+        return ""
+    bits = []
     if cl:
-        out.append("需澄清：" + "；".join(cl) + "。")
+        bits.append("需澄清 %d 条" % len(cl))
     if cf:
-        out.append("需确认：" + "；".join(cf) + "。")
-    return "".join(out)
+        bits.append("需确认 %d 条" % len(cf))
+    labels = "、".join(_chap_label(c) for c in chaps) if chaps else "全篇"
+    return _cap_overview("**%s**，涉及 %d 章：%s；请逐项确认后定稿。" % ("、".join(bits), len(chaps), labels))
 
 
 def _group_by_chapter(items):
@@ -379,5 +414,18 @@ def shape_check(md: str, facts: dict | None = None) -> list[str]:
         if _ph in md:
             issues.append("S9 出现概述句：%s" % _ph)
             break
+
+    # S10 两段概述各 ≤200 字（用户 2026-12-17：概述要短、不要流水账）
+    _ls = [l.strip() for l in lines]
+    for _h in (SEC_DONE, SEC_PENDING):
+        if _h in _ls:
+            _i = _ls.index(_h) + 1
+            _body = []
+            while _i < len(lines) and lines[_i].strip():
+                _body.append(lines[_i].strip())
+                _i += 1
+            _txt = " ".join(_body).strip()
+            if len(_txt) > _OVERVIEW_MAX:
+                issues.append("S10 概述超过 200 字（%s 段 %d 字）" % (_h.strip("*✅❓ "), len(_txt)))
 
     return issues

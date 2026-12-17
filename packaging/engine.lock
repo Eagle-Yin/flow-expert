@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T19:15:39",
+  "generated_at": "2026-12-17T19:22:00",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -78,7 +78,7 @@
       "scripts/sync_from_online.py": "4bec42f533de3e68073e5df1465ce4fac7964242b33ba9e24b7d05362cf4c4fa",
       "scripts/sync_skill_refs.py": "c6856e14aa0141730b2f61b45ce01d7185f4dcc022f2f9407818670e0925a3e2",
       "scripts/table_widths.py": "a0d16340e6a591ed425589907e783d14796e38b647389101c129430db283d8b4",
-      "scripts/template_clone.py": "fd9210ce2c3c3a57248f82860c68678f08d8e05cbdc879f6b59414b4d7eeb3ef",
+      "scripts/template_clone.py": "c287cc614e75fc6af0547f9d255d5f1361e283c23cf2e00883e890d695a10915",
       "scripts/template_publish.py": "30c7c1435edfb17150585964c7ffdd9b37affc35ecb6529ce6c7b469e1cd3c24",
       "scripts/update_sheets.py": "9165a384cb6e5f8b79e481437a5ec74df3d94c500d2a4a48d0458228edbc22c0",
       "scripts/validate_structure.py": "122db420dd539e2517d8be0444636c16595dbf90be1e2849c4c7bfb4cc0c4ddc",
@@ -91,7 +91,7 @@
       "skill/references/l5-activity-spec.md": "53a8b2503a1fb7a04348eec513d29ccb8482c08668b2afa33134c23b4a42cbfe",
       "skill/references/process-file-template.md": "a3f6e223aa778bbc16c27ae58334b88174c83ecc2d8e3f041344e3061fb20347",
       "skill/references/quality-review-rubric.md": "ddb099170d8f81e89b1f3ea918c34f0e840af8de6789527febe864783a182dd1",
-      "skill/references/reply-template.md": "56f9658ef591514b263f4bc2615d8b58581555ce7a8ac585bc27019f39fde6d4",
+      "skill/references/reply-template.md": "2f20681f77e6be147cb2678edcbf78ceb1ccd3c70824d8184414737c0fe483ad",
       "skill/references/scene-sheet-spec.md": "c1a680ada373fc762e264f43f08617936c86bd53b7eca80291b70a4a568d9cfe",
       "skill/references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "skill/references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",
@@ -121,7 +121,7 @@
       "references/l5-activity-spec.md": "53a8b2503a1fb7a04348eec513d29ccb8482c08668b2afa33134c23b4a42cbfe",
       "references/process-file-template.md": "a3f6e223aa778bbc16c27ae58334b88174c83ecc2d8e3f041344e3061fb20347",
       "references/quality-review-rubric.md": "ddb099170d8f81e89b1f3ea918c34f0e840af8de6789527febe864783a182dd1",
-      "references/reply-template.md": "56f9658ef591514b263f4bc2615d8b58581555ce7a8ac585bc27019f39fde6d4",
+      "references/reply-template.md": "2f20681f77e6be147cb2678edcbf78ceb1ccd3c70824d8184414737c0fe483ad",
       "references/scene-sheet-spec.md": "c1a680ada373fc762e264f43f08617936c86bd53b7eca80291b70a4a568d9cfe",
       "references/selfcheck-triage.md": "36f0daa11a6dcab4ad93bfcef8cae5ac224124ec43a57ddcf559b1fce47a5b4e",
       "references/source-table-signatures.md": "99111abfa6c35ef1dd5067e4fa733b84644c4bb75076f7899a33022a43acd956",

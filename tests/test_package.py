@@ -3913,8 +3913,20 @@ def p58():
             problems.append("已完成段应为一段概述（实得 %d 段）" % len(_body))
         elif len(_body[0]) < 30 or _body[0].lstrip().startswith("- "):
             problems.append("已完成概述段不合格：%r" % _body[0][:40])
+        elif len(_body[0]) > 200:
+            problems.append("已完成概述超过 200 字（%d 字，用户 2026-12-17 要求每部分≤200字）" % len(_body[0]))
     except StopIteration:
         problems.append("找不到 ✅ 段标，无法切分")
+
+    # 6 待澄清/确认段同样：一段概述、≤200 字
+    try:
+        _i2 = next(n for n, ln in enumerate(lines) if "❓" in ln)
+        _j2 = next((n for n, ln in enumerate(lines) if "质检情况" in ln), len(lines))
+        _pbody = [ln for ln in lines[_i2 + 1:_j2] if ln.strip()]
+        if _pbody and (len(_pbody) != 1 or len(_pbody[0]) > 200):
+            problems.append("待澄清/确认概述不合格（%d 段，%d 字，应一段≤200字）" % (len(_pbody), len(" ".join(_pbody))))
+    except StopIteration:
+        pass
 
     if problems:
         return False, "；".join(problems[:3])

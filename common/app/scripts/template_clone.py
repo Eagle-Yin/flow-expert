@@ -47,11 +47,21 @@ def _sess_api(path, data=None, token=None, method=None):
     if token:
         headers["Authorization"] = "Bearer " + token
     m = (method or ("POST" if data is not None else "GET")).upper()
-    try:
-        r = _sess().request(m, url, json=(data if data is not None else None), headers=headers, timeout=90)
-        return r.json()
-    except Exception as e:  # noqa: BLE001
-        return {"code": -1, "msg": str(e)[:200]}
+    last = None
+    for attempt in range(6):
+        try:
+            r = _sess().request(m, url, json=(data if data is not None else None), headers=headers, timeout=90)
+            last = r.json()
+        except Exception as e:  # noqa: BLE001
+            last = {"code": -1, "msg": str(e)[:200]}
+        # 飞书限流（99991400 request trigger frequency limit）：退避重试（1.5s, 3s, 4.5s…）
+        if isinstance(last, dict) and (last.get("code") == 99991400
+                                       or "frequency limit" in str(last.get("msg") or "")):
+            import time as _tt
+            _tt.sleep(1.5 * (attempt + 1))
+            continue
+        return last
+    return last
 
 
 sft.api = _sess_api
