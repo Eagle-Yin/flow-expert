@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""REQ-68 在线表模板克隆：copy wiki《流程支撑文件》sheet → 只填内容。
+
+格式面（列宽/冻结/表头样式/grid）来自模板副本；
+内容面（值 + 换行 + 我们数据的合并组）来自 assets/流程支撑文件.xlsx（按表头同列直接对位）。
+"""
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+import sheet_from_template as sft  # noqa: E402
+
+TABS = ("文件说明", "1、BI清单", "2、L6清单", "3、业务规则")
+
+
+def _root():
+    from _paths import data_dir
+    return data_dir("data").parent
+
+
+def _norm(c):
+    if c is None:
+        return ""
+    if hasattr(c, "strftime"):
+        return c.strftime("%Y-%m-%d")
+    return str(c).strip()
+
+
+def _xlsx_rows(tab):
+    from openpyxl import load_workbook
+    wb = load_workbook(os.path.join(str(_root()), "assets", "流程支撑文件.xlsx"), data_only=True)
+    return wb[tab]
+
+
+def _values(token, sid, rng):
+    r = sft.api("/sheets/v2/spreadsheets/%s/values/%s!%s" % (token, sid, rng), token=sft.tok())
+    return ((r.get("data") or {}).get("valueRange") or {}).get("values") or []
+
+
+def fill_support(token):
+    """把 xlsx 内容填进模板副本（不改列宽/冻结；合并按 xlsx 的数据分组重建）。返回回读摘要。"""
+    from openpyxl.utils import get_column_letter as gl
+    t = sft.tabs(token)
+    out = {}
+    for tab in TABS:
+        sid = t[tab]["sheet_id"]
+        ws = _xlsx_rows(tab)
+        rows = [[_norm(c) for c in r] for r in ws.iter_rows(values_only=True)]
+        while rows and not any(rows[-1]):
+            rows.pop()
+        tmpl = _values(token, sid, "A1:W220")
+        old_ne = sum(1 for row in tmpl if any(str(x).strip() for x in (row or []) if x is not None))
+        sft.unmerge_all(token, sid)
+        if tab == "文件说明":
+            hdr = tmpl[0][:5] if tmpl else []
+            body = [r[:5] + [""] * max(0, 5 - len(r)) for r in rows[2:]]
+            want = [hdr] + body
+            ncol = 5
+            start_row = 1
+            clear_from = 1 + len(want)
+        else:
+            want = [r for r in rows]
+            ncol = max(len(r) for r in want)
+            start_row = 1
+            clear_from = 1 + len(want)
+        # 写新值
+        vr = [{"range": "%s!A%d:%s%d" % (sid, start_row, gl(ncol), start_row + len(want) - 1),
+               "values": want}]
+        # 清多余旧行
+        if old_ne > clear_from - 1:
+            vr.append({"range": "%s!A%d:%s%d" % (sid, clear_from, gl(ncol), old_ne),
+                       "values": [[""] * ncol for _ in range(old_ne - clear_from + 1)]})
+        sft.put(token, [(x["range"], x["values"]) for x in vr])
+        # 合并按 xlsx 分组重建
+        for rg in ws.merged_cells.ranges:
+            sft.merge(token, "%s!%s" % (sid, str(rg)))
+        out[tab] = {"rows": len(want), "old_nonempty": old_ne}
+    return readback(token, out)
+
+
+def readback(token, base=None):
+    t = sft.tabs(token)
+    res = {}
+    for tab in TABS:
+        s = t[tab]
+        sid = s["sheet_id"]
+        gp = s.get("grid_properties") or {}
+        vals = _values(token, sid, "A1:W220")
+        ne = sum(1 for row in vals if any(str(x).strip() for x in (row or []) if x is not None))
+        res[tab] = {"nonempty_rows": ne, "merges": len(s.get("merges") or []),
+                    "frozen_col": gp.get("frozen_column_count"), "frozen_row": gp.get("frozen_row_count"),
+                    "cols": gp.get("column_count")}
+
+    def _same(tab, sid, rng, want):
+        vals = _values(token, sid, rng)
+        got = [[_norm(x) for x in (row or [])] for row in vals]
+        return got == want
+    return res
+
+
+def clone_support(name):
+    token, url = sft.copy_tpl(sft.TPL_SUPPORT, name, force=True)
+    try:
+        rb = fill_support(token)
+    except Exception:
+        try:
+            sft.api("/drive/v1/files/%s?type=sheet" % token, token=sft.tok(), method="DELETE")
+        except Exception:
+            pass
+        raise
+    return token, url, rb
