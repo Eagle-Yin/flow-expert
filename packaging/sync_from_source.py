@@ -33,7 +33,7 @@ FLOW_DOC_SRC = Path(
 # common/engine/pelint-flow。可用 PELINT_SRC 覆盖。
 PELINT_SRC = Path(
     os.environ.get("PELINT_SRC")
-    or Path.home() / "AppData" / "Local" / "hermes" / "tools" / "pelint-flow"
+    or (PKG / "common" / "engine" / "pelint-flow")     # 2026-12-17 M1：repo 即唯一源
 )
 
 APP = PKG / "common" / "app"
@@ -111,7 +111,7 @@ def copy_engine() -> None:
             continue
         if p.name in ENGINE_EXTRA_SKIP or not clean_file(p.name):
             continue
-        shutil.copy2(p, ENGINE / p.name)
+        _cp(p, ENGINE / p.name)
 
 
 def copy_app() -> None:
