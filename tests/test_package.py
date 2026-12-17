@@ -4155,6 +4155,12 @@ def p62():
     m2 = {"chapters": [{"title": "x", "level": 3, "paragraphs": [], "tables": [], "blocks": []}]}
     if ODM.want_from_model(m2, {})[0]["block_type"] != 5:
         return False, "三级标题 block_type 不对"
+    # 导入回读的链接可能是百分号编码 → _p_style 必须解码成原样 URL（否则 D-11 红）
+    _blk = {"block_type": 2, "text": {"elements": [{"text_run": {
+        "content": "x", "text_element_style": {"link": {"url": "https%3A%2F%2Fexample.com%2Fa"}}}}]}}
+    _b, _lk = ODM._p_style(_blk)
+    if _lk != "https://example.com/a":
+        return False, "编码链接没解码：%r" % _lk
     return True, "want_from_model 同形（p/tbl/img + bold/block_type/link/widths_cm/align）"
 
 
@@ -4168,6 +4174,7 @@ def p63():
         (fs, "PE_DOC_WANT", "feishu_sync 没读 PE_DOC_WANT"),
         (fs, "want_from_model", "feishu_sync 没接 want_from_model"),
         (fs, "_sync_images_pics", "feishu_sync model 路径没走图片同步"),
+        (fs, "post_import", "feishu_sync create/newversion 导入后没做就地规范化（链接会丢）"),
         (sp, "PE_DOC_WANT", "doc_publish 没读 PE_DOC_WANT 开关"),
         (ad, "if docx else []", "feishu 后端空 docx 仍传 --docx"),
         (pr, "_expected_multi", "probe D-12b 没改成按当前数据算期望"),

@@ -676,6 +676,16 @@ def main():
             io.open(REG, "w", encoding="utf-8").write(json.dumps(reg, ensure_ascii=False, indent=1))
             stats["owner_ok"] = ok
             stats["doc"], stats["url"] = doc, url
+            # M3.2 补丁：导入(create/newversion)后立刻按 want 就地规范化一次——
+            # docx 导入会丢 run 级样式（超链接的文字链接属性），用同一 diff 引擎补回，
+            # 让 create/newversion 的终态与 patch 一致（否则 D-11「超链接指向已登记地址」红）。
+            try:
+                _m2, _st2 = sync_inplace(h, doc, want)
+                stats["post_import"] = {"mode": _m2, "patched_p": _st2.get("patched_p", 0),
+                                        "patched_cell": _st2.get("patched_cell", 0),
+                                        "patched_width": _st2.get("patched_width", 0)}
+            except Exception as ex:
+                stats["post_import_err"] = str(ex)[:200]
     elif mode == "patch":
         reg[flow] = dict(ent, version=version, updated=time.strftime("%Y-%m-%dT%H:%M:%S"))
         io.open(REG, "w", encoding="utf-8").write(json.dumps(reg, ensure_ascii=False, indent=1))

@@ -115,6 +115,10 @@ def _p_style(b):
         if lk.get("url"):
             link = lk["url"]
             break
+    # 导入/接口回读的链接可能是百分号编码（https%3A%2F%2F…）→ 解码成原样 URL；
+    # 飞书 PATCH 接受原样 url，而编码后的链接用户点了跳不过去（见 feishu_sync.want_style）。
+    if link and "%3a" in link.lower():
+        link = urllib.parse.unquote(link)
     return bold, link
 
 

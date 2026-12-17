@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T14:12:42",
+  "generated_at": "2026-12-17T14:47:41",
   "sources": {
     "flow_doc": "flow-doc",
     "pelint_flow": "pelint-flow"
@@ -33,7 +33,7 @@
   "app": {
     "files": {
       "assets/流程支撑文件.xlsx": "2e88326582c67bc96b8498dcba5e2179408f49511f1d77b881ed70e7d9c47cdc",
-      "assets/流程文件模版.xlsx": "6b1afa4ca3e7b2948ed1c3c779cf9c6e39b24276a8070d576ae8ea13daa17d83",
+      "assets/流程文件模版.xlsx": "27845a6c00fe226dddece6b439c5653edc90098e3b86e95dce9de88fea38803c",
       "docs/errata.md": "a2413757522db3307169711cdbaa584387df28c8c46f8fadfaf4706e326aa0d4",
       "iron/state/flowdoc_channel.flag": "89228f182debc5c63ad4ef61180420b5ba3b408a8cc78cf13e7ab5f80c322e43",
       "scripts/_paths.py": "3f8f0d209c085f64692bc50b00badf5f0754798a87acc0e2120267f449b83376",
@@ -44,7 +44,7 @@
       "scripts/errata_check.py": "c8e1aa3c15cccfdae2aa6932338b2ac51ab6180a7e794c9d8808283465c06fce",
       "scripts/extract_material.py": "11b86154be4f792356e62774b5c15a53281fb9951b4000217f0adac80caa1326",
       "scripts/fact_check.py": "d8df90aef0f81524b7f62e6cc18f45fa76b425c92808d32eaed6dfbedc05e1d5",
-      "scripts/feishu_sync.py": "a7d878fec9896685803b32553b1982bca65d4f739b279b9dabb12944efff4ee0",
+      "scripts/feishu_sync.py": "d4862acbd1e5b529bdb0d9b1d110073ac614357fb066a86841aa8804337926aa",
       "scripts/feishu_user.py": "ecad90a51b1d0cee307e9bb09393c621379f4fdfb53c9c4275a84c17a2ddb0ae",
       "scripts/fig_pixel_check.py": "f3e758552e2ef516b2d955d47864ddd6d61e4f6ee5c7d8f61595b18eb34c1754",
       "scripts/fig_spec.py": "dd916c9bae5724bff1b6e7b44c1d7074def5a03f4a152110560c57844325bd36",
@@ -54,7 +54,7 @@
       "scripts/l5_spec.py": "f3303397a83dae3f702d625ae17d9ab23f4cffb735fe31281fcacd6897256daf",
       "scripts/lexicon.py": "8b5138ac868d95557b2c738d927ff7133aad928c2d84238f0c76938b74eec2c0",
       "scripts/one_file_check.py": "8a3bd8f90cf9a5ad3363cde12a0af67c90338edfdcd77de26405a1dca8a5d4aa",
-      "scripts/online_doc_model.py": "a83b11e5134b48196cbef8a819b91d31ba10318d196d6f591fa6f0973b39d13a",
+      "scripts/online_doc_model.py": "9f13884fc3d5c715c4ecb281d14ce860705f2abe0883286a7404c67224294e9e",
       "scripts/online_reconcile.py": "f512208f2f349911b545811a7ba1b8aad9a8b92e8bc2e286a62af782639e2a7b",
       "scripts/parse_support.py": "cbc4c0ca655ebf7d8f2f42586b24f6703463e60d3382ab0bf9a4f30ab78bb311",
       "scripts/parse_workbook.py": "30a8e52efeb7596d231f802d46feda3e02d4484e63f6ac707de15deb2ea5623e",
