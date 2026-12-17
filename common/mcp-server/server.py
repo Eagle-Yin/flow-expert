@@ -1311,6 +1311,17 @@ def deliver(
                 "hint": "按 data.issues 改数据后重试（不要为了让判据变绿去放宽判据）。",
                 "data": dvd, "steps": steps}
 
+    # 2.5) 一致性校验（C1 KCP⊂L5 / C2 L6≡L5 / C3 图活动节点≡L5）
+    cc = _run(_app_script("consistency_check.py"), [], cwd=APP)
+    ccd = cc.get("data") if isinstance(cc.get("data"), dict) else {}
+    ok_c = bool(cc.get("ok")) and ccd.get("ok") is True
+    steps.append({"step": "consistency_check", "ok": ok_c})
+    if not ok_c:
+        return {"ok": False, "stage": "consistency",
+                "reason": "；".join(str(x) for x in (ccd.get("issues") or [])[:3]) or "一致性校验未通过",
+                "hint": "按 issues 修数据后再试：KCP 编号须在 L5 活动内；L6 的 L5编号要覆盖全部 L5；流程图活动节点须与 L5 活动一致。",
+                "checks": ccd.get("checks"), "issues": ccd.get("issues"), "steps": steps}
+
     # 3) 图位：规范图 3.2-<流程>.png 必须就位
     fs = figure_status(flow=name)
     ok_f = bool(fs.get("ok")) and fs.get("bound") is True
