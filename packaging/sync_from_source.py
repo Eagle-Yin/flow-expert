@@ -26,7 +26,7 @@ from pathlib import Path
 PKG = Path(os.environ.get("FLOW_EXPERT_HOME") or Path(__file__).resolve().parents[1])
 FLOW_DOC_SRC = Path(
     os.environ.get("FLOW_DOC_SRC")
-    or Path.home() / "AppData" / "Local" / "hermes" / "projects" / "flow-doc"
+    or (PKG / "common" / "app")     # 2026-12-17 M1：repo 即唯一源（不再从 hermes 镜像）
 )
 # 图引擎的唯一源位置（这是**唯一源本身**，不是旧布局残留）：
 # 引擎目前不在 flow-doc 下，而在 hermes/tools/pelint-flow。同步把它拷进
@@ -41,6 +41,16 @@ ENGINE = PKG / "common" / "engine" / "pelint-flow"
 SKILL_SRC = PKG / "common" / "skill" / "process-expert"
 SKILL_DST = APP / "skill"
 LOCK = PKG / "packaging" / "engine.lock"
+
+def _cp(src, dst):
+    """copy2；源与目标同一文件时跳过（repo 即源后 copy 变成自拷贝）。"""
+    try:
+        if Path(src).resolve() == Path(dst).resolve():
+            return
+    except Exception:
+        pass
+    shutil.copy2(src, dst)
+
 
 APP_SCRIPTS_SKIP = {"__pycache__"}
 APP_DATA_EXAMPLES = {
@@ -120,7 +130,7 @@ def copy_app() -> None:
     want = {p.name for p in (FLOW_DOC_SRC / "scripts").glob("*.py") if clean_file(p.name)}
     for p in sorted((FLOW_DOC_SRC / "scripts").glob("*.py")):
         if p.name in want:
-            shutil.copy2(p, APP / "scripts" / p.name)
+            _cp(p, APP / "scripts" / p.name)
     mirrors_removed = []
     for q in sorted((APP / "scripts").glob("*.py")):
         if q.name not in want and q.name != "_paths.py":
@@ -136,7 +146,7 @@ def copy_app() -> None:
     # 否则副本 spec 漂移会导致 _refresh_figure 用旧 spec 重渲出旧图——2026-12-10 实测根因）
     for p in sorted((FLOW_DOC_SRC / "spec").glob("*.json")):
         if clean_file(p.name) and not p.name.startswith("_"):
-            shutil.copy2(p, APP / "spec" / p.name)
+            _cp(p, APP / "spec" / p.name)
 
     # 规范图：flow-doc/figures/ 下的 3.2-<L4>.png（真实生产图，不含 .bak 与 _old/）
     src_fig = FLOW_DOC_SRC / "figures"
@@ -145,17 +155,17 @@ def copy_app() -> None:
         for p in sorted(src_fig.glob("3.2-*.png")):
             if ".bak" in p.name:
                 continue
-            shutil.copy2(p, APP / "figures" / p.name)
+            _cp(p, APP / "figures" / p.name)
 
     # 模板（真实流程数据不随包）
     for p in sorted((FLOW_DOC_SRC / "assets").glob("*.xlsx")):
         if clean_file(p.name):
-            shutil.copy2(p, APP / "assets" / p.name)
+            _cp(p, APP / "assets" / p.name)
 
     # 错题集：机器断言的输入
     errata = FLOW_DOC_SRC / "docs" / "errata.md"
     if errata.exists():
-        shutil.copy2(errata, APP / "docs" / "errata.md")
+        _cp(errata, APP / "docs" / "errata.md")
 
     # 数据只放 example：真实数据另存目录，不随包；已存在的安装态数据不许覆盖
     for name in APP_DATA_EXAMPLES:
