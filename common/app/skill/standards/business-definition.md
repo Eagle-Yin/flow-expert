@@ -1,7 +1,7 @@
 # 业务定义 · 写法标准（固化）
 
 > 来源：① Hermes《能力二：流程文件编写》编写八步法 §1.1「业务定义的专业要求」/ §1.2「定义里必须抽出的四件东西」
-> （存档：`hermes/archive/pe-process-expert-retired-20261204-154202/process-expert/references/writing-workflow-8-steps.md`）；
+> （存档：`writing-workflow-8-steps.md（Hermes 存档：pe-process-expert-retired-20261204-154202）`）；
 > ② 用户 2026-12-17 19:55 飞书实测要求（专业定义方法 + 差异化适配 + 行文模板）。
 > 唯一事实源=本文件；产品/SKILL/判据都引用本文件，不再各自另写一套。
 
