@@ -195,3 +195,170 @@ def xlsx_table(name):
 def template_header(doc, B, table_id):
     rs, cs, w, cells, texts = get_table(doc, B, table_id)
     return texts[:cs]
+
+
+# ── 整篇填充（S2 PoC 的正式实现；只填内容，格式=模板副本自带）────────────────
+
+
+def _api_patch(doc, bid, payload):
+    return _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, bid), token=sft.tok(), method="PATCH",
+                       data=payload), "patch")
+
+
+def _delete_child(doc, start):
+    return sft.api("/docx/v1/documents/%s/blocks/%s/children/batch_delete" % (doc, doc), token=sft.tok(),
+                   method="DELETE", data={"start_index": start, "end_index": start + 1})
+
+
+def _upload_image(block_id, name, blob):
+    import requests
+    r = requests.post("https://open.feishu.cn/open-apis/drive/v1/medias/upload_all",
+                      headers={"Authorization": "Bearer " + sft.tok()},
+                      files={"file": (name, blob, "image/png")},
+                      data={"file_name": name, "parent_type": "docx_image",
+                            "parent_node": block_id, "size": str(len(blob))}, timeout=180)
+    return r.json()["data"]["file_token"]
+
+
+def _scene_fill(doc, tid):
+    """场景清单表 7 活动列 → 按 xlsx 活动数扩列（合并区内插列，合并自动扩）。"""
+    import time as _t
+    S = xlsx_table("流程场景清单")
+    n_act = len(S[1]) - 4
+    B = byid(blocks(doc))
+    pr = B[tid]["table"]["property"]
+    cur = pr["column_size"] - 4
+    for _ in range(n_act - cur):
+        _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
+                    data={"insert_table_column": {"column_index": 5}}), "insert_col")
+        _t.sleep(0.2)
+    _t.sleep(1)
+    for i in range(4, 4 + n_act):
+        _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
+                    data={"update_table_property": {"column_width": 76, "column_index": i}}), "col_width")
+    B = byid(blocks(doc))
+    rs0 = B[tid]["table"]["property"]["row_size"]
+    for i in range(len(S) - rs0):
+        _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
+                    data={"insert_table_row": {"row_index": rs0 + i}}), "insert_row_scene")
+        _t.sleep(0.3)
+    _t.sleep(1.5)
+    B = byid(blocks(doc))
+    pr = B[tid]["table"]["property"]
+    rs, cs, w, cells, texts = get_table(doc, B, tid)
+    mat = [[str(S[0][c] or "") for c in range(cs)],
+           [""] * 4 + [str(S[1][c] or "") for c in range(4, cs)],
+           ["", "", str(S[1][2] or ""), str(S[1][3] or "")] + [str(S[2][c] or "") for c in range(4, cs)]]
+    for r in range(3, rs):
+        mat.append([str(S[r][c] or "") for c in range(cs)])
+    mg = pr.get("merge_info") or []
+    for r in range(rs):
+        for c in range(cs):
+            idx = r * cs + c
+            m = mg[idx] if idx < len(mg) else {}
+            if m.get("col_span", 1) == 0 or m.get("row_span", 1) == 0:
+                continue
+            val = mat[r][c].strip()
+            if texts[idx] != val:
+                set_cell(doc, B, cells[idx], val)
+    # 模板语义：上游触发业务列相同值相邻合并（常规两行模板已有 C4:C5；战略两行补 C6:C7）
+    rows_c = [r for r in range(3, rs)]
+    for a, b in zip(rows_c, rows_c[1:]):
+        if mat[a][2] and mat[a][2] == mat[b][2] and b == a + 1:
+            _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
+                        data={"merge_table_cells": {"row_start_index": a, "row_end_index": b + 1,
+                                                    "column_start_index": 2, "column_end_index": 3}}), "merge_c")
+
+
+def fill_document(doc, flow_name=""):
+    """把数据根内容填进已 copy 的模板副本（§1 正文/§2 KCP/§3.1 场景/§3.2 图/§4 角色/§5 L5/§6 指标/§7.1 链接）。
+    返回回读摘要 dict。只写内容，不设任何格式常量。"""
+    import time as _t
+    root = _data_root()
+    dc = load_content()
+    links = json.load(open(os.path.join(root, "data", "links.json"), encoding="utf-8")).get("files") or {}
+    B = byid(blocks(doc))
+    ch = root_children(doc, B)
+    set_text(doc, ch[1], dc.get("biz_definition") or "")
+    set_text(doc, ch[2], dc.get("scope") or "")
+    # 删「模板说明」callout（quote_container，含"模板说明，正式文件删除"）
+    for i, c in enumerate(ch):
+        if (B[c].get("block_type") == 34) and ("模板说明" in " ".join(
+                btext(B.get(k, {})) for k in (B[c].get("children") or []))):
+            _delete_child(doc, i)
+            break
+    _t.sleep(1.2)
+    B = byid(blocks(doc))
+    ch = root_children(doc, B)
+    tables = [c for c in ch if B[c].get("block_type") == 31]
+    # §2 KCP
+    set_rows(doc, tables[0], kcp_rows(dc))
+    # §3.1 场景
+    _scene_fill(doc, tables[2])
+    # §4 §5 §6
+    for tid, sheet in ((tables[3], "流程角色职责"), (tables[4], "L5活动说明"), (tables[5], "流程绩效指标")):
+        Bx = byid(blocks(doc))
+        hdr = template_header(doc, Bx, tid)
+        data = xlsx_table(sheet)
+        set_rows(doc, tid, [hdr] + [r[:len(hdr)] for r in data[1:]])
+    # §3.2 图：删模板画板(43) → 同位置插 image 块 → 上传 → replace_image（引擎原图）
+    B = byid(blocks(doc))
+    ch = root_children(doc, B)
+    bi = [i for i, c in enumerate(ch) if B[c].get("block_type") == 43]
+    l4 = dc.get("l4_name") or flow_name
+    fig = os.path.join(root, "figures", "3.2-%s.png" % l4)
+    if bi and os.path.exists(fig):
+        i = bi[0]
+        sft.api("/docx/v1/documents/%s/blocks/%s/children/batch_delete" % (doc, doc), token=sft.tok(),
+                method="DELETE", data={"start_index": i, "end_index": i + 1})
+        _t.sleep(1.2)
+        r = _ok(sft.api("/docx/v1/documents/%s/blocks/%s/children" % (doc, doc), token=sft.tok(), method="POST",
+                        data={"children": [{"block_type": 27, "image": {}}], "index": i}), "add_image")
+        nb = ((r.get("data") or {}).get("children") or [{}])[0].get("block_id")
+        blob = open(fig, "rb").read()
+        ft = _upload_image(nb, os.path.basename(fig), blob)
+        _api_patch(doc, nb, {"replace_image": {"token": ft}})
+    # §7.1 链接段（bullet 改成带超链接 text_run）
+    B = byid(blocks(doc))
+    ch = root_children(doc, B)
+    url = (links.get("流程支撑文件") or {}).get("url", "")
+    if url:
+        for c in ch:
+            if B[c].get("block_type") == 12 and "mention_doc" in json.dumps(B[c], ensure_ascii=False):
+                el = {"text_run": {"content": "• %s流程支撑文件" % flow_name,
+                                   "text_element_style": {"link": {"url": url}}}}
+                _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
+                break
+    _t.sleep(2)
+    return readback(doc)
+
+
+def readback(doc):
+    """回读摘要：标题 / 各表 dims+列宽 / 图片数 / 画板数 / 模板说明是否残留。"""
+    B = byid(blocks(doc))
+    ch = root_children(doc, B)
+    tabs = []
+    for c in ch:
+        if B[c].get("block_type") == 31:
+            rs, cs, w, cells, texts = get_table(doc, B, c)
+            tabs.append({"rows": rs, "cols": cs, "widths": w})
+    return {"root_children": len(ch),
+            "headings": [btext(B[c]) for c in ch if B[c].get("block_type") in (3, 4)],
+            "tables": tabs,
+            "images": sum(1 for c in ch if B[c].get("block_type") == 27),
+            "boards": sum(1 for c in ch if B[c].get("block_type") == 43),
+            "template_note_left": any("模板说明" in btext(B[c]) for c in ch)}
+
+
+def build_from_template(name, flow_name=""):
+    """copy 模板 docx → fill_document → 返回 (doc_token, url, 回读摘要)。"""
+    doc, url = copy_template(name)
+    try:
+        rb = fill_document(doc, flow_name=flow_name)
+    except Exception:
+        try:
+            delete_doc(doc)
+        except Exception:
+            pass
+        raise
+    return doc, url, rb
