@@ -504,12 +504,24 @@ def fill_document(doc, flow_name=""):
     # §7.1 链接段（bullet 改成带超链接 text_run）
     url = (links.get("流程支撑文件") or {}).get("url", "")
     if url:
+        _done7 = False
         for c in ch:
             if B[c].get("block_type") == 12 and "mention_doc" in json.dumps(B[c], ensure_ascii=False):
                 el = {"text_run": {"content": "• %s流程支撑文件" % flow_name,
                                    "text_element_style": {"link": {"url": url}}}}
                 _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
+                _done7 = True
                 break
+        if not _done7:
+            # 新版模板 7.1 的 bullet 没有 mention_doc → 按标题定位，写文字+超链接
+            _h71 = next((i for i, c in enumerate(ch) if B[c].get("block_type") == 4 and "7.1" in btext(B[c])), None)
+            if _h71 is not None:
+                for c in ch[_h71 + 1:]:
+                    if B[c].get("block_type") == 12:
+                        el = {"text_run": {"content": "• %s流程支撑文件" % flow_name,
+                                           "text_element_style": {"link": {"url": url}}}}
+                        _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
+                        break
     # §3.1 场景清单短链：模板「流程场景清单：」bullet 挂超链接 → 在线场景清单（D-11 要两个登记链接都在）
     surl = (links.get("流程场景清单") or {}).get("url", "")
     if surl:
