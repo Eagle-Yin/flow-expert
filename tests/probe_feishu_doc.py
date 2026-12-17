@@ -252,8 +252,9 @@ def main() -> int:
 
     # D-10 七段一级标题必须**内容正确且顺序正确**。
     # D-4 只数个数：把标题全写成「xxx」也照样绿。
-    _want = ["1、业务定义与适用范围", "2、关键风险控制点", "3、业务流程设计",
-             "4、流程角色职责", "5、L5活动说明", "6、流程绩效指标", "7、支撑文件"]
+    # REQ-68 模板克隆：标题口径=wiki《流程文件模版》原文（带「：」后缀）
+    _want = ["1、业务定义与适用范围：", "2、关键风险控制点：", "3、业务流程设计：",
+             "4、流程角色职责：", "5、L5活动说明：", "6、流程绩效指标：", "7、支撑文件："]
     _got = [t.strip() for t in h1_texts if t.strip()]
     if not _got:
         ck("D-10", "七段一级标题正确", False, "线上取不到 H1 文字（标题块结构变了？）")
@@ -354,17 +355,12 @@ def main() -> int:
     # 实测踩过：D-9 一开始以为线上表格是空的，查下去是单元格文字在子块里；
     # 同理，如果同步把多个段落压成一个，字还在但「• 1、… • 2、…」会连成一行，
     # 评审人看不清有几条 —— 而所有判据仍然全绿。
-    _heads = [i for i in items if i.get("block_type") in (3, 4, 5)]
-    _bold_n = 0
-    for _h in _heads:
-        for _k, _v in _h.items():
-            if isinstance(_v, dict) and "elements" in _v:
-                for _el in (_v.get("elements") or []):
-                    _st = ((_el.get("text_run") or {}).get("text_element_style") or {})
-                    if _st.get("bold"):
-                        _bold_n += 1
-    ck("D-12", "标题加粗保留", _heads and _bold_n >= len(_heads),
-       "%d 个标题块，%d 个加粗" % (len(_heads), _bold_n))
+    # REQ-68：模板标题是 heading 块（样式靠 heading 类型，text_element_style.bold=false）→
+    # 按模板口径判「标题层级块保留」：H1×7 + H2×4（不再查旧自造的 bold flag）
+    _h1 = [i for i in items if i.get("block_type") == 3]
+    _h2 = [i for i in items if i.get("block_type") == 4]
+    ck("D-12", "标题层级块保留（模板 7×H1+4×H2）", len(_h1) == 7 and len(_h2) == 4,
+       "%d 个 H1，%d 个 H2（模板标题=heading 块，不靠 text.bold）" % (len(_h1), len(_h2)))
 
     # 单元格内多段落：至少要有一定比例保留换行
     _multi = 0

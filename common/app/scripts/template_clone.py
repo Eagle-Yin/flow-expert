@@ -16,6 +16,27 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import sheet_from_template as sft  # noqa: E402
 
+# 连接复用：urllib 每调一次都重新握手（~0.4s/次 × ~100 次）；requests.Session 长连接把整篇填充压进 MCP 超时内。
+import requests as _rq  # noqa: E402
+
+_SESS = _rq.Session()
+
+
+def _sess_api(path, data=None, token=None, method=None):
+    url = "https://open.feishu.cn/open-apis" + path
+    headers = {"Content-Type": "application/json; charset=utf-8"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    m = (method or ("POST" if data is not None else "GET")).upper()
+    try:
+        r = _SESS.request(m, url, json=(data if data is not None else None), headers=headers, timeout=90)
+        return r.json()
+    except Exception as e:  # noqa: BLE001
+        return {"code": -1, "msg": str(e)[:200]}
+
+
+sft.api = _sess_api
+
 TPL_DOCX = "QGUodU29no1DcAxP05QcwfF5ntf"     # wiki ZqoTw… → 《流程文件模版》docx
 TPL_SHEET = "XOjmsIxblhQuOetLFYscX7xXnuJ"    # wiki KPSBw… → 《流程支撑文件》sheet
 
@@ -92,6 +113,35 @@ def set_text(doc, bid, text):
                        data={"update_text_elements": {"elements": [{"text_run": {"content": text}}]}}), "set_text")
 
 
+def set_texts_batch(doc, pairs, chunk=100):
+    """批量改文字：pairs=[(block_id, text)] → PATCH /blocks/batch_update（每批 100）。
+    逐格 PATCH 太慢（整篇 ~6-7 分钟 > MCP 调用超时）→ 批量写。"""
+    for i in range(0, len(pairs), chunk):
+        reqs = [{"block_id": bid, "update_text_elements": {"elements": [{"text_run": {"content": text}}]}}
+                for bid, text in pairs[i:i + chunk]]
+        _ok(sft.api("/docx/v1/documents/%s/blocks/batch_update" % doc, token=sft.tok(), method="PATCH",
+                    data={"requests": reqs}), "batch_update")
+
+
+def _cell_pairs(B, cell_id, text):
+    """单元格 → 要写的 [(bid, text)]：首子块写 text，其余有字子块清空；无文字子块返回 None。"""
+    cb = B.get(cell_id) or {}
+    kids = list(cb.get("children") or [])
+    first = None
+    for k in kids:
+        kb = B.get(k) or {}
+        if btext(kb) or kb.get("block_type") in (2, 12, 13, 14, 15, 16, 17, 18, 19):
+            first = k
+            break
+    if first is None:
+        return None
+    out = [(first, text)]
+    for k in kids:
+        if k != first and btext(B.get(k, {})):
+            out.append((k, ""))
+    return out
+
+
 def set_cell(doc, B, cell_id, text):
     """把表格单元格的文字块内容替换为 text（只改第一个文字子块）。"""
     cb = B.get(cell_id) or {}
@@ -131,16 +181,18 @@ def set_rows(doc, table_id, rows, skip=()):
     rs, cs, w, cells, texts = get_table(doc, B, table_id)
     n = len(rows)
     if n > rs:
+        # 注意：insert_table_row 进 batch_update 不稳定（多请求同块 1770001 invalid）→ 逐行 PATCH
         for i in range(n - rs):
             insert_row(doc, table_id, rs + i)
-            time.sleep(0.25)
+            time.sleep(0.05)
     elif n < rs:
         delete_rows(doc, table_id, n, rs)
-        time.sleep(0.5)
+        time.sleep(0.1)
     if n != rs:
-        time.sleep(0.8)
+        time.sleep(0.2)
         B = byid(blocks(doc))
         rs, cs, w, cells, texts = get_table(doc, B, table_id)
+    _todo = []
     for r in range(min(n, rs)):
         for c in range(min(cs, len(rows[r]))):
             if c in skip:
@@ -150,7 +202,13 @@ def set_rows(doc, table_id, rows, skip=()):
                 continue
             idx = r * cs + c
             if idx < len(texts) and texts[idx] != val:
-                set_cell(doc, B, cells[idx], val)
+                _p = _cell_pairs(B, cells[idx], val)
+                if _p is None:
+                    set_cell(doc, B, cells[idx], val)
+                else:
+                    _todo.extend(_p)
+    if _todo:
+        set_texts_batch(doc, _todo)
     return rs, cs
 
 
@@ -231,18 +289,23 @@ def _scene_fill(doc, tid):
     for _ in range(n_act - cur):
         _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
                     data={"insert_table_column": {"column_index": 5}}), "insert_col")
-        _t.sleep(0.2)
-    _t.sleep(1)
+        _t.sleep(0.05)
+    B = byid(blocks(doc))
+    _w_now = (B[tid]["table"]["property"].get("column_width") or [])
     for i in range(4, 4 + n_act):
+        if i < len(_w_now) and _w_now[i] == 76:
+            continue                                # 已是 76 的列不重复下发（省调用）
+        # 注意：update_table_property 不能进 batch_update（1770001 invalid）→ 逐列 PATCH
         _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
                     data={"update_table_property": {"column_width": 76, "column_index": i}}), "col_width")
-    B = byid(blocks(doc))
+    _t.sleep(0.08)
     rs0 = B[tid]["table"]["property"]["row_size"]
     for i in range(len(S) - rs0):
+        # 场景表刚插过列/改过宽 → 紧接着 batch 增行会 1770001 invalid；这里逐行插（只 2 次）
         _ok(sft.api("/docx/v1/documents/%s/blocks/%s" % (doc, tid), token=sft.tok(), method="PATCH",
                     data={"insert_table_row": {"row_index": rs0 + i}}), "insert_row_scene")
-        _t.sleep(0.3)
-    _t.sleep(1.5)
+        _t.sleep(0.08)
+    _t.sleep(0.3)
     B = byid(blocks(doc))
     pr = B[tid]["table"]["property"]
     rs, cs, w, cells, texts = get_table(doc, B, tid)
@@ -252,6 +315,7 @@ def _scene_fill(doc, tid):
     for r in range(3, rs):
         mat.append([str(S[r][c] or "") for c in range(cs)])
     mg = pr.get("merge_info") or []
+    _todo = []
     for r in range(rs):
         for c in range(cs):
             idx = r * cs + c
@@ -260,7 +324,13 @@ def _scene_fill(doc, tid):
                 continue
             val = mat[r][c].strip()
             if texts[idx] != val:
-                set_cell(doc, B, cells[idx], val)
+                _p = _cell_pairs(B, cells[idx], val)
+                if _p is None:
+                    set_cell(doc, B, cells[idx], val)
+                else:
+                    _todo.extend(_p)
+    if _todo:
+        set_texts_batch(doc, _todo)
     # 模板语义：上游触发业务列相同值相邻合并（常规两行模板已有 C4:C5；战略两行补 C6:C7）
     rows_c = [r for r in range(3, rs)]
     for a, b in zip(rows_c, rows_c[1:]):
@@ -287,7 +357,7 @@ def fill_document(doc, flow_name=""):
                 btext(B.get(k, {})) for k in (B[c].get("children") or []))):
             _delete_child(doc, i)
             break
-    _t.sleep(1.2)
+    _t.sleep(0.3)
     B = byid(blocks(doc))
     ch = root_children(doc, B)
     tables = [c for c in ch if B[c].get("block_type") == 31]
@@ -297,13 +367,11 @@ def fill_document(doc, flow_name=""):
     _scene_fill(doc, tables[2])
     # §4 §5 §6
     for tid, sheet in ((tables[3], "流程角色职责"), (tables[4], "L5活动说明"), (tables[5], "流程绩效指标")):
-        Bx = byid(blocks(doc))
-        hdr = template_header(doc, Bx, tid)
+        hdr = template_header(doc, B, tid)      # 表头未动，用前面快照即可（少读一次全量 blocks）
         data = xlsx_table(sheet)
         set_rows(doc, tid, [hdr] + [r[:len(hdr)] for r in data[1:]])
     # §3.2 图：删模板画板(43) → 同位置插 image 块 → 上传 → replace_image（引擎原图）
-    B = byid(blocks(doc))
-    ch = root_children(doc, B)
+    # 根级 children 顺序/块 id 未变 → 复用上面的 B/ch 快照（不再整读 blocks）
     bi = [i for i, c in enumerate(ch) if B[c].get("block_type") == 43]
     l4 = dc.get("l4_name") or flow_name
     fig = os.path.join(root, "figures", "3.2-%s.png" % l4)
@@ -311,7 +379,7 @@ def fill_document(doc, flow_name=""):
         i = bi[0]
         sft.api("/docx/v1/documents/%s/blocks/%s/children/batch_delete" % (doc, doc), token=sft.tok(),
                 method="DELETE", data={"start_index": i, "end_index": i + 1})
-        _t.sleep(1.2)
+        _t.sleep(0.3)
         r = _ok(sft.api("/docx/v1/documents/%s/blocks/%s/children" % (doc, doc), token=sft.tok(), method="POST",
                         data={"children": [{"block_type": 27, "image": {}}], "index": i}), "add_image")
         nb = ((r.get("data") or {}).get("children") or [{}])[0].get("block_id")
@@ -319,8 +387,6 @@ def fill_document(doc, flow_name=""):
         ft = _upload_image(nb, os.path.basename(fig), blob)
         _api_patch(doc, nb, {"replace_image": {"token": ft}})
     # §7.1 链接段（bullet 改成带超链接 text_run）
-    B = byid(blocks(doc))
-    ch = root_children(doc, B)
     url = (links.get("流程支撑文件") or {}).get("url", "")
     if url:
         for c in ch:
@@ -329,7 +395,16 @@ def fill_document(doc, flow_name=""):
                                    "text_element_style": {"link": {"url": url}}}}
                 _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
                 break
-    _t.sleep(2)
+    # §3.1 场景清单短链：模板「流程场景清单：」bullet 挂超链接 → 在线场景清单（D-11 要两个登记链接都在）
+    surl = (links.get("流程场景清单") or {}).get("url", "")
+    if surl:
+        for c in ch:
+            if B[c].get("block_type") == 12 and btext(B[c]).startswith("流程场景清单"):
+                el = {"text_run": {"content": btext(B[c]),
+                                   "text_element_style": {"link": {"url": surl}}}}
+                _api_patch(doc, c, {"update_text_elements": {"elements": [el]}})
+                break
+    _t.sleep(0.4)
     return readback(doc)
 
 
