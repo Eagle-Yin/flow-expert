@@ -4269,6 +4269,40 @@ def p65():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def p66():
+    """P-66 质检批注幂等：同一评价+建议不重复发；评价变了才算追评（新增批注）。"""
+    import importlib.util as _iu
+    f = ROOT / "common" / "app" / "scripts" / "quality_annotate.py"
+    spec = _iu.spec_from_file_location("qa_mod_p66", f)
+    qa = _iu.module_from_spec(spec)
+    spec.loader.exec_module(qa)
+    calls = []
+
+    def fake(method, path, body=None, tk=None):
+        calls.append((method, path))
+        if method == "POST":
+            return {"code": 0, "data": {"comment_id": "c%d" % len(calls)}}
+        return {"code": 0}
+
+    qa._call = fake
+    st = {"version": 1, "rounds": [], "comments": []}
+    p = TMP / "qa_p66_state.json"
+    items = [{"chapter": "1、业务定义与适用范围", "evaluation": "好", "suggestion": "补"}]
+    r1 = qa.annotate("tk", "doc", items, st, p)
+    n1 = len([c for c in calls if c[0] == "POST"])
+    r2 = qa.annotate("tk", "doc", items, st, p)
+    n2 = len([c for c in calls if c[0] == "POST"])
+    if n1 != 1 or n2 != 1:
+        return False, "同一批注被重复发：POST %d → %d" % (n1, n2)
+    if len(r1.get("created") or []) != 1 or (r2.get("created") or []) or r2.get("skipped") != 1:
+        return False, "去重返回不对：%s / %s" % (r1, r2)
+    r3 = qa.annotate("tk", "doc", [dict(items[0], evaluation="更好")], st, p)
+    n3 = len([c for c in calls if c[0] == "POST"])
+    if n3 != 2 or not (r3.get("created") or []):
+        return False, "评价变了没追加新批注（追评）"
+    return True, "同评价+建议不重复发（第二次 skipped=1）；评价变了新增一条（追评）"
+
+
 CHECKS = {
     "P-1": ("锁与唯一源一致", p1),
     "P-2": ("连接器预检 清单=运行时=握手", p2),
@@ -4335,6 +4369,7 @@ CHECKS = {
     "P-63": ("M3.2.2 PE_DOC_WANT 开关接线", p63),
     "P-64": ("M4 质检情况取批注结果", p64),
     "P-65": ("M1 assets 单份化（运行时副本可删重建）", p65),
+    "P-66": ("质检批注幂等（重复不重发、改了才追评）", p66),
 }
 
 def main() -> int:
