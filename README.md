@@ -10,19 +10,19 @@
 默认目标 DSH：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Eagle-Yin/flow-expert/main/install.ps1?v=0.2.1-20261221-r9-fix1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Eagle-Yin/flow-expert/a3393b0/install.ps1 | iex"
 ```
 
 目标 Hermes（暂时更换环境变量即可，无需改脚本）：
 
 ```powershell
-$env:FLOW_EXPERT_TARGET='hermes'; powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Eagle-Yin/flow-expert/main/install.ps1?v=0.2.1-20261221-r9-fix1 | iex"
+$env:FLOW_EXPERT_TARGET='hermes'; powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Eagle-Yin/flow-expert/a3393b0/install.ps1 | iex"
 ```
 
 目标豆包工作 APP（当前仅支持工作 APP）：
 
 ```powershell
-$env:FLOW_EXPERT_TARGET='doubao'; powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Eagle-Yin/flow-expert/main/install.ps1?v=0.2.1-20261221-r9-fix1 | iex"
+$env:FLOW_EXPERT_TARGET='doubao'; powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Eagle-Yin/flow-expert/a3393b0/install.ps1 | iex"
 ```
 
 ## 智能体自动执行说明（无需你手工编辑文件）
