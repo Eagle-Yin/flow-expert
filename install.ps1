@@ -3,9 +3,9 @@ $ErrorActionPreference = "Stop"
 $env:PYTHONUTF8 = "1"
 $Target = $Target.Trim().ToLower()
 if ($Target -notin @("dsh", "hermes", "doubao")) { throw "FLOW_EXPERT_TARGET must be dsh, hermes, or doubao" }
-$version = "0.2.1-20261221-r9"
+$version = "0.2.1-20261221-r9-fix1"
 $asset = "dsh-flow-expert-$version-public.zip"
-$sha256 = "e3cec573541b3a9902963948179caadd0be0a36ecaa27067bc41c1d5c153ed16"
+$sha256 = "17fb3884f51bd0ffeb453f0b2a3a367b3c6a2b96597f9da93ee9f36c357d3099"
 $url = "https://github.com/Eagle-Yin/flow-expert/releases/download/v$version/$asset"
 $work = Join-Path $env:TEMP ("flow-expert-install-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $work | Out-Null

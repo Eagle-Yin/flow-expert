@@ -1,6 +1,6 @@
 # 流程专家（Flow Expert）· 流程文件编写 / 协同刷新 / 逐章质检
 
-**当前版本：v0.2.1-r9（2026-12-21）**  
+**当前版本：v0.2.1-r9-fix1（2026-12-21）**  
 面向个人本地部署的 **DeepSeek Harness（DSH）**、**Hermes**，并暂时仅向 **豆包工作 APP** 提供。
 
 流程专家读取你提供的制度、初稿流程文件与修改意见，生成可追溯的流程文件、流程支撑表（BI/L6/业务规则/指标等）与流程场景清单；默认以**用户提供文件及初稿流程文件为第一优先依据**。支持 dry-run、在线协同、逐章质检评论、文档所有权回读与显式人工封板。
@@ -29,8 +29,8 @@ $env:FLOW_EXPERT_TARGET='doubao'; powershell -NoProfile -ExecutionPolicy Bypass 
 
 把上面对应平台的一行命令发给智能体。命令会自动：
 
-1. 从 GitHub Release 下载公开安装包 `dsh-flow-expert-0.2.1-20261221-r9-public.zip`
-2. 校验固定 SHA-256：`e3cec573541b3a9902963948179caadd0be0a36ecaa27067bc41c1d5c153ed16`
+1. 从 GitHub Release 下载公开安装包 `dsh-flow-expert-0.2.1-20261221-r9-fix1-public.zip`
+2. 校验固定 SHA-256：`17fb3884f51bd0ffeb453f0b2a3a367b3c6a2b96597f9da93ee9f36c357d3099`
 3. 解压到临时目录并调用对应平台的正式安装脚本
 4. 安装到 `~/.flow-expert/<平台>`，输出 `[FLOW_EXPERT_OK]`
 
@@ -46,7 +46,7 @@ DSH 安装会更新 profile 依赖链接；新开/重载会话后生效。安装
 - 测试床：`author_or_update` 必须显式提供已验证的新副本 config；默认 dry-run、零写入
 - 本地质检模型：OpenAI 兼容端点，默认 `http://127.0.0.1:8010/v1`，可配置覆盖
 
-## v0.2.1-r9 主要交付能力
+## v0.2.1-r9-fix1 主要交付能力
 
 - 以用户制度与初稿为第一依据的结构化模型：员工调动 11 活动 / 4 场景；费用报销 9 活动 / 3 场景
 - 业务定义为真实业务含义；空定义硬闸 `DEFINITION_REQUIRED`，不再沿用模板旧正文
