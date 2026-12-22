@@ -14,7 +14,11 @@ ASSET="flow-expert-${VERSION}.zip"
 SHA256=${FLOW_EXPERT_SHA256:-}
 URL=${FLOW_EXPERT_PACKAGE_URL:-"https://github.com/Eagle-Yin/flow-expert/releases/download/v${VERSION}/${ASSET}"}
 REPO=${FLOW_EXPERT_GITHUB_REPO:-Eagle-Yin/flow-expert}
-OS_NAME=$(uname -s 2>/dev/null || echo unknown)
+OS_NAME=${FLOW_EXPERT_OS_NAME:-$(uname -s 2>/dev/null || echo unknown)}
+BREW_PREFIX=""
+if command -v brew >/dev/null 2>&1; then
+  BREW_PREFIX=$(CDPATH= cd -- "$(dirname -- "$(command -v brew)")/.." 2>/dev/null && pwd || true)
+fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/flow-expert-bootstrap.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
@@ -48,16 +52,22 @@ fi
 case "$TARGET" in dsh|hermes|doubao) ;; *) echo "FLOW_EXPERT_TARGET must be dsh|hermes|doubao" >&2; exit 2;; esac
 
 find_python() {
-  if [ -n "${FLOW_EXPERT_PYTHON:-}" ]; then
-    if [ -x "$FLOW_EXPERT_PYTHON" ] || command -v "$FLOW_EXPERT_PYTHON" >/dev/null 2>&1; then
-      if "$FLOW_EXPERT_PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)' >/dev/null 2>&1; then
-        printf '%s\n' "$FLOW_EXPERT_PYTHON"; return 0
+  for c in \
+    "${FLOW_EXPERT_PYTHON:-}" \
+    "${BREW_PREFIX:+$BREW_PREFIX/bin/python3.13}" \
+    "${BREW_PREFIX:+$BREW_PREFIX/bin/python3}" \
+    "${BREW_PREFIX:+$BREW_PREFIX/opt/python@3.13/bin/python3.13}" \
+    /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 \
+    /opt/homebrew/opt/python@3.13/bin/python3.13 \
+    /usr/local/bin/python3.13 /usr/local/bin/python3 \
+    /usr/local/opt/python@3.13/bin/python3.13 \
+    /Library/Frameworks/Python.framework/Versions/3.13/bin/python3 \
+    python3 python; do
+    [ -n "$c" ] || continue
+    if [ -x "$c" ] || command -v "$c" >/dev/null 2>&1; then
+      if "$c" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)' >/dev/null 2>&1; then
+        printf '%s\n' "$c"; return 0
       fi
-    fi
-  fi
-  for c in python3 python; do
-    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 1)' >/dev/null 2>&1; then
-      printf '%s\n' "$c"; return 0
     fi
   done
   return 1
@@ -68,15 +78,20 @@ if [ -z "$PY" ]; then
   echo "[依赖] 未检测到 Python 3.10+（流程专家运行必需），正在引导安装官方 Python..."
   if [ "$OS_NAME" = "Darwin" ]; then
     if command -v brew >/dev/null 2>&1; then
-      echo "[依赖] 检测到 Homebrew，尝试官方安装：brew install python"
-      brew install python || echo "[依赖] Homebrew 安装未成功，将改用 python.org 官方安装器。"
+      echo "[依赖] 检测到 Homebrew，优先安装成熟版本 python@3.13"
+      if ! brew install python@3.13; then
+        echo "[依赖] python@3.13 安装未成功，尝试 Homebrew 当前官方 python..."
+        brew install python || echo "[依赖] Homebrew 安装未成功，将改用 python.org 官方安装器。"
+      fi
+      hash -r 2>/dev/null || true
+      if [ -n "$BREW_PREFIX" ]; then PATH="$BREW_PREFIX/bin:$PATH"; export PATH; fi
       PY=$(find_python || true)
     fi
     if [ -z "$PY" ]; then
       PKG_URL="https://www.python.org/ftp/python/3.13.1/python-3.13.1-macos11.pkg"
       PKG="$TMP/Python-3.13.1.pkg"
       echo "[依赖] 下载 python.org 官方安装器：$PKG_URL"
-      if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 --connect-timeout 20 -o "$PKG" "$PKG_URL"; else echo "[DEPENDENCY_MISSING] 需要curl或请访问 https://www.python.org/downloads/macos/ 手动安装 Python 3.10+。" >&2; exit 2; fi
+      if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 --connect-timeout 20 -o "$PKG" "$PKG_URL"; else echo "[DEPENDENCY_MISSING] 需要curl或请访问 https://www.python.org/downloads/macos/ 手动安装 Python 3.10+。" >&2; exit 2; fi
       echo "[依赖] 即将打开官方Python安装包，请在官方安装器中完成安装（不会修改宿主主程序）。"
       open "$PKG" || true
       if [ -r /dev/tty ]; then
@@ -143,7 +158,7 @@ if [ -z "$SHA256" ]; then
 fi
 ZIP="$TMP/$ASSET"
 echo "[下载] $URL"
-if command -v curl >/dev/null 2>&1; then curl -fL --retry 3 --connect-timeout 20 -o "$ZIP" "$URL"; else "$RUNPY" -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1],sys.argv[2])' "$URL" "$ZIP"; fi
+if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 --connect-timeout 20 -o "$ZIP" "$URL"; else "$RUNPY" -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1],sys.argv[2])' "$URL" "$ZIP"; fi
 ACTUAL=$("$RUNPY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$ZIP")
 if [ "$ACTUAL" != "$SHA256" ]; then echo "SHA256 mismatch: expected $SHA256 actual $ACTUAL" >&2; exit 2; fi
 echo "[校验] SHA256通过：$ACTUAL"
