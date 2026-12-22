@@ -201,7 +201,7 @@ def _reveal_path(path: Path) -> None:
         if sys.platform == "darwin":
             subprocess.Popen(["open", "-R", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif os.name == "nt":
-            subprocess.Popen(["explorer", f"/select,{path}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(f'explorer /select,"{path}"', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:  # noqa: BLE001
         pass
 
@@ -220,9 +220,30 @@ def _wait_user(prompt: str) -> None:
         return
 
 
+def _downloads_dir() -> Path:
+    """Resolve the user's real Downloads folder (Windows known-folder redirects supported)."""
+    override = os.environ.get("FLOW_EXPERT_DOWNLOADS_DIR")
+    if override:
+        return Path(override).expanduser()
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                raw, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
+                resolved = os.path.expandvars(str(raw))
+                if resolved:
+                    return Path(resolved)
+        except Exception:  # noqa: BLE001
+            pass
+    return Path.home() / "Downloads"
+
+
 def _prepare_visible_skill(skill_file: Path, downloads_dir: Path | None = None) -> Path:
     """Expose the current Doubao upload file in the visible Downloads folder."""
-    downloads = downloads_dir if downloads_dir is not None else (Path.home() / "Downloads")
+    downloads = downloads_dir if downloads_dir is not None else _downloads_dir()
     target_dir = downloads / "flow-expert-skill"
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "SKILL.md"

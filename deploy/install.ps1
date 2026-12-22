@@ -19,13 +19,36 @@ trap { Write-Host "[ERROR] $($_.Exception.Message)"; exit 2 }
 
 function Write-Info([string]$text) { Write-Host $text }
 function Invoke-DownloadWithRetry([string]$uri, [string]$outFile) {
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
         try {
             Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing
             return
         } catch {
-            if ($attempt -eq 3) { throw }
-            Write-Host "[下载] 第$attempt次下载失败，2秒后重试：$($_.Exception.Message)"
+            $msg = $_.Exception.Message
+            if ($msg -match '404|未找到|Not Found') {
+                throw "下载地址不存在（404）：$uri。宿主主程序与流程专家prefix未被修改。"
+            }
+            if ($attempt -eq 5) {
+                throw "网络不可达或抖动：下载失败（$msg）。宿主主程序与流程专家prefix未被修改；请稍后重试或更换网络。"
+            }
+            Write-Host "[下载] 第${attempt}次下载失败，2秒后重试：$msg"
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+function Invoke-ApiWithRetry([string]$uri, [hashtable]$headers) {
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            return Invoke-RestMethod -Uri $uri -Headers $headers
+        } catch {
+            $msg = $_.Exception.Message
+            if ($msg -match '404|未找到|Not Found') {
+                throw "GitHub Release不存在或版本号错误（$msg）。请检查仓库/版本；宿主主程序与流程专家prefix未被修改。"
+            }
+            if ($attempt -eq 5) {
+                throw "网络不可达或抖动：无法访问GitHub Release（$msg）。宿主主程序与流程专家prefix未被修改；请稍后重试或更换网络。"
+            }
+            Write-Host "[下载] 第${attempt}次访问失败，2秒后重试：$msg"
             Start-Sleep -Seconds 2
         }
     }
@@ -71,12 +94,13 @@ function Find-Python {
         $r = Test-PythonCandidate $env:FLOW_EXPERT_PYTHON @()
         if ($r) { return $r }
     }
-    $localCandidates = @(
-        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"),
-        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"),
-        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"),
-        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python310\python.exe")
-    )
+    $localCandidates = @()
+    foreach ($ver in @("Python315", "Python314", "Python313", "Python312", "Python311", "Python310")) {
+        if ($env:LOCALAPPDATA) { $localCandidates += (Join-Path $env:LOCALAPPDATA "Programs\Python\$ver\python.exe") }
+        if ($env:ProgramFiles) { $localCandidates += (Join-Path $env:ProgramFiles "$ver\python.exe") }
+        if (${env:ProgramFiles(x86)}) { $localCandidates += (Join-Path ${env:ProgramFiles(x86)} "$ver\python.exe") }
+        $localCandidates += "C:\$ver\python.exe"
+    }
     foreach ($p in $localCandidates) {
         if ($p -and (Test-Path $p)) {
             $r = Test-PythonCandidate $p @()
@@ -108,7 +132,7 @@ function Install-PythonAndRediscover {
     $installer = Join-Path ([IO.Path]::GetTempPath()) "flow-expert-python-3.13.1-amd64.exe"
     try {
         Write-Host "[依赖] 下载官方 Python 安装器：$url"
-        Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing
+        Invoke-DownloadWithRetry $url $installer
         Write-Host "[依赖] 静默安装到当前用户目录（InstallAllUsers=0，Include_pip=1）..."
         $args = '/quiet InstallAllUsers=0 PrependPath=1 Include_pip=1 Include_launcher=1 Include_test=0'
         $proc = Start-Process -FilePath $installer -ArgumentList $args -Wait -PassThru
@@ -186,7 +210,7 @@ try {
             Write-Host "[下载] 解析GitHub Release：$tag"
         }
         $headers = @{ "User-Agent" = "flow-expert-install"; "Accept" = "application/vnd.github+json" }
-        $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+        $release = Invoke-ApiWithRetry $apiUrl $headers
         $TempRoot = Join-Path ([IO.Path]::GetTempPath()) ("flow-expert-install-" + [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
         $zipAsset = $null
