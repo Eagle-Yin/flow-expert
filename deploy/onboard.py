@@ -206,6 +206,20 @@ def _reveal_path(path: Path) -> None:
         pass
 
 
+def _wait_user(prompt: str) -> None:
+    """Pause for user action; works with both terminal and curl|sh via /dev/tty."""
+    try:
+        if sys.stdin.isatty():
+            input(prompt)
+            return
+        with open("/dev/tty", "r+", encoding="utf-8", errors="replace") as tty:
+            tty.write(prompt)
+            tty.flush()
+            tty.readline()
+    except Exception:  # noqa: BLE001
+        return
+
+
 def _prepare_visible_skill(skill_file: Path, downloads_dir: Path | None = None) -> Path:
     """Expose the current Doubao upload file in the visible Downloads folder."""
     downloads = downloads_dir if downloads_dir is not None else (Path.home() / "Downloads")
@@ -375,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     copied = _copy(command)
     print("\n[复制提示] 已尝试把当前版本连接器命令放入剪贴板=" + str(copied) + "；若Ctrl+V为空，请手动复制上面显示的路径。")
     if not a.no_wait:
-        input("\n完成删除/停用旧版并用当前版本重新添加、确认启用后，回终端按一次 Enter 继续…")
+        _wait_user("\n完成删除/停用旧版并用当前版本重新添加、确认启用后，回终端按一次 Enter 继续…")
     print("\n" + "=" * 64)
     print("当前版本连接器已保存并启用？请到飞书客户端内置“豆包工作”新开“工作”对话（不要独立豆包、不要旧对话）。")
     # Clipboard is only a convenience; the complete steps and prompt are always printed.

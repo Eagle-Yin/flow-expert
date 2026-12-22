@@ -190,7 +190,13 @@ if [ ! -f "$TMP/pkg/deploy/onboard.py" ]; then
   exit 2
 fi
 set +e
-FLOW_EXPERT_PREFIX=${FLOW_EXPERT_PREFIX:-"$HOME/.flow-expert/$TARGET"} "$RUNPY" "$TMP/pkg/deploy/onboard.py" --target "$TARGET" --package "$ZIP" --no-wait
+INTERACTIVE=0
+if [ -t 1 ] && [ -r /dev/tty ] && [ "${FLOW_EXPERT_NO_WAIT:-0}" != "1" ]; then INTERACTIVE=1; fi
+if [ "$INTERACTIVE" = "1" ]; then
+  FLOW_EXPERT_PREFIX=${FLOW_EXPERT_PREFIX:-"$HOME/.flow-expert/$TARGET"} "$RUNPY" "$TMP/pkg/deploy/onboard.py" --target "$TARGET" --package "$ZIP"
+else
+  FLOW_EXPERT_PREFIX=${FLOW_EXPERT_PREFIX:-"$HOME/.flow-expert/$TARGET"} "$RUNPY" "$TMP/pkg/deploy/onboard.py" --target "$TARGET" --package "$ZIP" --no-wait
+fi
 STATUS=$?
 set -e
 exit "$STATUS"
