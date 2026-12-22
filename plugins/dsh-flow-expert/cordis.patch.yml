@@ -1,0 +1,4 @@
+- insert:
+    - id: flow-expert
+      name: '@local/dsh-flow-expert'
+      config: {}

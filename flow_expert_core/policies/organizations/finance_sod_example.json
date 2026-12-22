@@ -1,0 +1,28 @@
+{
+  "schema": "flow-expert.organization-policy.example/1.0",
+  "name": "finance_sod_example",
+  "note": "示例组织策略：财务出纳/审核岗不相容职责。不是通用默认；由具体组织显式启用。",
+  "sod_incompatible": [
+    {
+      "role": "出纳",
+      "duty_keywords": [
+        "审核",
+        "稽核",
+        "档案",
+        "记账",
+        "归档"
+      ],
+      "reason": "出纳不得兼任审核/稽核/档案/记账职责（不相容职责分离，配置驱动）"
+    },
+    {
+      "role": "财务审核岗",
+      "duty_keywords": [
+        "支付",
+        "付款",
+        "记账",
+        "归档"
+      ],
+      "reason": "财务审核岗不得兼任支付/复核记账归档职责（不相容职责分离，配置驱动）"
+    }
+  ]
+}

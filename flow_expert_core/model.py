@@ -1,0 +1,578 @@
+"""FlowModel v1 canonical domain model (Python 3.13 standard library only).
+
+The model is deliberately data-agnostic: no process names, activity codes,
+role names or counts live in this module.  Process differences come from
+loaders (adapters) and GuardPolicy configuration.
+
+Stable identifiers are deterministic UUIDv5 values derived from the process
+namespace plus entity kind and a business key.  ``EntityRegistry`` resolves
+id / code / name / alias tokens to those UUIDs; aliases and old codes can be
+kept on every entity for later renames.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
+
+MODEL_SCHEMA = "flow-expert.flow-model/1.0"
+_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "flow-expert-core/flow-model/1")
+
+# Canonical L5 description labels used when a source provides structured
+# sections (data, not process-specific).
+L5_SEGMENT_LABELS = {
+    "trigger": "触发",
+    "actions": "动作",
+    "completion_criteria": "完成标准",
+    "decision_conditions": "判定条件",
+    "time_limit": "时限",
+}
+
+
+def stable_id(namespace_key: str, kind: str, key: str) -> str:
+    """Deterministic UUID for an entity inside a process namespace."""
+    return str(uuid.uuid5(_NAMESPACE, f"{namespace_key}|{kind}|{key}"))
+
+
+def new_uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def canonical_json(obj: Any) -> str:
+    """Stable JSON used for hashing and deterministic comparisons."""
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def sha256_hex(data: bytes | str) -> str:
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
+class EntityRegistryError(LookupError):
+    pass
+
+
+class EntityResolutionError(EntityRegistryError):
+    pass
+
+
+class AmbiguousEntityError(EntityResolutionError):
+    pass
+
+
+def _from_dict(cls, data: dict[str, Any] | None):
+    """Build an entity dataclass ignoring unknown keys (forward compatible)."""
+    data = data or {}
+    known = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in data.items() if k in known})
+
+
+# ---------------------------------------------------------------------------
+# Entities
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ProcessInfo:
+    code: str = ""
+    name: str = ""
+    l4_code: str = ""
+    l4_name: str = ""
+    definition: str = ""
+    scope: str = ""
+    status: str = ""
+    objectives_value: Any = field(default_factory=list)
+    upstream_downstream: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class Role:
+    id: str = ""
+    code: str = ""
+    name: str = ""
+    duties: list[str] = field(default_factory=list)
+    positions: list[str] = field(default_factory=list)
+    authorization_rules: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class Activity:
+    id: str = ""
+    code: str = ""
+    name: str = ""
+    seq: int = 0
+    role_refs: list[str] = field(default_factory=list)
+    role_text: str = ""
+    description: str = ""
+    inputs: list[str] = field(default_factory=list)
+    outputs: list[str] = field(default_factory=list)
+    scenario_refs: list[str] = field(default_factory=list)
+    # Structured L5 semantics (populated when the source provides them).
+    trigger: str = ""
+    actions: list[str] = field(default_factory=list)
+    completion_criteria: str = ""
+    decision_conditions: list[str] = field(default_factory=list)
+    time_limit: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class Scene:
+    id: str = ""
+    code: str = ""
+    seq: int = 0
+    name: str = ""
+    trigger: str = ""
+    cross_level: str = ""
+    approval_route: str = ""
+    criteria: str = ""
+    example: str = ""
+    # Tick marks from the scene matrix (authoritative observation).
+    activity_refs: list[str] = field(default_factory=list)
+    # Declared applicable activities (flow2: scenarios[].applicable_activities).
+    declared_activity_refs: list[str] = field(default_factory=list)
+    # Scene-sheet responsibility row: activity id -> raw role text.
+    role_assignments: dict[str, str] = field(default_factory=dict)
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class SceneColumn:
+    code: str = ""
+    activity_ref: str = ""
+    title: str = ""
+    name: str = ""
+    role_text: str = ""
+    provenance: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class Kcp:
+    id: str = ""
+    code: str = ""
+    seq: int = 0
+    activity_ref: str = ""
+    activity_name: str = ""
+    owner_role_ref: str = ""
+    owner_role_text: str = ""
+    risk: str = ""
+    control_objective: str = ""
+    control_requirement: str = ""
+    control_requirements: list[str] = field(default_factory=list)
+    evidence: list[str] = field(default_factory=list)
+    ppi_refs: list[str] = field(default_factory=list)
+    ppi_support_text: str = ""
+    scenario_refs: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class Ppi:
+    id: str = ""
+    code: str = ""
+    seq: int = 0
+    name: str = ""
+    definition: str = ""
+    purpose: str = ""
+    formula: str = ""
+    target: str = ""
+    responsible_role_ref: str = ""
+    responsible_role_text: str = ""
+    activity_ref: str = ""
+    activity_name: str = ""
+    kcp_refs: list[str] = field(default_factory=list)
+    metric_ref: str = ""
+    metric_type: str = ""
+    unit: str = ""
+    frequency: str = ""
+    dimension: str = ""
+    data_source: str = ""
+    notes: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class Metric:
+    id: str = ""
+    code: str = ""
+    seq: int = 0
+    kind: str = ""
+    source_ppi_ref: str = ""
+    name: str = ""
+    definition: str = ""
+    purpose: str = ""
+    target: str = ""
+    responsible_role_ref: str = ""
+    responsible_role_text: str = ""
+    metric_type: str = ""
+    formula: str = ""
+    scope: str = ""
+    frequency: str = ""
+    dimension: str = ""
+    unit: str = ""
+    maturity: str = ""
+    data_source: str = ""
+    notes: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class L6Task:
+    id: str = ""
+    code: str = ""
+    seq: int = 0
+    l5_ref: str = ""
+    l5_name: str = ""
+    business_scenario: str = ""
+    scenario_refs: list[str] = field(default_factory=list)
+    task_name: str = ""
+    task_description: str = ""
+    responsible_role_ref: str = ""
+    responsible_role_text: str = ""
+    notify_rule: str = ""
+    notify_role_refs: list[str] = field(default_factory=list)
+    notify_role_text: str = ""
+    online: str = ""
+    ai: str = ""
+    current_issue: str = ""
+    design_suggestion: str = ""
+    remark: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class BiItem:
+    id: str = ""
+    seq: int = 0
+    l5_ref: str = ""
+    l5_name: str = ""
+    page: str = ""
+    category: str = ""
+    field_name: str = ""
+    field_desc: str = ""
+    field_format: str = ""
+    editable: str = ""
+    edit_method: str = ""
+    required: str = ""
+    source_type: str = ""
+    source: str = ""
+    remark: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class BusinessRule:
+    id: str = ""
+    code: str = ""
+    name: str = ""
+    owning_l5_ref: str = ""
+    owning_l6_ref: str = ""
+    applies_to_activity_refs: list[str] = field(default_factory=list)
+    description: str = ""
+    is_it: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class FlowNode:
+    id: str = ""
+    node_id: str = ""
+    kind: str = ""
+    name: str = ""
+    role_text: str = ""
+    activity_ref: str = ""
+    kcp_ref: str = ""
+    kcp_flag: bool = False
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+@dataclass
+class FlowEdge:
+    id: str = ""
+    code: str = ""
+    source_node_id: str = ""
+    target_node_id: str = ""
+    kind: str = ""
+    condition: str = ""
+    label: str = ""
+    aliases: list[str] = field(default_factory=list)
+    provenance: dict[str, Any] = field(default_factory=dict)
+    extras: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data):
+        return _from_dict(cls, data)
+
+
+# ---------------------------------------------------------------------------
+# FlowModel
+# ---------------------------------------------------------------------------
+
+_ENTITY_LISTS = (
+    ("roles", Role),
+    ("activities", Activity),
+    ("scenes", Scene),
+    ("scene_columns", SceneColumn),
+    ("kcps", Kcp),
+    ("ppis", Ppi),
+    ("metrics", Metric),
+    ("l6_tasks", L6Task),
+    ("bi_items", BiItem),
+    ("business_rules", BusinessRule),
+    ("flow_nodes", FlowNode),
+    ("flow_edges", FlowEdge),
+)
+
+
+@dataclass
+class FlowModel:
+    schema_version: str = MODEL_SCHEMA
+    process: ProcessInfo = field(default_factory=ProcessInfo)
+    roles: list[Role] = field(default_factory=list)
+    activities: list[Activity] = field(default_factory=list)
+    scenes: list[Scene] = field(default_factory=list)
+    scene_columns: list[SceneColumn] = field(default_factory=list)
+    kcps: list[Kcp] = field(default_factory=list)
+    ppis: list[Ppi] = field(default_factory=list)
+    metrics: list[Metric] = field(default_factory=list)
+    l6_tasks: list[L6Task] = field(default_factory=list)
+    bi_items: list[BiItem] = field(default_factory=list)
+    business_rules: list[BusinessRule] = field(default_factory=list)
+    flow_nodes: list[FlowNode] = field(default_factory=list)
+    flow_edges: list[FlowEdge] = field(default_factory=list)
+    assumptions_pending_confirmation: list[str] = field(default_factory=list)
+    scenario_elements: list[dict[str, Any]] = field(default_factory=list)
+    extras: dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    # -- serialization -----------------------------------------------------
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def to_json(self, indent: int = 2) -> str:
+        return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True, indent=indent)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "FlowModel":
+        data = data or {}
+        kwargs: dict[str, Any] = {
+            "schema_version": data.get("schema_version", MODEL_SCHEMA),
+            "process": ProcessInfo.from_dict(data.get("process")),
+            "assumptions_pending_confirmation": list(data.get("assumptions_pending_confirmation", []) or []),
+            "scenario_elements": list(data.get("scenario_elements", []) or []),
+            "extras": dict(data.get("extras", {}) or {}),
+            "meta": dict(data.get("meta", {}) or {}),
+        }
+        for name, entity_cls in _ENTITY_LISTS:
+            kwargs[name] = [entity_cls.from_dict(x) for x in (data.get(name) or [])]
+        return cls(**kwargs)
+
+    @classmethod
+    def from_json(cls, text: str) -> "FlowModel":
+        return cls.from_dict(json.loads(text))
+
+    def copy(self) -> "FlowModel":
+        return FlowModel.from_dict(self.to_dict())
+
+    def content_hash(self) -> str:
+        return sha256_hex(canonical_json(self.to_dict()))
+
+    def captured(self, section: str) -> bool:
+        return section in set(self.meta.get("captured_sections", []) or [])
+
+    def registry(self) -> "EntityRegistry":
+        return EntityRegistry.from_model(self)
+
+    def summary(self) -> dict[str, Any]:
+        counts = {name: len(getattr(self, name)) for name, _ in _ENTITY_LISTS}
+        return {
+            "process_code": self.process.code,
+            "process_name": self.process.name,
+            "schema_version": self.schema_version,
+            "revision": self.meta.get("revision", 0),
+            "model_id": self.meta.get("model_id", ""),
+            "id_namespace": self.meta.get("id_namespace", ""),
+            "counts": counts,
+            "captured_sections": sorted(self.meta.get("captured_sections", []) or []),
+            "source": self.meta.get("source", {}),
+        }
+
+
+# ---------------------------------------------------------------------------
+# EntityRegistry
+# ---------------------------------------------------------------------------
+
+
+class EntityRegistry:
+    """Kind-scoped token index: id / code / name / alias -> stable UUID.
+
+    Ambiguity is never guessed: resolving a token that maps to more than one
+    entity raises ``AmbiguousEntityError``.
+    """
+
+    KINDS = (
+        "role",
+        "activity",
+        "scene",
+        "kcp",
+        "ppi",
+        "metric",
+        "l6",
+        "bi",
+        "business_rule",
+        "flow_node",
+        "flow_edge",
+    )
+
+    def __init__(self) -> None:
+        self._index: dict[str, dict[str, set[str]]] = {k: {} for k in self.KINDS}
+        self._known: dict[str, set[str]] = {k: set() for k in self.KINDS}
+
+    def register(
+        self,
+        kind: str,
+        entity_id: str,
+        code: str | None = None,
+        name: str | None = None,
+        aliases: list[str] | tuple[str, ...] | None = None,
+    ) -> None:
+        if kind not in self._index:
+            raise EntityRegistryError(f"unknown entity kind: {kind}")
+        if not entity_id:
+            raise EntityRegistryError("entity_id must be non-empty")
+        self._known[kind].add(entity_id)
+        idx = self._index[kind]
+        for token in (entity_id, code, name, *(aliases or ())):
+            if token is None:
+                continue
+            s = str(token).strip()
+            if not s:
+                continue
+            idx.setdefault(s, set()).add(entity_id)
+
+    def candidates(self, kind: str, token: str) -> list[str]:
+        return sorted(self._index.get(kind, {}).get(str(token).strip(), set()))
+
+    def resolve(self, kind: str, token: str) -> str | None:
+        found = self.candidates(kind, token)
+        if not found:
+            return None
+        if len(found) > 1:
+            raise AmbiguousEntityError(f"ambiguous {kind} token {token!r}: {found}")
+        return found[0]
+
+    def require(self, kind: str, token: str) -> str:
+        found = self.resolve(kind, token)
+        if found is None:
+            raise EntityResolutionError(f"cannot resolve {kind} token {token!r}")
+        return found
+
+    def aliases(self, kind: str, entity_id: str) -> list[str]:
+        out = []
+        for token, ids in self._index.get(kind, {}).items():
+            if entity_id in ids:
+                out.append(token)
+        return sorted(out)
+
+    def ids(self, kind: str) -> list[str]:
+        return sorted(self._known.get(kind, set()))
+
+    @classmethod
+    def from_model(cls, model: FlowModel) -> "EntityRegistry":
+        reg = cls()
+        for r in model.roles:
+            reg.register("role", r.id, r.code, r.name, r.aliases)
+        for a in model.activities:
+            reg.register("activity", a.id, a.code, a.name, a.aliases)
+        for s in model.scenes:
+            reg.register("scene", s.id, s.code, s.name, s.aliases)
+        for k in model.kcps:
+            reg.register("kcp", k.id, k.code, k.aliases)
+        for p in model.ppis:
+            reg.register("ppi", p.id, p.code, p.name, p.aliases)
+        for m in model.metrics:
+            reg.register("metric", m.id, m.code, m.name, m.aliases)
+        for t in model.l6_tasks:
+            reg.register("l6", t.id, t.code, t.task_name, t.aliases)
+        for b in model.bi_items:
+            reg.register("bi", b.id, str(b.seq) if b.seq else "", b.field_name, b.aliases)
+        for r in model.business_rules:
+            reg.register("business_rule", r.id, r.code, r.name, r.aliases)
+        for n in model.flow_nodes:
+            reg.register("flow_node", n.id, n.node_id, n.name, n.aliases)
+        for e in model.flow_edges:
+            reg.register("flow_edge", e.id, e.code, e.label, e.aliases)
+        return reg

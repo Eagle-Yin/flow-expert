@@ -1,0 +1,27 @@
+{
+  "name": "@local/dsh-flow-expert",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "description": "流程专家正式产品入口（纯工具插件）：注册 author_or_update / sync_collaboration / review / finalize / feedback 五个业务工具，薄封装 flow_expert_core.cli，由宿主模型按需调用。默认只读/dry-run；支持真实协同回写、人工确认封板 FinalSnapshot/KB。插件不配置、不调用、不代理任何模型，不含模型环境变量、模型回调或桥；仅执行确定性规范校验、模板投影、写入回读、规则质检与封板；需要模型生成的能力（如 review 写模式）返回结构化不可用 MODEL_GENERATION_NOT_SUPPORTED，不暴露模型生成工具。",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

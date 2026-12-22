@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "flow-expert",
+  "version": "0.2.1",
+  "description": "流程专家纯工具插件：提供流程文件的固定规范/模板/格式校验、投影、在线写入回读与质检事实；不拥有、不调用、不配置模型，业务内容由宿主模型与用户提供。",
+  "displayName": "流程专家",
+  "license": "MIT",
+  "keywords": [
+    "flow",
+    "process",
+    "workflow",
+    "sop",
+    "quality",
+    "mcp"
+  ],
+  "extensions": {
+    "com.doubao": {
+      "displayName": {
+        "zh-CN": "流程专家",
+        "en-US": "Flow Expert"
+      },
+      "displayDescription": {
+        "zh-CN": "流程文件编写、更新、协同刷新、质检审视与封板的纯工具插件。",
+        "en-US": "Tool-only plugin for authoring, syncing, reviewing and finalizing process documents."
+      }
+    }
+  }
+}

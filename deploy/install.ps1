@@ -1,0 +1,218 @@
+﻿# Flow Expert - Windows one-click deployment and guided onboarding.
+# The only user-facing Windows script. It installs missing Python/Pillow into
+# user/private locations, downloads the latest GitHub Release, verifies SHA256,
+# and calls the package's own onboard.py. It never modifies, stops or restarts
+# DSH/Hermes/Feishu-Doubao main programs or their configuration.
+[CmdletBinding()]
+param(
+    [ValidateSet("", "doubao", "dsh", "hermes")][string]$Target = "",
+    [string]$Repo = "Eagle-Yin/flow-expert",
+    [string]$Version = "",
+    [switch]$NoWait,
+    [switch]$CheckDependenciesOnly
+)
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+$env:PYTHONUTF8 = "1"
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+
+function Write-Info([string]$text) { Write-Host $text }
+
+if (-not $Target -and $env:FLOW_EXPERT_TARGET) { $Target = $env:FLOW_EXPERT_TARGET.ToLowerInvariant() }
+if (-not $Version -and $env:FLOW_EXPERT_VERSION) { $Version = $env:FLOW_EXPERT_VERSION }
+if (-not $Version) { $Version = "latest" }
+
+Write-Host ""
+Write-Host "================================================================"
+Write-Host "  流程专家 Flow Expert - Windows 一键安装 + 自检 + 屏幕引导"
+Write-Host "  本脚本只写流程专家自身目录和临时目录，不修改任何宿主主程序。"
+Write-Host "================================================================"
+if (-not $Target) {
+    Write-Host ""
+    Write-Host "请选择要部署的宿主环境（输入数字后回车）："
+    Write-Host "  [1] 飞书客户端内置“豆包工作”模块（在线文档推荐；不要独立豆包桌面App）"
+    Write-Host "  [2] DSH"
+    Write-Host "  [3] Hermes"
+    $choice = Read-Host "请输入 1、2 或 3"
+    switch ($choice.Trim()) {
+        "1" { $Target = "doubao" }
+        "2" { $Target = "dsh" }
+        "3" { $Target = "hermes" }
+        default { Write-Host "[ERROR] 无效选择，请重新运行并输入 1、2 或 3。"; exit 2 }
+    }
+}
+if ($Target -notin @("doubao", "dsh", "hermes")) { Write-Host "[ERROR] 宿主必须是 doubao、dsh 或 hermes。"; exit 2 }
+
+function Test-PythonCandidate([string]$exe, [string[]]$extra) {
+    if (-not $exe) { return $null }
+    try {
+        $all = @($extra) + @("-c", "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 4)")
+        & $exe @all 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { return [pscustomobject]@{ Exe = $exe; Extra = @($extra) } }
+    } catch { }
+    return $null
+}
+
+function Find-Python {
+    if ($env:FLOW_EXPERT_PYTHON) {
+        $r = Test-PythonCandidate $env:FLOW_EXPERT_PYTHON @()
+        if ($r) { return $r }
+    }
+    $localCandidates = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python313\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python311\python.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python310\python.exe")
+    )
+    foreach ($p in $localCandidates) {
+        if ($p -and (Test-Path $p)) {
+            $r = Test-PythonCandidate $p @()
+            if ($r) { return $r }
+        }
+    }
+    foreach ($name in @("python", "python3")) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { $r = Test-PythonCandidate $cmd.Source @(); if ($r) { return $r } }
+    }
+    $py = Get-Command py -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($py) { $r = Test-PythonCandidate $py.Source @("-3"); if ($r) { return $r } }
+    return $null
+}
+
+function Install-PythonAndRediscover {
+    Write-Host "[依赖] 未检测到 Python 3.10+，正在引导安装官方 Python 3.13（仅当前用户，不修改宿主程序）..."
+    $winget = Get-Command winget -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($winget) {
+        try {
+            Write-Host "[依赖] 尝试 winget 官方源安装 Python 3.13（--scope user）..."
+            & $winget.Source install -e --id Python.Python.3.13 --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity
+            Write-Host "[依赖] winget 返回码：$LASTEXITCODE"
+        } catch { Write-Host "[依赖] winget 安装失败，将尝试 python.org 官方安装器：$($_.Exception.Message)" }
+        $found = Find-Python
+        if ($found) { return $found }
+    }
+    $url = "https://www.python.org/ftp/python/3.13.1/python-3.13.1-amd64.exe"
+    $installer = Join-Path ([IO.Path]::GetTempPath()) "flow-expert-python-3.13.1-amd64.exe"
+    try {
+        Write-Host "[依赖] 下载官方 Python 安装器：$url"
+        Invoke-WebRequest -Uri $url -OutFile $installer -UseBasicParsing
+        Write-Host "[依赖] 静默安装到当前用户目录（InstallAllUsers=0，Include_pip=1）..."
+        $args = '/quiet InstallAllUsers=0 PrependPath=1 Include_pip=1 Include_launcher=1 Include_test=0'
+        $proc = Start-Process -FilePath $installer -ArgumentList $args -Wait -PassThru
+        Write-Host "[依赖] Python 安装器退出码：$($proc.ExitCode)"
+    } catch { Write-Host "[依赖] 自动安装失败：$($_.Exception.Message)" }
+    $found = Find-Python
+    if ($found) { return $found }
+    Write-Host "[DEPENDENCY_MISSING] 未能自动安装 Python 3.10+。请打开官方页面 https://www.python.org/downloads/windows/ 安装（勾选 Add python.exe to PATH），然后重新运行本脚本。"
+    exit 2
+}
+
+$found = Find-Python
+if ($CheckDependenciesOnly) {
+    if (-not $found) {
+        Write-Host "[DEPENDENCY_MISSING] Python 3.10+ is required. Install with: winget install -e --id Python.Python.3.13 --scope user ; or https://www.python.org/downloads/windows/ ; then rerun this script."
+        exit 2
+    }
+    & $found.Exe @($found.Extra) -c "import PIL" 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[DEPENDENCY_MISSING] Pillow is required. Run: & '$($found.Exe)' $($found.Extra -join ' ') -m pip install --upgrade Pillow"
+        exit 3
+    }
+    Write-Host "[DEPENDENCY_OK] Python 3.10+ and Pillow are available: $($found.Exe)"
+    exit 0
+}
+if (-not $found) { $found = Install-PythonAndRediscover }
+if (-not $found) { Write-Host "[ERROR] Python 3.10+ 不可用。"; exit 2 }
+Write-Host "[依赖] Python 3.10+ 可用：$($found.Exe)"
+
+# Private environment owned by Flow Expert; avoids changing host/global Python packages.
+if ($env:FLOW_EXPERT_VENV) { $VenvRoot = $env:FLOW_EXPERT_VENV } else { $VenvRoot = Join-Path $HOME ".flow-expert\python-env" }
+$VenvPy = Join-Path $VenvRoot "Scripts\python.exe"
+if (-not (Test-Path $VenvPy)) {
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $VenvRoot) | Out-Null
+        & $found.Exe @($found.Extra) -m venv --system-site-packages $VenvRoot
+    } catch { Write-Host "[依赖] 创建私有venv失败，将尝试使用现有Python：$($_.Exception.Message)" }
+}
+$runPy = $found.Exe
+$runExtra = @($found.Extra)
+if (Test-Path $VenvPy) { $runPy = $VenvPy; $runExtra = @() }
+& $runPy @runExtra -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 4)" 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Host "[DEPENDENCY_MISSING] Python 环境不可用（版本低于3.10或损坏）。请安装官方 Python 3.10+ 后重跑。"; exit 2 }
+& $runPy @runExtra -c "import PIL" 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "[依赖] 缺少 Pillow（流程图渲染必需），正在安装到流程专家私有Python环境..."
+    & $runPy @runExtra -m pip install --upgrade --disable-pip-version-check "Pillow>=9.0"
+    & $runPy @runExtra -c "import PIL" 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[DEPENDENCY_MISSING] Pillow 自动安装失败。请检查网络后重跑，或手动执行："
+        Write-Host "  & '$runPy' $($runExtra -join ' ') -m pip install --upgrade Pillow"
+        exit 3
+    }
+}
+Write-Host "[依赖] Pillow 可用；流程专家使用私有Python环境：$runPy"
+
+$TempRoot = $null
+$ZipPath = $null
+try {
+    if ($env:FLOW_EXPERT_LOCAL_PACKAGE) {
+        $local = $env:FLOW_EXPERT_LOCAL_PACKAGE
+        if (-not (Test-Path -LiteralPath $local)) { throw "本地测试包不存在：$local" }
+        $localItem = Get-Item -LiteralPath $local
+        if ($localItem.PSIsContainer) {
+            throw "FLOW_EXPERT_LOCAL_PACKAGE需为release zip；本地runtime目录请直接调用 onboard.py --package <runtime目录>。"
+        }
+        $ZipPath = $localItem.FullName
+    } else {
+        if ($Version -eq "latest") {
+            $apiUrl = "https://api.github.com/repos/$Repo/releases/latest"
+            Write-Host "[下载] 解析GitHub最新Release：$Repo"
+        } else {
+            $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
+            $apiUrl = "https://api.github.com/repos/$Repo/releases/tags/$tag"
+            Write-Host "[下载] 解析GitHub Release：$tag"
+        }
+        $headers = @{ "User-Agent" = "flow-expert-install"; "Accept" = "application/vnd.github+json" }
+        $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+        $zipAsset = $null
+        foreach ($a in $release.assets) {
+            if ($a.name -like "flow-expert-*.zip") { $zipAsset = $a; break }
+        }
+        if (-not $zipAsset) { throw "GitHub Release中未找到flow-expert zip资产。" }
+        $sha = ""
+        if ($zipAsset.digest -and $zipAsset.digest.ToLowerInvariant().StartsWith("sha256:")) {
+            $sha = $zipAsset.digest.Substring(7).ToLowerInvariant()
+        }
+        if (-not $sha) {
+            $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+            if ($sumsAsset) {
+                $sumsText = (Invoke-WebRequest -Uri $sumsAsset.browser_download_url -UseBasicParsing).Content
+                foreach ($line in ($sumsText -split "`r?`n")) {
+                    $parts = ($line.Trim() -split "\s+")
+                    if ($parts.Length -ge 2 -and $parts[1].TrimStart("*") -eq $zipAsset.name) { $sha = $parts[0].ToLowerInvariant(); break }
+                }
+            }
+        }
+        if (-not $sha) { throw "Release缺少SHA256（资产digest或SHA256SUMS.txt），拒绝下载未校验的包。" }
+        $TempRoot = Join-Path ([IO.Path]::GetTempPath()) ("flow-expert-install-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
+        $ZipPath = Join-Path $TempRoot $zipAsset.name
+        Write-Host "[下载] $($zipAsset.browser_download_url)"
+        Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $ZipPath -UseBasicParsing
+        $actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $sha) { throw "SHA256不匹配：expected=$sha actual=$actual" }
+        Write-Host "[校验] SHA256通过：$actual"
+    }
+    $ExtractDir = Join-Path ([IO.Path]::GetTempPath()) ("flow-expert-extract-" + [guid]::NewGuid().ToString("N"))
+    Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force
+    $entry = Join-Path $ExtractDir "deploy\onboard.py"
+    if (-not (Test-Path -LiteralPath $entry)) { throw "发行包缺少deploy/onboard.py，拒绝绕过统一引导入口。" }
+    $onboardArgs = @("-B", $entry, "--target", $Target, "--package", $ZipPath)
+    if ($NoWait -or $env:FLOW_EXPERT_NO_WAIT -eq "1") { $onboardArgs += "--no-wait" }
+    & $runPy @runExtra @onboardArgs
+    $rc = $LASTEXITCODE
+    Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
+    exit $rc
+} finally {
+    if ($TempRoot) { Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+}

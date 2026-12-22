@@ -1,0 +1,818 @@
+{
+  "_meta": {
+    "source": "<external-private-source-not-bundled>",
+    "source_docx": "<external-private-document-id-not-bundled>",
+    "title": "流程文件质量管理参考规范 · 结构化规则库（智能体可读 / 程序可用）",
+    "version": "v1.1",
+    "derived_from": "flow_expert_core/standards/quality-standard.md（原规范原文保留，不静默改写）",
+    "usage": "①写作时逐条引用 rule；②质检审查逐条判 evidence；③check=auto 的项由 packaging/quality_check.py 机算",
+    "updated_at": "2026-12-22T14:13:02+08:00",
+    "registry_note": "唯一机读规则注册表：rules保留原18条Q-*原义；canonical_rules登记规范/结构规则；rubric保存评分表机器配置；scope_overrides登记显式范围覆盖；diagram_rule_index只引用vendor/pelint-flow实际规则+版本/hash，不复制规则正文/算法。"
+  },
+  "dimensions": [
+    {
+      "id": "ZZ",
+      "name": "制度遵从",
+      "principles": [
+        "制度遵从一致",
+        "流程实操一致",
+        "内外合规遵从"
+      ]
+    },
+    {
+      "id": "SJ",
+      "name": "流程设计",
+      "principles": [
+        "设计原则遵从",
+        "流程文件完整",
+        "业务整体合理"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "Q-ZZ-01",
+      "dim": "ZZ",
+      "principle": "制度遵从一致",
+      "element": "全部",
+      "rule": "流程文件各要素设计必须与已发布制度性文件（制度/办法/规范）的关键条款一致，不能相悖。",
+      "evidence": "制度名+条款号 → 对应流程要素位置",
+      "check": "manual"
+    },
+    {
+      "id": "Q-ZZ-02",
+      "dim": "ZZ",
+      "principle": "流程实操一致",
+      "element": "场景/L6/BI/业务规则",
+      "rule": "流程设计与线下实操、线上系统配置一致；不一致要么改流程要么改系统配置并说明。",
+      "evidence": "系统截图/实操说明 vs 流程要素",
+      "check": "manual"
+    },
+    {
+      "id": "Q-ZZ-03",
+      "dim": "ZZ",
+      "principle": "内外合规遵从",
+      "element": "全部",
+      "rule": "与适用的内部合规管控制度、法律法规、行业标准一致。",
+      "evidence": "法规/制度原文+条款",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-01",
+      "dim": "SJ",
+      "principle": "设计原则遵从-责权对等",
+      "element": "角色职责",
+      "rule": "角色职责须包含：职责描述 + 可授权岗位/职位 + 授权规则，三者缺一不可。",
+      "evidence": "角色职责表三列非空、逐角色",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-02",
+      "dim": "SJ",
+      "principle": "设计原则遵从-责权对等",
+      "element": "L5活动/角色",
+      "rule": "符合 SOD（不相容职务分离）：审核与执行不得同一角色；活动+角色必须符合 SOD。",
+      "evidence": "活动-角色映射表（KCP/审核类活动与执行者不同角色）",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-03",
+      "dim": "SJ",
+      "principle": "设计原则遵从-最小必要",
+      "element": "L5活动",
+      "rule": "仅「有明确独立价值产出/价值增值」的活动才可识别为 L5；同一角色相同权责的连续活动应合并/裁剪。",
+      "evidence": "每个 L5 的独立价值产出说明",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-04",
+      "dim": "SJ",
+      "principle": "设计原则遵从-效率体验",
+      "element": "L5/L6",
+      "rule": "能并行不串行；能自动化则自动化；减少人为操作步骤。",
+      "evidence": "L5 顺序与并行/自动化说明",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-05",
+      "dim": "SJ",
+      "principle": "流程文件完整",
+      "element": "8 要素",
+      "rule": "8 要素齐：1 业务定义；2 L5活动设计(场景清单+活动说明)；3 流程设计图；4 角色职责与授权规则；5 流程支撑文件(BI/L6/业务规则)；6 KCP；7 PPI；8 制度支撑文件。",
+      "evidence": "文档七段+表；支撑文件四页签",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-06",
+      "dim": "SJ",
+      "principle": "流程文件完整-业务定义",
+      "element": "业务定义",
+      "rule": "业务定义回答「本质是什么 + 为什么」（属加种差 + 目的/价值主张 + 边界，含外延）。",
+      "evidence": "业务定义段（G7 + standards/business-definition.md）",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-07",
+      "dim": "SJ",
+      "principle": "流程文件完整-L5活动",
+      "element": "L5活动",
+      "rule": "L5 命名须为动宾结构或名词；活动识别三特性（明确业务价值产出 / 责权对等责任角色 / 符合 SOD）缺一不可。",
+      "evidence": "L5活动说明 活动名称列",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-08",
+      "dim": "SJ",
+      "principle": "流程文件完整-场景清单",
+      "element": "场景清单",
+      "rule": "场景清单 MECE（不重不漏）；仅「调用编排流程活动有差异」才算不同场景；场景要素+活动+打勾矩阵。",
+      "evidence": "在线流程场景清单表（活动列覆盖 L5；场景不重复不遗漏）",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-09",
+      "dim": "SJ",
+      "principle": "流程文件完整-流程图",
+      "element": "流程图",
+      "rule": "3.2空白画板仅为模板格式占位，不是允许留空：正式交付必须由自研流程图引擎 vendor/pelint-flow 经 diagram_service.render_source_flow_diagram 真实生成、全部当前审图规则真实PASS、ready_for_embed=true并实际嵌入回读PNG；活动角色/场景一致、连接线左进右出、上下游仅触发/调用并标事件、图例规范；空画板/旧画板/模板说明/仅文字无图/替代绘图库均不得交付。",
+      "evidence": "实际PNG（从vendor flowgen真实产出）+ flowaudit全部当前规则真实PASS=0 FAIL + ready_for_embed + 在线3.2图片嵌入回读；不得以空画板或文字表格代替",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-10",
+      "dim": "SJ",
+      "principle": "流程文件完整-角色职责",
+      "element": "角色职责",
+      "rule": "角色命名唯一、准确体现责权；角色职责≠活动操作步骤；同权责不设不同名角色。",
+      "evidence": "角色职责表",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-11",
+      "dim": "SJ",
+      "principle": "流程文件完整-支撑文件",
+      "element": "BI/L6/业务规则",
+      "rule": "支撑文件含 BI 清单、L6 任务、业务规则 3 表；以模板副本只填内容；DV 选项内取值。",
+      "evidence": "template_diff 8/0",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-12",
+      "dim": "SJ",
+      "principle": "流程文件完整-KCP",
+      "element": "KCP",
+      "rule": "1–3 个 KCP（一般 ≥1、≤3）；优先承接制度/规范要求；须与业务定义/目的匹配；每个 KCP 至少配 1 个 PPI。",
+      "evidence": "KCP 表行数 1–3 且每行 KPI 非空",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-13",
+      "dim": "SJ",
+      "principle": "流程文件完整-PPI",
+      "element": "PPI",
+      "rule": "至少 1 个 PPI；每个 PPI 有明确定义、目的及计算公式；为 KCP 活动至少配套 1 个 PPI。",
+      "evidence": "KPI 表：指标名称+定义+公式 均有值",
+      "check": "auto"
+    },
+    {
+      "id": "Q-SJ-14",
+      "dim": "SJ",
+      "principle": "流程文件完整-制度支撑文件",
+      "element": "制度支撑文件",
+      "rule": "至少 1 个已发布有效制度文件；没有则须显式声明（编写中/计划编制/以流程为准）。",
+      "evidence": "7.2 制度支撑文件链接 + 制度清单",
+      "check": "manual"
+    },
+    {
+      "id": "Q-SJ-15",
+      "dim": "SJ",
+      "principle": "业务整体合理",
+      "element": "整体",
+      "rule": "向内：上中下游协同合理、同管理对象全生命周期逻辑一致；向外：业界对标 + 必要性与合理性。",
+      "evidence": "上下游说明 + 对标依据",
+      "check": "manual"
+    }
+  ],
+  "rubric": {
+    "source": "quality-review-rubric.md",
+    "weights": {
+      "完整性": 20,
+      "准确性": 20,
+      "可执行性": 25,
+      "一致性": 15,
+      "可度量性": 10,
+      "受控与合规": 10
+    },
+    "conclusion_thresholds": {
+      "可发布": ">=85",
+      "有条件通过": "70-84",
+      "不通过": "<70"
+    },
+    "veto": [
+      "缺活动步骤表",
+      "无任何 KCP",
+      "R 与 A 同岗且涉及资金或合规审批"
+    ],
+    "discipline": [
+      "无证据不扣分（归入建议）",
+      "不替作者补内容（只指出与给改法）",
+      "不因文风扣分、模糊表述才扣分",
+      "同一问题只扣一次"
+    ],
+    "report_structure": [
+      "一、结论（总分+三档结论+一句话）",
+      "二、六维得分表",
+      "三、必改项（位置/问题/证据原文/改法）",
+      "四、建议改项",
+      "五、复评条件"
+    ]
+  },
+  "scope_overrides": [
+    {
+      "id": "SO-R-CONTENT-003-7.2",
+      "rule_id": "R-CONTENT-003",
+      "target": "quality-standard.md 7.2制度支撑文件 / Q-SJ-14 / 8要素第8项",
+      "effect": "fixed_blank_excluded",
+      "authority": "用户2026-12-22确认口径（OPTIMIZED_ARCHITECTURE_AND_EXECUTION_PLAN_20261222 §1.1/§3.2；POSITIONING_ALIGNMENT_AUDIT_20261222 §3.1）",
+      "effective_date": "2026-12-22",
+      "affects": [
+        "Q-SJ-14"
+      ],
+      "constraints": {
+        "validate": false,
+        "prompt": false,
+        "advisory": false,
+        "pending_clarification": false,
+        "solicit": false,
+        "fabricate": false
+      },
+      "preserve_original_text": true,
+      "notes": "规范原文与Q-SJ-14/8要素第8项原义完整保留、不删不弱；产品运行时按本显式override将7.2固定留空：不校验、不提示、不进待澄清/advisory、不索要、不编造；用户提供内容原样保留且不参与评价。"
+    }
+  ],
+  "citation_corrections": [
+    {
+      "where": "flow_expert_core/quality_standard.py:210（修正前）",
+      "wrong_id": "R-CONTENT-004",
+      "wrong_usage": "3.1/7.1 仅无序列+短链接",
+      "correct_id": "R-DOC-001 / UAT-R01",
+      "status": "fixed_in_phase1"
+    },
+    {
+      "where": "flow_expert_core/quality_standard.py:211（修正前）",
+      "wrong_id": "R-CONTENT-005",
+      "wrong_usage": "系统实测存在的内嵌图片/流程图不得称缺失",
+      "correct_id": "无独立规则ID；属质检事实约束（review.py 系统实测事实 / UAT-R10 / UAT-R33）",
+      "status": "fixed_in_phase1"
+    },
+    {
+      "where": "flow_expert_core/authoring_guidance.py:101",
+      "wrong_id": "R-CONTENT-004",
+      "wrong_usage": "3.1/7.1 引文只给无序列+短链接",
+      "correct_id": "R-DOC-001 / UAT-R01",
+      "status": "out_of_scope_open_in_phase1_matrix"
+    }
+  ],
+  "canonical_rules_schema": {
+    "note": "规范/结构规则扩展章节（不替代rules中的18条Q-*原义，也不另造平行规则库）",
+    "required_fields": [
+      "rule_id",
+      "old_ids",
+      "source",
+      "scope",
+      "check_class",
+      "owner",
+      "notes"
+    ],
+    "check_class_values": [
+      "AUTO",
+      "MANUAL",
+      "MODEL",
+      "ADVISORY"
+    ],
+    "check_class_rule": "AUTO须有真实确定性checker+正/边界/必红方可宣称已实现；MANUAL/MODEL为人工/宿主模型业务语义评价，不混自动通过；ADVISORY仅提示；混合规则以主判定归类并在notes写明拆分"
+  },
+  "canonical_rules": [
+    {
+      "rule_id": "R-CONTENT-001",
+      "old_ids": [],
+      "title": "业务定义按专业方法写（本质/属加种差/内涵外延/管理目的/价值/边界），不锁句式",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-001",
+        "flow_expert_core/standards/business-definition.md",
+        "flow_expert_core/content_checks.py:246-380"
+      ],
+      "scope": "流程文件第1章 业务定义与适用范围：业务定义正文的专业内容质量与客观文本取证",
+      "check_class": "MANUAL",
+      "owner": "人/宿主模型评审；flow_expert_core/content_checks.py 仅提供分析器（advisory）",
+      "notes": "业务内容专业度归人+宿主模型；content_checks 分析器只做客观文本取证/提示，不得作为AUTO业务判错。对应质量规范Q-SJ-06；不锁固定句式（REQ-81）。"
+    },
+    {
+      "rule_id": "R-CONTENT-002",
+      "old_ids": [],
+      "title": "适用范围只写组织/人员应遵守执行的范围，只写适用、制度已有则引用不重写",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-002",
+        "flow_expert_core/standards/business-definition.md:39-43",
+        "flow_expert_core/content_checks.py:322-380"
+      ],
+      "scope": "流程文件第1章 适用范围段落的内容边界与客观文本取证",
+      "check_class": "MANUAL",
+      "owner": "人/宿主模型评审；flow_expert_core/content_checks.py::check_scope 仅分析器（advisory）",
+      "notes": "只写组织/人员须遵守执行的范围，制度已有则引用为准；不得混入流程细节/价值主张；语义判断由MODEL/MANUAL，不进入AUTO业务判错。"
+    },
+    {
+      "rule_id": "R-CONTENT-003",
+      "old_ids": [],
+      "title": "不编造制度/引用/数据；7.2制度支撑章节固定留空（显式scope override）",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-003",
+        "flow_expert_core/standards/quality-standard.md:85-90,376-379",
+        "flow_expert_core/quality_standard.py:47-50,79-81,150-155,196,209",
+        "flow_expert_core/review.py:535-585,1087-1101",
+        "docs/flow-expert-development/OPTIMIZED_ARCHITECTURE_AND_EXECUTION_PLAN_20261222.md#1"
+      ],
+      "scope": "全稿引用/数据真实性（不编造）；7.2制度支撑文件固定留空范围（不校验、不提示、不进待澄清/advisory、不索要、不编造；Q-SJ-14原文保留但运行时被ScopeOverride覆盖）",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/quality_standard.py + review.py + reply.py + doc_render.py（范围排除/过滤）；引用真实性由MODEL/MANUAL",
+      "notes": "7.2为显式scope override，唯一登记在 scope_overrides[SO-R-CONTENT-003-7.2]；固定留空、不校验、不提示、不进advisory、不索要；规范原文与Q-SJ-14原义保持、不删弱；不编造制度/引用/数据由MODEL/MANUAL负责且不得伪造来源。"
+    },
+    {
+      "rule_id": "R-CONTENT-004",
+      "old_ids": [],
+      "title": "KCP 控制要求格式统一、KCP-PPI-业务规则可追溯、按真实风险设置",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-004",
+        "flow_expert_core/invariants.py:421-475,504-519",
+        "flow_expert_core/rules.py:17"
+      ],
+      "scope": "第2章 KCP表「质量与风险控制要求」列格式、KCP活动/责任角色引用、KCP↔PPI/业务规则双向追溯",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics（QualityGuard继承）",
+      "notes": "AUTO部分实现：控制要求非空/禁项目符号/统一编号或纯文本（编号与普通文本不混排）、KCP活动引用及名称一致、owner角色有效、KCP↔PPI双向且同活动；「按真实风险设置/控制要求具体可执行」属MODEL/MANUAL。本ID实际语义=KCP格式/可追溯，不是短链（短链正确ID=R-DOC-001/UAT-R01，误引见citation_corrections）。"
+    },
+    {
+      "rule_id": "R-CONTENT-005",
+      "old_ids": [],
+      "title": "角色职责写「为什么事负责」不写操作步骤；授权规则含授予依据/对象/岗人变化/撤销",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-005",
+        "flow_expert_core/standards/quality-rules.json#rules/Q-SJ-01,Q-SJ-02,Q-SJ-10",
+        "flow_expert_core/standards/quality-review-rubric.md"
+      ],
+      "scope": "第4章角色职责表：角色职责列、授权规则列的业务语义与专业质量",
+      "check_class": "MANUAL",
+      "owner": "人/宿主模型评审；flow_expert_core/quality_standard.py 仅注入评分口径",
+      "notes": "MANUAL/MODEL语义判断：职责是否只写「为什么事负责」而非操作步骤、授权规则是否含授予依据/对象/岗人变化/撤销；无确定性checker与必红。角色三列非空/角色名唯一由Q-SJ-01等结构规则覆盖，不替代本条。role_ops为历史内容逻辑且混入业务词，不视为合规实现。"
+    },
+    {
+      "rule_id": "R-CONTENT-006",
+      "old_ids": [],
+      "title": "L5 输入输出非空、不重复、输入输出不重叠；标题/表头按模板居中、输出列宽=输入列宽",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-006",
+        "flow_expert_core/quality_guard.py:44-68",
+        "flow_expert_core/doc_render.py:224-288",
+        "flow_expert_core/standards/flow-template.md:340-474"
+      ],
+      "scope": "第5章 L5活动说明的输入/输出列内容与表格呈现（列宽/居中）",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/quality_guard.py::_check_io（IO内容）；flow_expert_core/doc_render.py / support_format.py（表格呈现）",
+      "notes": "AUTO已实现：输入/输出非空、无空白项、各自内部无重复、输入与输出不重叠；标题/表头居中与输出列宽=输入列宽由doc_render/support及模板结构覆盖（流程文件模版.xlsx实测输入E=24.0、输出F=24.0）。"
+    },
+    {
+      "rule_id": "R-CONTENT-007",
+      "old_ids": [],
+      "title": "L5 起止/上下游/结束规则结构化标记：【开始事件】【上游流程】【触发/调用场景】【下游流程】【结束规则】",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-007",
+        "flow_expert_core/l5_semantics.py:29-45,145-155,169-218,401-586",
+        "flow_expert_core/loaders.py:91-160"
+      ],
+      "scope": "第5章 L5活动说明输入/输出列的结构化标记，及标记值与流程图起点/上下游外部节点/结束规则的一致性",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/l5_semantics.py（校验实现未接线）+ flow_expert_core/loaders.py（规范化标记生成）",
+      "notes": "implemented_unwired缺口：l5_semantics校验标记词表/独占行/成对非空/不自指/上下游与结束规则，但静态检索仅自调用/被测试引用，未接入QualityGuard或正式入口；词表与02「触发事件/触发/调用事件」变体不一致；夹具依赖research/历史快照。阶段2需接入统一门禁并补通用必红。"
+    },
+    {
+      "rule_id": "R-CONTENT-008",
+      "old_ids": [],
+      "title": "活动责任角色引用必须存在于角色职责表（运行时ID原义）",
+      "source": [
+        "flow_expert_core/invariants.py:154-165",
+        "flow_expert_core/rules.py:19",
+        "flow_expert_core/standards/quality-rules.json#rules/Q-SJ-01"
+      ],
+      "scope": "L5活动/角色的引用闭合：活动role_refs非空且每个引用必须存在于角色职责表",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_activities",
+      "notes": "ID碰撞登记：02设计原义R-CONTENT-008=多角色协同主辅责写作，已另登记稳定ID R-CONTENT-008B；运行时rules.py/invariants.py把R-CONTENT-008复用为角色引用有效性，本条目固定记录运行时实际语义。阶段2须在不破坏现有checker/测试的前提下消除ID碰撞并补008B语义评审。"
+    },
+    {
+      "rule_id": "R-CONTENT-008B",
+      "old_ids": [
+        "R-CONTENT-008（02设计原义；运行时被角色引用有效性复用，存在ID碰撞）"
+      ],
+      "title": "多角色协同活动说明：责任角色「/」主责在前辅责在后；共同负责不区分主辅",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-008",
+        "docs/flow-expert-development/CANONICAL_DIAGRAM_DESIGN_SPEC_DRAFT_20261222.json#/rules(R-CONTENT-008)",
+        "docs/flow-expert-development/CANONICAL_SYSTEMIC_TEMPLATE_SPEC_DRAFT_20261222.json#/rules(FE-ELEM-13)"
+      ],
+      "scope": "第5章 L5活动说明责任角色列的多角色协同写法，及流程图多角色协同表达的一致性",
+      "check_class": "MANUAL",
+      "owner": "人/宿主模型评审；角色引用闭合由R-CONTENT-008/R-SCENE-006校验；图表征由pelint-flow与R-FLOW-007覆盖",
+      "notes": "新稳定ID R-CONTENT-008B承接02原义（沿用规范草案模板契约R-CONTENT-006/007/008B写法）；运行时暂无该ID的checker/测试，属缺口；R-SCENE-006仅核对场景角色集合等于活动角色集合，不等价于主辅责/共同负责语义。"
+    },
+    {
+      "rule_id": "R-CONTENT-009",
+      "old_ids": [],
+      "title": "KCP/PPI/KPI 可度量可追溯：指标定义/公式/目标/责任角色齐全，PPI与KCP/规则勾连",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-009",
+        "flow_expert_core/invariants.py:421-547",
+        "flow_expert_core/rules.py:20"
+      ],
+      "scope": "第6章流程绩效指标（PPI/metrics）：字段完整性、责任角色有效、PPI↔metric同源投影、PPI↔KCP双向关联",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics",
+      "notes": "AUTO部分实现：PPI/metric名称/定义/目的/公式/目标等必填字段、责任角色在角色表且属于所属活动角色、PPI↔metric双向同源逐项一致、PPI↔KCP双向且同活动；「公式可复算/口径可执行」属MODEL/MANUAL；无PPI时KCP≥1 PPI未强制（Q-SJ-12/Q-SJ-13缺口）；指标数据来源/基线未强制。"
+    },
+    {
+      "rule_id": "R-COLLAB-004",
+      "old_ids": [],
+      "title": "L5活动说明必需段五段：触发、动作、完成标准、判定条件、时限",
+      "source": [
+        "flow_expert_core/l5_semantics.py:5-8,29-36",
+        "flow_expert_core/quality_guard.py:30-41",
+        "flow_expert_core/policies/default.json:3-9",
+        "docs/flow-expert-development/FLOW_DOCUMENT_WRITING_LOGIC_STANDARD_V1.md:40",
+        "docs/flow-expert-development/CANONICAL_DIAGRAM_DESIGN_SPEC_DRAFT_20261222.json#/version_conflicts/VC-06",
+        "用户/lead 2026-12-22 权威口径：L5五段（含时限）"
+      ],
+      "scope": "第5章 L5活动说明活动描述必需段：每个L5活动均须包含触发、动作、完成标准、判定条件、时限五段",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/quality_guard.py::_check_l5_segments + flow_expert_core/l5_semantics.py + flow_expert_core/policies/default.json",
+      "notes": "权威口径为五段（含时限）。当前运行时不达标：QualityGuard/policies.default.required_l5_segments仅4段（触发/动作/完成标准/判定条件，缺时限）且只查label存在性；l5_semantics有5段+最小字数+顺序但未接入；source_staged_generation.py:368另有重复检查。阶段2统一为单源五段策略并补缺时限必红，不得删除时限要求。"
+    },
+    {
+      "rule_id": "R-DOC-001",
+      "old_ids": [],
+      "title": "正文引用章节只给无序列短链接（3.1/7.1）：无概述句、无重复表、无附录、不内嵌场景表",
+      "source": [
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-DOC-001, UAT-R01",
+        "flow_expert_core/doc_render.py:356-388,431-532,614-734",
+        "flow_expert_core/content_checks.py:620-712"
+      ],
+      "scope": "流程文件正文3.1流程场景清单、7.1流程支撑文件引用段；正文不内嵌场景表/不设附录",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/doc_render.py::link_section_elements/audit_doc_presentation/patch_reference_links + content_checks.py::check_link_sections",
+      "notes": "正确ID为R-DOC-001（细化UAT-R01，另R-SCENE-001覆盖场景清单唯一在线表）。此前quality_standard.py:210与authoring_guidance.py:101把短链误写为R-CONTENT-004（该ID实际=KCP格式/可追溯）。quality_standard.py误引已在阶段1修正；authoring_guidance.py超出阶段1写范围未改，在覆盖矩阵登记待修。"
+    },
+    {
+      "rule_id": "R-SCENE-003",
+      "old_ids": [],
+      "title": "场景 MECE：勾选活动集合非空、两两不同（活动集合相同必须合并）、覆盖全部L5、矩阵一致",
+      "source": [
+        "flow_expert_core/standards/quality-standard.md:262,266",
+        "flow_expert_core/standards/quality-rules.json#rules/Q-SJ-08",
+        "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-SCENE-003",
+        "docs/flow-expert-development/CANONICAL_DIAGRAM_DESIGN_SPEC_DRAFT_20261222.json#/version_conflicts/VC-07",
+        "用户/lead 2026-12-22 权威口径：严格活动集合MECE"
+      ],
+      "scope": "场景清单设计/生成阶段与全稿不变量：场景勾选矩阵、活动适用场景、场景声明适用活动必须一致；相同活动集合的场景必须合并",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_scenes（QualityGuard继承）",
+      "notes": "权威口径为严格活动集合MECE：每个场景勾选活动集合非空且两两不同，相同活动集合的场景必须合并为一个，全部L5至少被一个场景覆盖，声明=矩阵勾选=活动适用场景。当前实现不达标：invariants.py:227-252仍按(活动集合,触发,跨层级,组织/审批范围,适用条件)全同才判重，允许同活动集但业务维度不同的场景并存（R6-02旧放宽，partial_conflict）；阶段2必须恢复严格活动集合判重并补必红（同活动集不同触发必须红；真重复仍红）。空集/覆盖/矩阵一致/声明=勾选/活动适用场景=勾选列已有实现。"
+    },
+    {
+      "rule_id": "R-FLOW-001",
+      "old_ids": [
+        "R-FLOW-001",
+        "R-FLOW-009",
+        "UAT-R24"
+      ],
+      "title": "流程图强制：模板3.2空白画板仅为占位，必须由自研引擎生成、全部当前规则真实审图PASS并嵌入回读真实PNG",
+      "source": [
+        "ADR-0007-MANDATORY-FLOW-DIAGRAM-SKILL.md",
+        "OPTIMIZED_ARCHITECTURE_AND_EXECUTION_PLAN_20261222.md",
+        "用户2026-12-22指令：核心流程图是核心，不可遗漏"
+      ],
+      "scope": "3.2业务流程设计图、Stage1初版图与Stage2更新图、所有正式apply/同步/发布交付入口",
+      "check_class": "AUTO",
+      "owner": "diagram_service.render_source_flow_diagram（唯一DiagramPort）调用vendor/pelint-flow；entry_service运行时fail-closed；document_assets嵌图回读",
+      "notes": "AUTO运行时检查：无真实PNG/未ready_for_embed/审图未全PASS/未嵌入回读/空白或旧画板一律不得通过。模板3.2空白画板不豁免，禁止自写图算法、Mermaid/Graphviz/外部库、删场景/退回或降低规则。vendor规则正文/算法不复制入注册表，完整规则集合由vendor动态读取。"
+    }
+  ],
+  "diagram_rule_index": {
+    "engine": "pelint-flow",
+    "path": "vendor/pelint-flow",
+    "entry": "vendor/pelint-flow/flowaudit.py",
+    "entry_sha256": "0b09f4c58866027df3ec24a5e78ff4cdfa9924592bc1360b675de0397fcac9b7",
+    "version": "3.2.0",
+    "version_source": "vendor/pelint-flow/VERSION",
+    "engine_sha256": "a71b4204c2eb5aa71993929a3e565eae0616cf631c4159577bded45de3cb44cf",
+    "engine_sha256_method": "StandardSuite目录哈希：排序相对路径逐文件sha256，按\"rel:sha256\"以换行连接后再sha256（忽略__pycache__/.pyc）",
+    "rule_text_owner": "vendor/pelint-flow（唯一规则正文/算法来源；本注册表只登记索引/版本/hash引用，不复制规则正文或算法）",
+    "catalog_files": [
+      {
+        "path": "vendor/pelint-flow/fa_checks_a.py",
+        "sha256": "079a71ab2b8b249590a6197ebdf0faebf1b21653791de49f5df959a7b835e7fd",
+        "rule_ids": [
+          "A01",
+          "A02",
+          "A03",
+          "A04",
+          "A05",
+          "A06",
+          "A07",
+          "A08",
+          "A09",
+          "A11",
+          "A12",
+          "A13",
+          "A14",
+          "A15",
+          "A16",
+          "A17",
+          "A18",
+          "A19",
+          "A20",
+          "A21",
+          "A22",
+          "A23",
+          "A24",
+          "A25",
+          "A26",
+          "A27",
+          "A28",
+          "A29"
+        ],
+        "count": 28,
+        "functions": {
+          "A01": "check_canvas",
+          "A02": "check_canvas",
+          "A03": "check_canvas",
+          "A04": "check_canvas",
+          "A05": "check_canvas",
+          "A06": "check_canvas",
+          "A07": "check_legend",
+          "A08": "check_legend",
+          "A09": "check_legend",
+          "A11": "check_endpoint",
+          "A12": "check_semantic",
+          "A13": "check_semantic",
+          "A14": "check_semantic",
+          "A15": "check_semantic",
+          "A16": "check_turn",
+          "A17": "check_cross",
+          "A18": "check_cross",
+          "A19": "check_link",
+          "A20": "check_top",
+          "A21": "check_top",
+          "A22": "check_top",
+          "A23": "check_jump",
+          "A24": "check_jump",
+          "A25": "check_jump_pos",
+          "A26": "check_jump_pos",
+          "A27": "check_jump_pos",
+          "A28": "check_orphan",
+          "A29": "check_shortest"
+        }
+      },
+      {
+        "path": "vendor/pelint-flow/fa_checks_b.py",
+        "sha256": "8d8185027d5a4831321f6a6c1194fc7c03f5cd4b650d4425373c9330a2357c8a",
+        "rule_ids": [
+          "A34",
+          "A35",
+          "A36",
+          "A37",
+          "A38",
+          "A39",
+          "A40",
+          "A41",
+          "A42",
+          "A43",
+          "A44",
+          "A45",
+          "A46",
+          "A47",
+          "A48",
+          "A49",
+          "A50",
+          "A51",
+          "A52",
+          "A53"
+        ],
+        "count": 20,
+        "functions": {
+          "A34": "check_up",
+          "A35": "check_up",
+          "A36": "check_up",
+          "A37": "check_struct",
+          "A38": "check_down",
+          "A39": "check_center",
+          "A41": "check_align_par",
+          "A42": "check_align_rows",
+          "A43": "check_align_rows",
+          "A44": "check_align_col",
+          "A40": "check_hex_overlap",
+          "A45": "check_and_or",
+          "A46": "check_multi_role",
+          "A47": "check_multi_role",
+          "A48": "check_gate_sem",
+          "A49": "check_down_event",
+          "A50": "check_down_route",
+          "A51": "check_down_align",
+          "A52": "check_up_hex_align",
+          "A53": "check_gate_center"
+        }
+      },
+      {
+        "path": "vendor/pelint-flow/fa_checks_c.py",
+        "sha256": "1e7336278b0f82d0a219732c9f5cc6798419fe94523a5868333ed0c59f48d652",
+        "rule_ids": [
+          "A10",
+          "A30",
+          "A31",
+          "A32",
+          "A33",
+          "A54",
+          "A55",
+          "A56",
+          "A57",
+          "A58",
+          "A59",
+          "A60",
+          "A61",
+          "A62",
+          "A63"
+        ],
+        "count": 15,
+        "functions": {
+          "A32": "check_sem_b",
+          "A33": "check_bend",
+          "A10": "check_text",
+          "A30": "check_sem_a",
+          "A31": "check_sem_a",
+          "A54": "check_round17",
+          "A55": "check_round17",
+          "A56": "check_round17",
+          "A57": "check_round17",
+          "A58": "check_round17",
+          "A59": "check_round17",
+          "A60": "check_round17",
+          "A61": "check_round17",
+          "A62": "check_round17",
+          "A63": "check_round17"
+        }
+      }
+    ],
+    "base": {
+      "rule_ids": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06",
+        "A07",
+        "A08",
+        "A09",
+        "A10",
+        "A11",
+        "A12",
+        "A13",
+        "A14",
+        "A15",
+        "A16",
+        "A17",
+        "A18",
+        "A19",
+        "A20",
+        "A21",
+        "A22",
+        "A23",
+        "A24",
+        "A25",
+        "A26",
+        "A27",
+        "A28",
+        "A29",
+        "A30",
+        "A31",
+        "A32",
+        "A33",
+        "A34",
+        "A35",
+        "A36",
+        "A37",
+        "A38",
+        "A39",
+        "A40",
+        "A41",
+        "A42",
+        "A43",
+        "A44",
+        "A45",
+        "A46",
+        "A47",
+        "A48",
+        "A49",
+        "A50",
+        "A51",
+        "A52",
+        "A53"
+      ],
+      "count": 53,
+      "when": "flowaudit.py默认全量执行（options.round17未启用）"
+    },
+    "round17_additions": {
+      "rule_ids": [
+        "A54",
+        "A55",
+        "A56",
+        "A57",
+        "A58",
+        "A59",
+        "A60",
+        "A61",
+        "A62",
+        "A63"
+      ],
+      "count": 10,
+      "when": "ctx.round17为真时执行 fa_checks_c.check_round17"
+    },
+    "full": {
+      "rule_ids": [
+        "A01",
+        "A02",
+        "A03",
+        "A04",
+        "A05",
+        "A06",
+        "A07",
+        "A08",
+        "A09",
+        "A10",
+        "A11",
+        "A12",
+        "A13",
+        "A14",
+        "A15",
+        "A16",
+        "A17",
+        "A18",
+        "A19",
+        "A20",
+        "A21",
+        "A22",
+        "A23",
+        "A24",
+        "A25",
+        "A26",
+        "A27",
+        "A28",
+        "A29",
+        "A30",
+        "A31",
+        "A32",
+        "A33",
+        "A34",
+        "A35",
+        "A36",
+        "A37",
+        "A38",
+        "A39",
+        "A40",
+        "A41",
+        "A42",
+        "A43",
+        "A44",
+        "A45",
+        "A46",
+        "A47",
+        "A48",
+        "A49",
+        "A50",
+        "A51",
+        "A52",
+        "A53",
+        "A54",
+        "A55",
+        "A56",
+        "A57",
+        "A58",
+        "A59",
+        "A60",
+        "A61",
+        "A62",
+        "A63"
+      ],
+      "count": 63,
+      "when": "flowaudit默认A01-A53 + round17启用后A01-A63"
+    },
+    "verification_note": "由本轮只读解析 vendor/pelint-flow/fa_checks_a/b/c.py 实际 rec(\"Axx ...\") 调用核验：A01-A63无缺号无重复；flowaudit.py的round17分支调用check_round17。SPEC.md首行“51”和flowaudit.py docstring“53”为陈旧文案，以实际代码清单为准；插件内部未修改。"
+  }
+}

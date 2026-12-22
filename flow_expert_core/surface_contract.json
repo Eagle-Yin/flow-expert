@@ -1,0 +1,82 @@
+{
+  "schema": "flow-expert.surface-contract/1.0",
+  "description": "Single source of truth for Flow Expert formal surface descriptions (MCP, DSH plugin, portable SKILL.md, installer SKILL.md). Templates may reference {{canonical:<key>}}; consumers render them and tests/flow_expert_core/test_surface_contract_sync.py gates drift.",
+  "canonical": {
+    "pure_tool": "纯工具插件：不拥有、不配置、不调用、不代理任何模型，不读取模型/端点/API Key，也不接受请求中的模型配置字段（model/model_endpoint/model_api_key/review_endpoint/review_model/review_api_key 等，出现即硬拒）；业务内容由宿主模型/调用方在插件外生成并提供，工具只做确定性校验、投影、写入回读、规则质检与封板。",
+    "three_stage": "三阶段人机协同由 author_or_update 的 request.stage=1|2|3 + action=submit|confirm 驱动（DSH 工具 flow_expert_author_or_update；CLI/MCP 为 flow_expert_intent intent=author_or_update），状态落盘于 state_dir/collaboration 并绑定同一已证明独立新副本（同一 doc/support/scene token、模板哈希与副本证明）；流程为阶段1四部分初稿→等待用户明确确认→阶段2非支撑补全→等待用户明确确认→阶段3支撑文件与最终完整质检→最终确认封板；未确认越阶段返回结构化 blocked（如 STAGE_CONFIRMATION_REQUIRED）且零阶段写入。",
+    "stage2_gate": "阶段2仅在阶段1经真实用户/业务负责人确认后执行，阶段3仅在阶段2经真实用户/业务负责人确认后执行。",
+    "stage_content_fields": "阶段1 content=四部分初稿（business_definition、scenario_list、activity_descriptions、flowchart）；阶段2 content=roles、kcps、ppis、l6_tasks、business_rules、bi_items（metrics 可省并由完整 PPI 投影）及可选更新 flowchart.flow_nodes/flow_edges；阶段3 support_files（可选 model_content 作为最终 FlowModel，否则由已确认阶段2记录确定性装配）；每阶段需同一新副本 testbed_config（含 doc.token、template_hash_before/template_hash_after、copy_proof 或新副本证明）或 online_document 显式绑定，以及 workflow_id（或 process_code）。",
+    "stage12_apply": "阶段1/阶段2 在 mode=apply 且显式 allow_write=true、目标为已证明独立新副本时执行各自范围的在线部分写入并回读：阶段1写业务定义、L5活动、场景关系并用既有自研流程图插件真实出图嵌入同一文档；阶段2仅在阶段1经真实用户/业务负责人确认后写角色/KCP/KPI/L6/BI/业务规则/场景角色并重出图替换，保留阶段1已写内容；只改目标表列/章节，只读/未确认/旧副本/跨副本拒绝零写入，失败结构化返回且不保存成功状态。",
+    "stage3_support": "阶段3要求调用方提供 support_files（或 content 中的 support_files）且非空、非占位；当前代码只做非空/占位检查与不透明归档（保存内容哈希并原样落盘协作状态），不做支撑文件结构校验。",
+    "final_quality": "阶段3执行最终完整质检（全量 QualityGuard），active 违规必须为 0 且 deferred_count 必须为 0；不得携带 deferred/deferred_rules/scope_not_generated（携带即 FINAL_STAGE_DEFERRED_NOT_ALLOWED）；scope_not_generated 与 deferred 只表示依赖未生成对象的规则，deferred 与 scope_not_generated 不得记为 PASS，deferred_as_pass=false。",
+    "diagram_gate": "流程图门禁 fail-closed：所有正式 apply（mode=apply，非 dry-run）在任何在线写入前，经既有自研流程图插件/DiagramPort 调用引擎当前完整规则集（以引擎清单动态读取的 base A01–A53 加 Round17 A54–A63 为准）真实生成并审图通过可嵌入 PNG，并把真实 PNG 嵌入文档后回读；未通过或未产出 PNG 即停止、零在线写入；不重写、不替换流程图插件，不用 Mermaid、Graphviz 或外部库绕过，不删减、不跳过、不放宽规则。",
+    "review_write": "质检审视（review）默认 read_only：复用既有逐章质检证据并做确定性回读/校验（不调用模型、不写评论）；write 模式需要模型生成逐章评价，纯工具插件不调用模型，固定返回结构化不可用 MODEL_GENERATION_NOT_SUPPORTED 且零写入（不读取文档、不写评论），不存在宿主提供能力后产生模型质检文字的路径；模型文字不得覆盖规则结论。",
+    "confirmation": "真实用户/业务负责人确认是硬闸：确认字段为 request.confirmation 或 confirmed_by/confirm_by + confirm_evidence/evidence，角色 confirm_role=user|business_owner；AI/助手/流程专家/系统自动确认一律拒绝（AI 不得自确认、不得代填确认人或确认证据），零写入。",
+    "finalize": "finalize 仅在阶段3完成、最终完整质检 0 违规且 deferred_count=0、真实用户/业务负责人提供有效 confirm_by/confirm_role/confirm_evidence 且与最终模型一致时执行：resolve active 评论→不可变 FinalSnapshot→仅快照入库知识库→冻结，返回哈希/回执，不重写文档正文；无确认/无效证据/AI 自确认/未完成阶段3一律 blocked 零在线写入；合法确认重放幂等（already_finalized，零写入）。",
+    "sync": "sync_collaboration 默认只读：抓取测试副本当前快照并与基线/意图提示比对，无变化返回独立 no-op 回执（零在线写入），提示冲突返回 HINT_CONFLICT 不写入；显式 allow_write=true 时真实回写测试副本（ChangeSet→FlowModel/投影→SchemaGuard→写入回读→哈希链 ChangeLog/回滚/回放/并发栅栏/幂等）。",
+    "feedback": "flow_expert_feedback 仅登记/查询/同步用户问题台账或指定问题文档：collect 从用户反馈原文自动提取，register 按用户明确要求登记，list/render 查询或输出 Markdown，update-status 更新状态；sync 默认 dry-run，只有用户明确要求同步且 allow_write=true 才写入并回读；不触碰任何流程成品文档。",
+    "delivery": "工具调用不会自动发送飞书/企微用户消息；回复是否已投递以真实 delivered/message_id 为准，未发送时不得写成已送达。旧 flow_mvp_* 仅保留为诊断/历史验证，不能作为正式 PoC 通过依据；不要绕过入口直接调用飞书写接口或修改线上内容。"
+  },
+  "mcp": {
+    "tools": {
+      "flow_expert_status": "只读查询流程专家安装/能力摘要；提供 job_id 时查询对应作业状态。不启动编写、不写在线文档，不能用它替代 flow_expert_intent。",
+      "flow_expert_selftest": "仅运行流程专家离线安装版自检（不联网、不写状态）；不启动编写，不代表业务成品合格，不能用它替代 flow_expert_intent。",
+      "flow_expert_intent": "流程专家正式业务入口，仅支持四业务意图：author_or_update / sync_collaboration / review / finalize。{{canonical:pure_tool}}【三阶段纯工具】{{canonical:three_stage}}{{canonical:stage2_gate}}{{canonical:stage_content_fields}}{{canonical:stage12_apply}}{{canonical:stage3_support}}{{canonical:final_quality}}{{canonical:diagram_gate}}{{canonical:review_write}}{{canonical:sync}}{{canonical:confirmation}}{{canonical:finalize}}【授权】若用户在当前消息中已明确要求编写/更新/写入/应用/同步/质检/封板流程文件且目标是独立新副本，可直接设 allow_write=true；仅诊断/预览/预检时用 allow_write=false。finalize 的人工确认证据不得由 AI 编造。失败按 stage/reason/hint 如实回报，不伪称成功。{{canonical:delivery}}",
+      "flow_expert_feedback": "流程专家用户问题收集/登记：{{canonical:feedback}}"
+    },
+    "intent_request_description": "正式入口请求 JSON 对象。三阶段字段（仅 author_or_update）：stage=1|2|3（或 stage1/stage2/stage3）；action=submit|confirm；workflow_id（或 process_code）；stage1 content/model_content=四部分初稿；stage2 content/model_content=roles/kcps/ppis/l6_tasks/business_rules/bi_items 等非支撑补全；stage3 support_files/content=支撑文件内容（可选 model_content 提供最终 FlowModel，否则由已确认阶段2记录确定性装配）；testbed_config（含 doc.token、template_hash_before/after、copy_proof 或新副本证明）；确认字段 confirmation/confirmed_by/confirm_by/confirm_evidence/evidence/confirm_role；缺内容/缺范围/越阶段/自确认均结构化失败或 blocked。{{canonical:stage12_apply}}{{canonical:stage3_support}}",
+    "intent_allow_write_description": "用户当前消息明确要求真实写入且目标为已证明独立新副本时为 true；仅诊断/预览/预检时为 false。三阶段 mode=apply（阶段1/2 范围写入或阶段3完整模型写入）必须同时显式 allow_write=true，否则 WRITE_NOT_ALLOWED 零写入。"
+  },
+  "dsh_plugin": {
+    "request": "可选：完整 CLI 请求对象（与 --request-json 同构）；顶层字段会覆盖同名 request 字段。三阶段由 request.stage=1|2|3 声明：action=submit（默认）提交调用方内容并等待人工确认，action=confirm + confirmed_by/confirm_by + confirm_evidence/evidence 记录真实用户/业务负责人确认（AI/流程专家/系统自确认被拒）；需 workflow_id（或 process_code）与带 doc.token/template_hash_before/template_hash_after/copy_proof（或新副本证明）的 testbed_config。{{canonical:stage_content_fields}}{{canonical:stage12_apply}}{{canonical:stage3_support}}{{canonical:final_quality}}无确认越阶段返回结构化 blocked 且零阶段写入；不做任何模型配置，出现模型/端点/API Key 配置字段即硬拒。",
+    "author_mode": "validate_only=只校验模型/可选计划；dry_run=默认只读完整预演零写入；apply/new/revise 仅在 allow_write=true 时实际写新副本。三阶段请求（request.stage）默认 stage_validate 只校验/规范化投影/确认闸并持久化状态；{{canonical:stage12_apply}}阶段3完整 FlowModel 可在 allow_write=true 且 mode=apply 时复用既有新副本写入（同样先过最终完整质检与流程图门禁）。",
+    "allow_write": "显式允许实际写在线新副本；默认 false。阶段1/2 范围在线写入或阶段3完整模型写入都必须同时 mode=apply 且 allow_write=true、绑定同一已证明独立新副本，否则 WRITE_NOT_ALLOWED 零写入。",
+    "sync_allow_write": "默认 false 只读；显式 true 时按快照差异与提示回写测试副本。{{canonical:sync}}",
+    "review_mode": "默认 read_only（按 allow_write=false）：复用既有逐章质检证据并做确定性回读/校验，不调用模型、不写评论。{{canonical:review_write}}",
+    "review_allow_write": "显式允许在线写评论；默认 false（只读）。纯工具插件不生成模型评价，write 模式固定返回 MODEL_GENERATION_NOT_SUPPORTED、零写入。",
+    "author_description": "流程专家正式入口·编写/更新：加载调用方提供的 FlowModel/闭合模型→QualityGuard（0 违规才继续）→projector/SchemaGuard→按新副本 config dry-run（默认，零写入）或显式 allow_write 写 support/scene 与文档四表并回读。{{canonical:three_stage}}{{canonical:stage2_gate}}{{canonical:stage12_apply}}{{canonical:stage3_support}}{{canonical:final_quality}}{{canonical:diagram_gate}}{{canonical:confirmation}}未确认越阶段结构化 blocked 且零阶段写入，AI/流程专家自确认被拒；内容全部由调用方提供。只操作 config 指定的已证明新副本；不自动新建在线测试床、不发送消息。",
+    "sync_description": "流程专家正式入口·协同刷新：{{canonical:sync}}",
+    "review_description": "流程专家正式入口·质检审视：{{canonical:review_write}}返回章节数/active_count/reply_md(脱敏)/validate issues/delivered=false。绝不发送消息。",
+    "finalize_description": "流程专家正式入口·封板：人工确认闸（无 confirm_by/confirm_evidence 或 AI 自确认→blocked，零写入）。{{canonical:finalize}}",
+    "feedback_description": "流程专家用户问题收集/登记：{{canonical:feedback}}",
+    "system_prompt": [
+      "## 流程专家正式产品入口（dsh-flow-expert · 纯工具插件）",
+      "当用户要编写/更新流程、协同刷新、审视质检或封板时，使用正式四业务工具：`flow_expert_author_or_update`、`flow_expert_sync_collaboration`、`flow_expert_review`、`flow_expert_finalize`。",
+      "{{canonical:pure_tool}}",
+      "`flow_expert_author_or_update` 用于已有闭合 FlowModel 与已证明独立新副本的校验/应用；插件不自动生成业务内容，不退回聊天写作。",
+      "【三阶段人机协同·纯工具】{{canonical:three_stage}}{{canonical:stage2_gate}}{{canonical:stage_content_fields}}",
+      "{{canonical:stage12_apply}}{{canonical:stage3_support}}{{canonical:final_quality}}{{canonical:diagram_gate}}",
+      "阶段3完整 FlowModel 可在 allow_write=true 且 mode=apply 时复用既有新副本写入（同样先过最终完整质检与流程图门禁）。缺阶段声明、缺 workflow_id、缺内容/缺范围、内容占位、绑定不一致均返回结构化 stage/reason/hint，不伪称成功。",
+      "旧 `flow_mvp_*` 仅保留为诊断/历史验证，不能作为正式 PoC 通过依据；不要绕过入口直接调用飞书写接口或修改线上内容。",
+      "默认只读/dry-run：`allow_write` 默认 false，只有用户明确要求真实写入且目标为独立新副本时才可设 true；{{canonical:confirmation}}",
+      "{{canonical:sync}}{{canonical:review_write}}{{canonical:finalize}}不要把未支持/受限项说成已完成。",
+      "工具返回 `ok:false` 或不完整时必须向用户保留 `stage/reason/hint` 要点，不重试写入来掩盖失败；回复是否已投递以真实 `delivered/message_id` 为准，未发送时不得写成已送达。状态/能力可用 `python -m flow_expert_core.cli status` 查询。",
+      "用户反馈产品问题/建议时：{{canonical:feedback}}"
+    ]
+  },
+  "installer": {
+    "pure_tool_boundary": "纯工具边界：本插件不含、不调用、不配置任何模型能力；不需要宿主向插件暴露模型接口，也不读取或保存宿主模型配置/凭据/provider。宿主平台自动提供的 Agent 主模型负责理解用户材料、生成/修改业务内容并组织自然语言回复，然后按配套 `SKILL.md` 调用流程专家提供的确定性工具做规范校验、模板投影、预览、写入/回读、质检事实与封板。",
+    "three_stage_protocol": "三阶段纯工具请求协议：{{canonical:three_stage}}{{canonical:stage2_gate}}{{canonical:stage12_apply}}{{canonical:stage3_support}}{{canonical:final_quality}}{{canonical:diagram_gate}}{{canonical:review_write}}{{canonical:confirmation}}"
+  },
+  "static_skill": {
+    "path": "plugins/flow-expert-agent-plugin/skills/flow-expert/SKILL.md",
+    "sync_keys": [
+      "three_stage",
+      "stage2_gate",
+      "stage12_apply",
+      "stage3_support",
+      "final_quality",
+      "diagram_gate",
+      "review_write",
+      "confirmation",
+      "finalize"
+    ]
+  },
+  "forbidden_stale_phrases": [
+    "阶段1/2不支持在线部分写入",
+    "阶段1/2 不做在线部分写入",
+    "阶段1/2仅校验/规范化投影/确认闸/状态落盘，不做在线部分写入",
+    "不重生成流程图",
+    "只有显式写入模式且宿主提供相应能力时才产生模型质检文字"
+  ]
+}

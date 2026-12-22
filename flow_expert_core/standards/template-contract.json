@@ -1,0 +1,2097 @@
+{
+  "schema": "flow-expert.template-contract/1.0",
+  "id": "template-contract",
+  "version": "1.0",
+  "title": "流程专家固定模板与格式契约（唯一模板事实源）",
+  "generated_at": "2026-12-22T11:20:00+08:00",
+  "status": "frozen_from_existing_assets",
+  "authority_note": "由现有只读固定模板资产与研究模板捕获数据提取；列宽、页签、表头、合并、DV、冻结等只记录实测值，不从代码常量回填；无法提取/存在冲突的字段显式标gap/unknown/conflict，不发明列宽或样式常量。所有来源文件sha256见sources。 模板3.2空白画板仅为格式占位；正式交付必须遵循R-FLOW-001真实生成、真实全规则审图、ready_for_embed并嵌入回读流程图，空画板/旧画板/仅文字不得通过。",
+  "sources": {
+    "flow_template_md": {
+      "path": "flow_expert_core/standards/flow-template.md",
+      "version": "1.0",
+      "sha256": "15c83a03de4fe28d888fe52700708361847736c6d613e163597ed09e617f4228",
+      "bytes": 15475,
+      "role": "固定流程文件模版文本（章节顺序/标题/模板说明）"
+    },
+    "process_document_xlsx": {
+      "path": "flow_expert_core/assets/templates/流程文件模版.xlsx",
+      "version": "user-provided-readonly",
+      "sha256": "d6a20f1117757b3c81f8d38e86d21cead3b86c1bb929fcbbc27178b9de1ea0f0",
+      "bytes": 22880,
+      "role": "固定流程文件模版（4张文档表+场景页签的离线结构来源）"
+    },
+    "process_support_xlsx": {
+      "path": "flow_expert_core/assets/templates/流程支撑文件.xlsx",
+      "version": "user-provided-readonly",
+      "sha256": "f1ca61c32e29ff01f07e7244e586c4d6c2bde25110db01fbb19e018fd566428d",
+      "bytes": 20992,
+      "role": "固定流程支撑文件模版（4个支撑页签的离线结构来源）"
+    }
+  },
+  "document": {
+    "chapters": [
+      {
+        "no": "1",
+        "heading": "1、业务定义与适用范围：",
+        "line_start": 16,
+        "line_end": 18,
+        "children": [],
+        "rules_ref": [
+          "R-CONTENT-001",
+          "R-CONTENT-002",
+          "Q-SJ-06",
+          "UAT-R04"
+        ],
+        "template_notes": []
+      },
+      {
+        "no": "2",
+        "heading": "2、关键风险控制点：",
+        "line_start": 19,
+        "line_end": 54,
+        "children": [],
+        "rules_ref": [
+          "Q-SJ-12",
+          "R-CONTENT-004",
+          "R-CONTENT-009",
+          "UAT-R04"
+        ],
+        "template_notes": [
+          {
+            "line": 21,
+            "text": "模板说明，正式文件删除：明确业务流程中，为实现/达成业务定义的价值主张与管理目标，需要着重关注、重点管控、把关、规避的1-3个“关键”控制点。",
+            "marker": "模板说明，正式文件删除：",
+            "action": "remove_in_formal_document",
+            "rule_id": "UAT-R04"
+          }
+        ]
+      },
+      {
+        "no": "3",
+        "heading": "3、业务流程设计：",
+        "line_start": 55,
+        "line_end": 203,
+        "rules_ref": [
+          "R-SCENE-001",
+          "R-SCENE-002",
+          "R-SCENE-003",
+          "R-SCENE-005",
+          "R-SCENE-006",
+          "R-DOC-001",
+          "UAT-R01",
+          "A01-A63"
+        ],
+        "children": [
+          {
+            "no": "3.1",
+            "heading": "3.1 流程场景清单",
+            "line_start": 56,
+            "line_end": 200,
+            "rules_ref": [
+              "R-DOC-001",
+              "UAT-R01",
+              "R-SCENE-001"
+            ]
+          },
+          {
+            "no": "3.2",
+            "heading": "3.2 业务流程设计图",
+            "line_start": 201,
+            "line_end": 203,
+            "rules_ref": [
+              "R-FLOW-001",
+              "A01-A63（以vendor当前完整规则清单为准）",
+              "UAT-R24"
+            ],
+            "placeholder": {
+              "kind": "blank_drawing_board",
+              "is_deliverable": false,
+              "note": "模板3.2中的空白画板仅为固定模板格式占位，不是允许不画流程图，也不是正式交付物"
+            },
+            "deliverable": {
+              "required": true,
+              "kind": "real_generated_flowchart_image",
+              "rule_id": "R-FLOW-001",
+              "generator": "diagram_service.render_source_flow_diagram -> vendor/pelint-flow",
+              "audit": "以vendor当前完整规则集真实生成flowgen退出0且flowaudit全部规则PASS/0 FAIL，ready_for_embed=true；规则集合从vendor动态读取",
+              "embed": "必须实际替换模板空白/旧画板为真实生成的PNG并完成在线图片块回读（SHA/尺寸/占位替换证据）",
+              "fail_closed": true,
+              "forbidden": [
+                "空画板交付",
+                "保留旧画板",
+                "模板说明占位",
+                "仅文字无图",
+                "Mermaid/Graphviz/外部绘图库替代",
+                "跳过审图或降低规则",
+                "只传diagram_png字符串而未经产品引擎真实生成审图"
+              ]
+            }
+          }
+        ],
+        "template_notes": []
+      },
+      {
+        "no": "4",
+        "heading": "4、流程角色职责：",
+        "line_start": 204,
+        "line_end": 339,
+        "children": [],
+        "rules_ref": [
+          "Q-SJ-01",
+          "Q-SJ-10",
+          "R-CONTENT-008",
+          "UAT-R02"
+        ],
+        "template_notes": []
+      },
+      {
+        "no": "5",
+        "heading": "5、L5活动说明：",
+        "line_start": 340,
+        "line_end": 474,
+        "children": [],
+        "rules_ref": [
+          "Q-SJ-07",
+          "R-COLLAB-004",
+          "R-CONTENT-006",
+          "R-CONTENT-007",
+          "R-CONTENT-008B",
+          "UAT-R02"
+        ],
+        "template_notes": []
+      },
+      {
+        "no": "6",
+        "heading": "6、流程绩效指标：",
+        "line_start": 475,
+        "line_end": 590,
+        "children": [],
+        "rules_ref": [
+          "Q-SJ-13",
+          "R-CONTENT-009",
+          "UAT-R02",
+          "UAT-R03"
+        ],
+        "template_notes": []
+      },
+      {
+        "no": "7",
+        "heading": "7、支撑文件：",
+        "line_start": 591,
+        "line_end": 594,
+        "rules_ref": [
+          "R-DOC-001",
+          "UAT-R01",
+          "R-CONTENT-003",
+          "R-SCENE-001"
+        ],
+        "template_notes": [],
+        "children": [
+          {
+            "no": "7.1",
+            "heading": "7.1 流程支撑文件：",
+            "line_start": 592,
+            "line_end": 593,
+            "rules_ref": [
+              "R-DOC-001",
+              "UAT-R01",
+              "R-SCENE-001"
+            ],
+            "format": "仅无序列短链接（显示文本「{流程名}流程支撑文件」，URL指向当前在线副本）；无概述句、无重复表、无附录"
+          },
+          {
+            "no": "7.2",
+            "heading": "7.2 制度支撑文件：",
+            "line_start": 594,
+            "line_end": 594,
+            "rules_ref": [
+              "R-CONTENT-003"
+            ],
+            "fixed_blank": true,
+            "scope_override_id": "SO-R-CONTENT-003-7.2",
+            "rule_id": "R-CONTENT-003",
+            "affects_q_rule": "Q-SJ-14",
+            "policy": {
+              "validate": false,
+              "prompt": false,
+              "advisory": false,
+              "pending_clarification": false,
+              "solicit": false,
+              "fabricate": false
+            },
+            "preserve_original_text": true,
+            "notes": "7.2制度支撑文件固定留空标记：不校验、不提示、不进待澄清/advisory、不索要、不编造；规范原文/Q-SJ-14原义保留，运行时按显式scope override排除；用户提供内容原样保留、不参与评价。"
+          }
+        ]
+      }
+    ],
+    "fixed_blank_sections": [
+      {
+        "section": "7.2",
+        "heading": "7.2 制度支撑文件：",
+        "chapter_no": "7",
+        "source_line": 594,
+        "fixed_blank": true,
+        "rule_id": "R-CONTENT-003",
+        "scope_override_id": "SO-R-CONTENT-003-7.2",
+        "affects_q_rule": "Q-SJ-14",
+        "policy": {
+          "validate": false,
+          "prompt": false,
+          "advisory": false,
+          "pending_clarification": false,
+          "solicit": false,
+          "fabricate": false
+        },
+        "preserve_original_text": true
+      }
+    ],
+    "tables": [
+      {
+        "id": "kcp_table",
+        "chapter_no": "2",
+        "title": "关键风险控制点（KCP）表",
+        "header": [
+          "活动编号",
+          "活动名称",
+          "质量与风险控制要求",
+          "配套PPI"
+        ],
+        "cols": 4,
+        "header_sources": [
+          {
+            "path": "flow_expert_core/standards/flow-template.md",
+            "lines": "26-32"
+          },
+          {
+            "path": "research/employee/capture/schema_capture.json",
+            "pointer": "doc.tables[0].header"
+          }
+        ],
+        "measured_from_template_xlsx": {
+          "status": "not_in_process_document_xlsx",
+          "reason": "KCP表不在流程文件模版.xlsx的4个sheet中；标题顺序取自flow-template.md，在线捕获确认表头"
+        },
+        "column_widths": {
+          "status": "unknown",
+          "reason": "文本模板/离线xlsx无文档表格列宽数据，不发明列宽；在线文档表格宽度需SchemaGuard在线读取或另存模板契约（gap）"
+        },
+        "rules_ref": [
+          "Q-SJ-12",
+          "R-CONTENT-004",
+          "R-CONTENT-009",
+          "UAT-R04"
+        ]
+      },
+      {
+        "id": "role_table",
+        "chapter_no": "4",
+        "title": "流程角色职责表",
+        "header": [
+          "序号",
+          "角色名称",
+          "角色职责",
+          "对应岗位/职位",
+          "授权规则"
+        ],
+        "cols": 5,
+        "header_raw_xlsx": [
+          "序号",
+          "角色名称",
+          "角色职责",
+          "对应岗位/职位",
+          "授权规则"
+        ],
+        "header_matches_online_capture_after_normalization": true,
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 6.0,
+            "header": "序号",
+            "raw_header_xlsx": "序号"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 16.0,
+            "header": "角色名称",
+            "raw_header_xlsx": "角色名称"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 72.0,
+            "header": "角色职责",
+            "raw_header_xlsx": "角色职责"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 22.0,
+            "header": "对应岗位/职位",
+            "raw_header_xlsx": "对应岗位/职位"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 40.0,
+            "header": "授权规则",
+            "raw_header_xlsx": "授权规则"
+          }
+        ],
+        "header_sources": [
+          {
+            "path": "flow_expert_core/assets/templates/流程文件模版.xlsx",
+            "sheet": "流程角色职责",
+            "range": "row1"
+          },
+          {
+            "path": "research/employee/capture/schema_capture.json",
+            "pointer": "doc.tables[1].header"
+          }
+        ],
+        "measured_from_template_xlsx": {
+          "sheet": "流程角色职责",
+          "max_row_xlsx": 18,
+          "max_column_xlsx": 5,
+          "freeze_panes_xlsx": "A2",
+          "merged_ranges_xlsx": [],
+          "declared_column_widths_xlsx_chars": {
+            "A": 6.0,
+            "B": 16.0,
+            "C": 72.0,
+            "D": 22.0,
+            "E": 40.0
+          },
+          "data_validations_xlsx": []
+        },
+        "rules_ref": [
+          "Q-SJ-01",
+          "Q-SJ-10",
+          "UAT-R02"
+        ]
+      },
+      {
+        "id": "l5_table",
+        "chapter_no": "5",
+        "title": "L5活动说明表",
+        "header": [
+          "编号",
+          "活动名称",
+          "活动描述",
+          "责任角色",
+          "输入",
+          "输出"
+        ],
+        "cols": 6,
+        "header_raw_xlsx": [
+          "编号",
+          "活动名称",
+          "活动描述",
+          "责任角色",
+          "输入\n(对应BI表单）",
+          "输出\n(对应BI表单）"
+        ],
+        "header_matches_online_capture_after_normalization": true,
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 8.0,
+            "header": "编号",
+            "raw_header_xlsx": "编号"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 22.0,
+            "header": "活动名称",
+            "raw_header_xlsx": "活动名称"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 80.0,
+            "header": "活动描述",
+            "raw_header_xlsx": "活动描述"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 26.0,
+            "header": "责任角色",
+            "raw_header_xlsx": "责任角色"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 24.0,
+            "header": "输入",
+            "raw_header_xlsx": "输入\n(对应BI表单）"
+          },
+          {
+            "letter": "F",
+            "index": 6,
+            "width_xlsx_chars": 24.0,
+            "header": "输出",
+            "raw_header_xlsx": "输出\n(对应BI表单）"
+          }
+        ],
+        "header_sources": [
+          {
+            "path": "flow_expert_core/assets/templates/流程文件模版.xlsx",
+            "sheet": "L5活动说明",
+            "range": "row1"
+          },
+          {
+            "path": "research/employee/capture/schema_capture.json",
+            "pointer": "doc.tables[2].header"
+          }
+        ],
+        "measured_from_template_xlsx": {
+          "sheet": "L5活动说明",
+          "max_row_xlsx": 18,
+          "max_column_xlsx": 6,
+          "freeze_panes_xlsx": "A2",
+          "merged_ranges_xlsx": [],
+          "declared_column_widths_xlsx_chars": {
+            "A": 8.0,
+            "B": 22.0,
+            "C": 80.0,
+            "D": 26.0,
+            "E": 24.0,
+            "F": 24.0
+          },
+          "data_validations_xlsx": []
+        },
+        "rules_ref": [
+          "R-COLLAB-004",
+          "R-CONTENT-006",
+          "R-CONTENT-007",
+          "UAT-R02"
+        ]
+      },
+      {
+        "id": "ppi_table",
+        "chapter_no": "6",
+        "title": "流程绩效指标表",
+        "header": [
+          "序号",
+          "指标名称",
+          "指标定义",
+          "设置目的",
+          "目标值",
+          "责任角色",
+          "指标类型",
+          "计算公式",
+          "适用范围",
+          "统计频率",
+          "统计维度",
+          "度量单位",
+          "指标成熟度",
+          "数据来源"
+        ],
+        "cols": 14,
+        "header_raw_xlsx": [
+          "序号",
+          "指标名称",
+          "指标定义",
+          "设置目的",
+          "目标值",
+          "责任角色",
+          "指标类型",
+          "计算公式",
+          "适用范围",
+          "统计频率",
+          "统计维度",
+          "度量单位",
+          "指标成熟度",
+          "数据来源"
+        ],
+        "header_matches_online_capture_after_normalization": true,
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 6.0,
+            "header": "序号",
+            "raw_header_xlsx": "序号"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 18.0,
+            "header": "指标名称",
+            "raw_header_xlsx": "指标名称"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 34.0,
+            "header": "指标定义",
+            "raw_header_xlsx": "指标定义"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 22.0,
+            "header": "设置目的",
+            "raw_header_xlsx": "设置目的"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 12.0,
+            "header": "目标值",
+            "raw_header_xlsx": "目标值"
+          },
+          {
+            "letter": "F",
+            "index": 6,
+            "width_xlsx_chars": 22.0,
+            "header": "责任角色",
+            "raw_header_xlsx": "责任角色"
+          },
+          {
+            "letter": "G",
+            "index": 7,
+            "width_xlsx_chars": 12.0,
+            "header": "指标类型",
+            "raw_header_xlsx": "指标类型"
+          },
+          {
+            "letter": "H",
+            "index": 8,
+            "width_xlsx_chars": 44.0,
+            "header": "计算公式",
+            "raw_header_xlsx": "计算公式"
+          },
+          {
+            "letter": "I",
+            "index": 9,
+            "width_xlsx_chars": 22.0,
+            "header": "适用范围",
+            "raw_header_xlsx": "适用范围"
+          },
+          {
+            "letter": "J",
+            "index": 10,
+            "width_xlsx_chars": 14.0,
+            "header": "统计频率",
+            "raw_header_xlsx": "统计频率"
+          },
+          {
+            "letter": "K",
+            "index": 11,
+            "width_xlsx_chars": 22.0,
+            "header": "统计维度",
+            "raw_header_xlsx": "统计维度"
+          },
+          {
+            "letter": "L",
+            "index": 12,
+            "width_xlsx_chars": 12.0,
+            "header": "度量单位",
+            "raw_header_xlsx": "度量单位"
+          },
+          {
+            "letter": "M",
+            "index": 13,
+            "width_xlsx_chars": 14.0,
+            "header": "指标成熟度",
+            "raw_header_xlsx": "指标成熟度"
+          },
+          {
+            "letter": "N",
+            "index": 14,
+            "width_xlsx_chars": 34.0,
+            "header": "数据来源",
+            "raw_header_xlsx": "数据来源"
+          }
+        ],
+        "header_sources": [
+          {
+            "path": "flow_expert_core/assets/templates/流程文件模版.xlsx",
+            "sheet": "流程绩效指标",
+            "range": "row1"
+          },
+          {
+            "path": "research/employee/capture/schema_capture.json",
+            "pointer": "doc.tables[3].header"
+          }
+        ],
+        "measured_from_template_xlsx": {
+          "sheet": "流程绩效指标",
+          "max_row_xlsx": 6,
+          "max_column_xlsx": 14,
+          "freeze_panes_xlsx": null,
+          "merged_ranges_xlsx": [],
+          "declared_column_widths_xlsx_chars": {
+            "A": 6.0,
+            "B": 18.0,
+            "C": 34.0,
+            "D": 22.0,
+            "E": 12.0,
+            "F": 22.0,
+            "G": 12.0,
+            "H": 44.0,
+            "I": 22.0,
+            "J": 14.0,
+            "K": 22.0,
+            "L": 12.0,
+            "M": 14.0,
+            "N": 34.0
+          },
+          "data_validations_xlsx": []
+        },
+        "rules_ref": [
+          "Q-SJ-13",
+          "R-CONTENT-009",
+          "UAT-R02",
+          "UAT-R03"
+        ]
+      }
+    ],
+    "scene_sheet_from_document_xlsx": {
+      "id": "scene_sheet_from_document_xlsx",
+      "source_sheet": "流程场景清单",
+      "note": "流程文件模版.xlsx内场景清单sheet的实测结构；活动列为样板数据（动态列，模板样板有17个活动列），仅格式/结构入契约，业务名称非规范。在线场景表布局/DV/格式未在research schema_capture中采集，online契约状态=gap。",
+      "row1_group_headers": [
+        {
+          "range": "A1:B1",
+          "value": "流程场景"
+        },
+        {
+          "range": "C1:D1",
+          "value": "流程场景要素"
+        },
+        {
+          "range": "E1:U1",
+          "value": "L5活动与责任角色"
+        }
+      ],
+      "row2_columns": [
+        {
+          "letter": "A",
+          "index": 1,
+          "value": "序号"
+        },
+        {
+          "letter": "B",
+          "index": 2,
+          "value": "流程场景名称"
+        },
+        {
+          "letter": "C",
+          "index": 3,
+          "value": "上游触发业务"
+        },
+        {
+          "letter": "D",
+          "index": 4,
+          "value": "是否跨层级"
+        },
+        {
+          "letter": "E",
+          "index": 5,
+          "value": "001\n发起调动协商"
+        },
+        {
+          "letter": "F",
+          "index": 6,
+          "value": "002\n制定并共识调动方案"
+        },
+        {
+          "letter": "G",
+          "index": 7,
+          "value": "003\n员工沟通"
+        },
+        {
+          "letter": "H",
+          "index": 8,
+          "value": "004\n发起调动"
+        },
+        {
+          "letter": "I",
+          "index": 9,
+          "value": "005\n确认调动方案"
+        },
+        {
+          "letter": "J",
+          "index": 10,
+          "value": "006\n调入部门审批"
+        },
+        {
+          "letter": "K",
+          "index": 11,
+          "value": "007\n调入上级部门审批"
+        },
+        {
+          "letter": "L",
+          "index": 12,
+          "value": "008\n调入逐层上级部门审批"
+        },
+        {
+          "letter": "M",
+          "index": 13,
+          "value": "009\n调出部门审批"
+        },
+        {
+          "letter": "N",
+          "index": 14,
+          "value": "010\n调出上级部门审批"
+        },
+        {
+          "letter": "O",
+          "index": 15,
+          "value": "011\n调出逐层上级部门审批"
+        },
+        {
+          "letter": "P",
+          "index": 16,
+          "value": "012\n办理社保"
+        },
+        {
+          "letter": "Q",
+          "index": 17,
+          "value": "013\n办理合同"
+        },
+        {
+          "letter": "R",
+          "index": 18,
+          "value": "014\n办理薪资活动"
+        },
+        {
+          "letter": "S",
+          "index": 19,
+          "value": "015\n办理调配福利方案"
+        },
+        {
+          "letter": "T",
+          "index": 20,
+          "value": "016\n工作交接"
+        },
+        {
+          "letter": "U",
+          "index": 21,
+          "value": "017\n到岗确认"
+        }
+      ],
+      "row2_activity_column_pattern": "{活动编号}\\n{活动名称}（动态列，示例列数仅来自当前模板资产）",
+      "activity_columns_in_asset": [
+        "E",
+        "F",
+        "G",
+        "H",
+        "I",
+        "J",
+        "K",
+        "L",
+        "M",
+        "N",
+        "O",
+        "P",
+        "Q",
+        "R",
+        "S",
+        "T",
+        "U"
+      ],
+      "row3_role_names_are_dynamic": true,
+      "measured_from_template_xlsx": {
+        "sheet": "流程场景清单",
+        "max_row_xlsx": 7,
+        "max_column_xlsx": 21,
+        "freeze_panes_xlsx": null,
+        "merged_ranges_xlsx": [
+          "A1:B1",
+          "A2:A3",
+          "B2:B3",
+          "C1:D1",
+          "C2:C3",
+          "D2:D3",
+          "E1:U1"
+        ],
+        "declared_column_widths_xlsx_chars": {
+          "A": 6.0,
+          "B": 8.0,
+          "C": 8.0,
+          "D": 8.0,
+          "E": 15.6,
+          "F": 16.0,
+          "G": 12.4,
+          "H": 12.4,
+          "I": 15.6,
+          "J": 15.6,
+          "K": 16.0,
+          "L": 16.0,
+          "M": 15.6,
+          "N": 16.0,
+          "O": 16.0,
+          "P": 12.4,
+          "Q": 12.4,
+          "R": 15.6,
+          "S": 16.0,
+          "T": 16.0,
+          "U": 16.0,
+          "V": 16.0
+        },
+        "data_validations_xlsx": []
+      },
+      "online_contract_status": {
+        "status": "gap",
+        "reason": "research/employee/capture/schema_capture.json只覆盖支撑文件4页签与文档4张表，未覆盖在线场景清单表；在线场景布局/列宽/DV需真实模板捕获"
+      },
+      "rules_ref": [
+        "R-SCENE-001",
+        "R-SCENE-002",
+        "R-SCENE-003",
+        "R-SCENE-005",
+        "R-TPL-006"
+      ]
+    }
+  },
+  "support": {
+    "tabs": [
+      {
+        "name": "文件说明",
+        "index": 0,
+        "source_sheet": "文件说明",
+        "header_row_xlsx": null,
+        "header": [
+          "归属L4名称",
+          "流程支撑文件名称",
+          "拟制/修订责任人",
+          "拟制/修订日期",
+          "拟制/修订说明"
+        ],
+        "header_status": "conflict_needs_confirmation",
+        "header_confirmed_against_xlsx": false,
+        "header_raw_xlsx_row1": [
+          "文件版本说明",
+          null,
+          null,
+          null,
+          null
+        ],
+        "header_raw_xlsx_row2": [
+          "归属L4名称",
+          "1、BI清单",
+          "拟制/修订责任人",
+          "拟制/修订日期",
+          "依据人才调配制度要求与质量意见报告拟制，含待确认事项；最终以业务定稿为准。"
+        ],
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 22.0,
+            "header": "归属L4名称",
+            "xlsx_row1": "文件版本说明",
+            "xlsx_row2": "归属L4名称"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 26.0,
+            "header": "流程支撑文件名称",
+            "xlsx_row1": null,
+            "xlsx_row2": "1、BI清单"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 20.0,
+            "header": "拟制/修订责任人",
+            "xlsx_row1": null,
+            "xlsx_row2": "拟制/修订责任人"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 16.0,
+            "header": "拟制/修订日期",
+            "xlsx_row1": null,
+            "xlsx_row2": "拟制/修订日期"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 60.0,
+            "header": "拟制/修订说明",
+            "xlsx_row1": null,
+            "xlsx_row2": "依据人才调配制度要求与质量意见报告拟制，含待确认事项；最终以业务定稿为准。"
+          }
+        ],
+        "sheet": "文件说明",
+        "max_row_xlsx": 5,
+        "max_column_xlsx": 5,
+        "freeze_panes_xlsx": null,
+        "merged_ranges_xlsx": [],
+        "declared_column_widths_xlsx_chars": {
+          "A": 22.0,
+          "B": 26.0,
+          "C": 20.0,
+          "D": 16.0,
+          "E": 60.0,
+          "G": 33.7465
+        },
+        "data_validations_xlsx": [],
+        "sample_rows_in_asset": null,
+        "online_schema_reference": {
+          "pointer": "research/employee/capture/schema_capture.json#support.tabs[0]",
+          "header": [
+            "归属L4名称",
+            "流程支撑文件名称",
+            "拟制/修订责任人",
+            "拟制/修订日期",
+            "拟制/修订说明"
+          ],
+          "dv": [
+            {
+              "options": [],
+              "ranges": [
+                "D2:D4"
+              ],
+              "type": "date"
+            }
+          ],
+          "merges": {
+            "config": [
+              [
+                1,
+                0,
+                3,
+                0
+              ]
+            ],
+            "data_area": []
+          },
+          "frozen_rows": 0,
+          "frozen_cols": 0,
+          "grid_rows": 191,
+          "grid_cols": 18,
+          "column_widths": {
+            "status": "unreadable",
+            "reason": "记录说明：Feishu Sheets Open API无列宽GET；列宽基线以离线模板xlsx实测为准"
+          }
+        },
+        "target_format": {
+          "rules_ref": [
+            "R-SHEET-002",
+            "UAT-R05",
+            "R-TPL-006",
+            "R-TPL-005"
+          ],
+          "data_rule": "仅按模板格式填写；E列目标宽=2×模板基线(60.0→120.0)，wrap=true（不靠硬回车）",
+          "target_changes": {
+            "E": {
+              "baseline_xlsx_chars": 60.0,
+              "multiplier": 2.0,
+              "target_width_xlsx_chars": 120.0,
+              "wrap": true,
+              "rule_id": "UAT-R05"
+            }
+          },
+          "notes": "列宽基线取自流程支撑文件.xlsx实测；目标宽按UAT-R05/R-TPL-006倍数推导，不发明数值。"
+        },
+        "comparison_gaps": [
+          "GAP-TPL-03",
+          "GAP-TPL-05"
+        ]
+      },
+      {
+        "name": "1、BI清单",
+        "index": 1,
+        "source_sheet": "1、BI清单",
+        "header_row_xlsx": 1,
+        "header": [
+          "序号",
+          "L5",
+          "BI页面名称",
+          "属性字段分类",
+          "属性字段名称",
+          "属性字段说明",
+          "字段格式",
+          "是否可编辑",
+          "编辑方式",
+          "是否必填",
+          "新增/引用",
+          "来源",
+          "备注"
+        ],
+        "header_status": "confirmed",
+        "header_confirmed_against_xlsx": true,
+        "header_raw_xlsx_row1": [
+          "序号",
+          "L5",
+          "BI页面名称",
+          "属性字段分类",
+          "属性字段名称",
+          "属性字段说明",
+          "字段格式",
+          "是否可编辑",
+          "编辑方式",
+          "是否必填",
+          "新增/引用",
+          "来源",
+          "备注"
+        ],
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 3.662,
+            "header": "序号",
+            "raw_header_xlsx_row1": "序号"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 8.7324,
+            "header": "L5",
+            "raw_header_xlsx_row1": "L5"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 4.5634,
+            "header": "BI页面名称",
+            "raw_header_xlsx_row1": "BI页面名称"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 5.2394,
+            "header": "属性字段分类",
+            "raw_header_xlsx_row1": "属性字段分类"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 23.0423,
+            "header": "属性字段名称",
+            "raw_header_xlsx_row1": "属性字段名称"
+          },
+          {
+            "letter": "F",
+            "index": 6,
+            "width_xlsx_chars": 24.9577,
+            "header": "属性字段说明",
+            "raw_header_xlsx_row1": "属性字段说明"
+          },
+          {
+            "letter": "G",
+            "index": 7,
+            "width_xlsx_chars": 6.4789,
+            "header": "字段格式",
+            "raw_header_xlsx_row1": "字段格式"
+          },
+          {
+            "letter": "H",
+            "index": 8,
+            "width_xlsx_chars": 6.4038,
+            "header": "是否可编辑",
+            "raw_header_xlsx_row1": "是否可编辑"
+          },
+          {
+            "letter": "I",
+            "index": 9,
+            "width_xlsx_chars": 9.1831,
+            "header": "编辑方式",
+            "raw_header_xlsx_row1": "编辑方式"
+          },
+          {
+            "letter": "J",
+            "index": 10,
+            "width_xlsx_chars": 5.8028,
+            "header": "是否必填",
+            "raw_header_xlsx_row1": "是否必填"
+          },
+          {
+            "letter": "K",
+            "index": 11,
+            "width_xlsx_chars": 6.5915,
+            "header": "新增/引用",
+            "raw_header_xlsx_row1": "新增/引用"
+          },
+          {
+            "letter": "L",
+            "index": 12,
+            "width_xlsx_chars": 13.8028,
+            "header": "来源",
+            "raw_header_xlsx_row1": "来源"
+          },
+          {
+            "letter": "M",
+            "index": 13,
+            "width_xlsx_chars": 24.7324,
+            "header": "备注",
+            "raw_header_xlsx_row1": "备注"
+          }
+        ],
+        "sheet": "1、BI清单",
+        "max_row_xlsx": 31,
+        "max_column_xlsx": 13,
+        "freeze_panes_xlsx": null,
+        "merged_ranges_xlsx": [
+          "B18:B19",
+          "B21:B24",
+          "B25:B26",
+          "B27:B29",
+          "B2:B16",
+          "B30:B31",
+          "C22:C24",
+          "C28:C29",
+          "C3:C16"
+        ],
+        "declared_column_widths_xlsx_chars": {
+          "A": 3.662,
+          "B": 8.7324,
+          "C": 4.5634,
+          "D": 5.2394,
+          "E": 23.0423,
+          "F": 24.9577,
+          "G": 6.4789,
+          "H": 6.4038,
+          "I": 9.1831,
+          "J": 5.8028,
+          "K": 6.5915,
+          "L": 13.8028,
+          "M": 24.7324,
+          "N": 3.5493
+        },
+        "data_validations_xlsx": [
+          {
+            "type": "list",
+            "formula1": "\"文本,日期,数字\"",
+            "sqref": "G2:G76",
+            "options": [
+              "文本",
+              "日期",
+              "数字"
+            ]
+          },
+          {
+            "type": "list",
+            "formula1": "\"是,否\"",
+            "sqref": "H2:H76 J2:J76",
+            "options": [
+              "是",
+              "否"
+            ]
+          },
+          {
+            "type": "list",
+            "formula1": "\"下拉,弹出,直接编辑,不可编辑\"",
+            "sqref": "I2:I76",
+            "options": [
+              "下拉",
+              "弹出",
+              "直接编辑",
+              "不可编辑"
+            ]
+          },
+          {
+            "type": "list",
+            "formula1": "\"新增,引用\"",
+            "sqref": "K2:K76 L2:L32",
+            "options": [
+              "新增",
+              "引用"
+            ]
+          }
+        ],
+        "sample_rows_in_asset": 30,
+        "online_schema_reference": {
+          "pointer": "research/employee/capture/schema_capture.json#support.tabs[1]",
+          "header": [
+            "序号",
+            "L5",
+            "BI页面名称",
+            "属性字段分类",
+            "属性字段名称",
+            "属性字段说明",
+            "字段格式",
+            "是否可编辑",
+            "编辑方式",
+            "是否必填",
+            "新增/引用",
+            "来源",
+            "备注"
+          ],
+          "dv": [
+            {
+              "options": [
+                "下拉",
+                "不可编辑",
+                "弹出",
+                "直接编辑"
+              ],
+              "ranges": [
+                "I2:I76"
+              ],
+              "type": "list"
+            },
+            {
+              "options": [
+                "否",
+                "是"
+              ],
+              "ranges": [
+                "H2:H76",
+                "J2:J76"
+              ],
+              "type": "list"
+            },
+            {
+              "options": [
+                "引用",
+                "新增"
+              ],
+              "ranges": [
+                "K2:K76"
+              ],
+              "type": "list"
+            },
+            {
+              "options": [
+                "数字",
+                "文本",
+                "日期"
+              ],
+              "ranges": [
+                "G2:G76"
+              ],
+              "type": "list"
+            }
+          ],
+          "merges": {
+            "config": [],
+            "data_area": [
+              [
+                1,
+                1,
+                15,
+                1
+              ],
+              [
+                1,
+                2,
+                15,
+                2
+              ],
+              [
+                7,
+                3,
+                10,
+                3
+              ],
+              [
+                11,
+                3,
+                13,
+                3
+              ],
+              [
+                14,
+                3,
+                15,
+                3
+              ],
+              [
+                17,
+                1,
+                18,
+                1
+              ],
+              [
+                17,
+                2,
+                19,
+                2
+              ],
+              [
+                17,
+                3,
+                19,
+                3
+              ],
+              [
+                20,
+                1,
+                23,
+                1
+              ],
+              [
+                20,
+                2,
+                23,
+                2
+              ],
+              [
+                20,
+                3,
+                22,
+                3
+              ],
+              [
+                24,
+                1,
+                25,
+                1
+              ],
+              [
+                24,
+                2,
+                25,
+                2
+              ],
+              [
+                24,
+                3,
+                25,
+                3
+              ],
+              [
+                26,
+                1,
+                28,
+                1
+              ],
+              [
+                26,
+                2,
+                28,
+                2
+              ],
+              [
+                26,
+                3,
+                28,
+                3
+              ],
+              [
+                29,
+                1,
+                30,
+                1
+              ],
+              [
+                29,
+                2,
+                30,
+                2
+              ],
+              [
+                29,
+                3,
+                30,
+                3
+              ]
+            ]
+          },
+          "frozen_rows": 0,
+          "frozen_cols": 0,
+          "grid_rows": 200,
+          "grid_cols": 19,
+          "column_widths": {
+            "status": "unreadable",
+            "reason": "记录说明：Feishu Sheets Open API无列宽GET；列宽基线以离线模板xlsx实测为准"
+          }
+        },
+        "target_format": {
+          "rules_ref": [
+            "UAT-R06",
+            "R-SHEET-003",
+            "R-SHEET-004",
+            "R-TPL-005"
+          ],
+          "data_rule": "L5活动按FlowModel活动顺序排列；同活动/同BI页面的字段连续；序号按1..N重编连续；删除全部空白行（含尾部模板空行）；保留既有合并组；表头/列数/DV继承模板",
+          "target_changes": {
+            "row_order": "FlowModel活动顺序（动态）",
+            "renumber_sequence": "1..N",
+            "delete_blank_rows": true,
+            "preserve_existing_merge_groups": true
+          }
+        },
+        "comparison_gaps": []
+      },
+      {
+        "name": "2、L6清单",
+        "index": 2,
+        "source_sheet": "2、L6清单",
+        "header_row_xlsx": 1,
+        "header": [
+          "L5编号",
+          "L5活动",
+          "业务场景",
+          "L6编号",
+          "L6任务",
+          "L6作业顺序/操作步骤描述",
+          "L6责任角色",
+          "知会规则",
+          "知会角色",
+          "是否线上化",
+          "是否AI",
+          "现状问题描述",
+          "流程设计建议",
+          "备注"
+        ],
+        "header_status": "confirmed",
+        "header_confirmed_against_xlsx": true,
+        "header_raw_xlsx_row1": [
+          "L5编号",
+          "L5活动",
+          "业务场景",
+          "L6编号",
+          "L6任务",
+          "L6作业顺序/操作步骤描述",
+          "L6责任角色",
+          "知会规则",
+          "知会角色",
+          "是否线上化",
+          "是否AI",
+          "现状问题描述",
+          "流程设计建议",
+          "备注"
+        ],
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 5.3521,
+            "header": "L5编号",
+            "raw_header_xlsx_row1": "L5编号"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 7.9437,
+            "header": "L5活动",
+            "raw_header_xlsx_row1": "L5活动"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 13.3521,
+            "header": "业务场景",
+            "raw_header_xlsx_row1": "业务场景"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 6.0282,
+            "header": "L6编号",
+            "raw_header_xlsx_row1": "L6编号"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 17.9718,
+            "header": "L6任务",
+            "raw_header_xlsx_row1": "L6任务"
+          },
+          {
+            "letter": "F",
+            "index": 6,
+            "width_xlsx_chars": 44.1127,
+            "header": "L6作业顺序/操作步骤描述",
+            "raw_header_xlsx_row1": "L6作业顺序/操作步骤描述"
+          },
+          {
+            "letter": "G",
+            "index": 7,
+            "width_xlsx_chars": 12.5634,
+            "header": "L6责任角色",
+            "raw_header_xlsx_row1": "L6责任角色"
+          },
+          {
+            "letter": "H",
+            "index": 8,
+            "width_xlsx_chars": 17.5211,
+            "header": "知会规则",
+            "raw_header_xlsx_row1": "知会规则"
+          },
+          {
+            "letter": "I",
+            "index": 9,
+            "width_xlsx_chars": 12.4507,
+            "header": "知会角色",
+            "raw_header_xlsx_row1": "知会角色"
+          },
+          {
+            "letter": "J",
+            "index": 10,
+            "width_xlsx_chars": 7.493,
+            "header": "是否线上化",
+            "raw_header_xlsx_row1": "是否线上化"
+          },
+          {
+            "letter": "K",
+            "index": 11,
+            "width_xlsx_chars": 7.23,
+            "header": "是否AI",
+            "raw_header_xlsx_row1": "是否AI"
+          },
+          {
+            "letter": "L",
+            "index": 12,
+            "width_xlsx_chars": 9.8592,
+            "header": "现状问题描述",
+            "raw_header_xlsx_row1": "现状问题描述"
+          },
+          {
+            "letter": "M",
+            "index": 13,
+            "width_xlsx_chars": 38.4789,
+            "header": "流程设计建议",
+            "raw_header_xlsx_row1": "流程设计建议"
+          },
+          {
+            "letter": "N",
+            "index": 14,
+            "width_xlsx_chars": null,
+            "header": "备注",
+            "raw_header_xlsx_row1": "备注"
+          }
+        ],
+        "sheet": "2、L6清单",
+        "max_row_xlsx": 20,
+        "max_column_xlsx": 14,
+        "freeze_panes_xlsx": null,
+        "merged_ranges_xlsx": [],
+        "declared_column_widths_xlsx_chars": {
+          "A": 5.3521,
+          "B": 7.9437,
+          "C": 13.3521,
+          "D": 6.0282,
+          "E": 17.9718,
+          "F": 44.1127,
+          "G": 12.5634,
+          "H": 17.5211,
+          "I": 12.4507,
+          "J": 7.493,
+          "K": 7.23,
+          "L": 9.8592,
+          "M": 38.4789
+        },
+        "data_validations_xlsx": [
+          {
+            "type": "list",
+            "formula1": "\"下一节点,指定节点,发起节点,所有已完成节点,/\"",
+            "sqref": "H2:H21",
+            "options": [
+              "下一节点",
+              "指定节点",
+              "发起节点",
+              "所有已完成节点",
+              "/"
+            ]
+          },
+          {
+            "type": "list",
+            "formula1": "\"是,否\"",
+            "sqref": "J2:J21 K2 K6:K40",
+            "options": [
+              "是",
+              "否"
+            ]
+          },
+          {
+            "type": "list",
+            "formula1": "\"是,否\"",
+            "sqref": "K3:K5",
+            "options": [
+              "是",
+              "否"
+            ]
+          }
+        ],
+        "sample_rows_in_asset": 19,
+        "online_schema_reference": {
+          "pointer": "research/employee/capture/schema_capture.json#support.tabs[2]",
+          "header": [
+            "L5编号",
+            "L5活动",
+            "业务场景",
+            "L6编号",
+            "L6任务",
+            "L6作业顺序/操作步骤描述",
+            "L6责任角色",
+            "知会规则",
+            "知会角色",
+            "是否线上化",
+            "是否AI",
+            "现状问题描述",
+            "流程设计建议",
+            "备注"
+          ],
+          "dv": [
+            {
+              "options": [
+                "否",
+                "是"
+              ],
+              "ranges": [
+                "J2:J21",
+                "K2:K2",
+                "K6:K40"
+              ],
+              "type": "list"
+            },
+            {
+              "options": [
+                "否",
+                "是"
+              ],
+              "ranges": [
+                "K3:K5"
+              ],
+              "type": "list"
+            }
+          ],
+          "merges": {
+            "config": [],
+            "data_area": [
+              [
+                1,
+                0,
+                2,
+                0
+              ],
+              [
+                1,
+                1,
+                2,
+                1
+              ],
+              [
+                1,
+                2,
+                19,
+                2
+              ],
+              [
+                3,
+                0,
+                4,
+                0
+              ],
+              [
+                3,
+                1,
+                4,
+                1
+              ]
+            ]
+          },
+          "frozen_rows": 1,
+          "frozen_cols": 6,
+          "grid_rows": 200,
+          "grid_cols": 20,
+          "column_widths": {
+            "status": "unreadable",
+            "reason": "记录说明：Feishu Sheets Open API无列宽GET；列宽基线以离线模板xlsx实测为准"
+          }
+        },
+        "target_format": {
+          "rules_ref": [
+            "UAT-R07",
+            "R-SHEET-003",
+            "R-SHEET-005",
+            "R-TPL-005"
+          ],
+          "data_rule": "C列业务场景按L5活动/相同业务场景纵向合并（不破坏A/B既有合并）；删除空白行；责任/知会角色须在角色表；现状问题描述/流程设计建议/备注无内容留空",
+          "target_changes": {
+            "C_merge": "按L5活动/相同业务场景分组纵向合并",
+            "delete_blank_rows": true,
+            "preserve_existing_A_B_merges": true,
+            "empty_fields": [
+              "现状问题描述",
+              "流程设计建议",
+              "备注"
+            ]
+          }
+        },
+        "comparison_gaps": [
+          "GAP-TPL-04"
+        ]
+      },
+      {
+        "name": "3、业务规则",
+        "index": 3,
+        "source_sheet": "3、业务规则",
+        "header_row_xlsx": 1,
+        "header": [
+          "规则编号",
+          "所属L5",
+          "所属L6",
+          "规则名称",
+          "规则描述",
+          "是否IT实现"
+        ],
+        "header_status": "confirmed",
+        "header_confirmed_against_xlsx": true,
+        "header_raw_xlsx_row1": [
+          "规则编号",
+          "所属L5",
+          "所属L6",
+          "规则名称",
+          "规则描述",
+          "是否IT实现"
+        ],
+        "columns": [
+          {
+            "letter": "A",
+            "index": 1,
+            "width_xlsx_chars": 4.0,
+            "header": "规则编号",
+            "raw_header_xlsx_row1": "规则编号"
+          },
+          {
+            "letter": "B",
+            "index": 2,
+            "width_xlsx_chars": 15.493,
+            "header": "所属L5",
+            "raw_header_xlsx_row1": "所属L5"
+          },
+          {
+            "letter": "C",
+            "index": 3,
+            "width_xlsx_chars": 7.1549,
+            "header": "所属L6",
+            "raw_header_xlsx_row1": "所属L6"
+          },
+          {
+            "letter": "D",
+            "index": 4,
+            "width_xlsx_chars": 15.493,
+            "header": "规则名称",
+            "raw_header_xlsx_row1": "规则名称"
+          },
+          {
+            "letter": "E",
+            "index": 5,
+            "width_xlsx_chars": 51.7746,
+            "header": "规则描述",
+            "raw_header_xlsx_row1": "规则描述"
+          },
+          {
+            "letter": "F",
+            "index": 6,
+            "width_xlsx_chars": 10.3099,
+            "header": "是否IT实现",
+            "raw_header_xlsx_row1": "是否IT实现"
+          }
+        ],
+        "sheet": "3、业务规则",
+        "max_row_xlsx": 11,
+        "max_column_xlsx": 6,
+        "freeze_panes_xlsx": null,
+        "merged_ranges_xlsx": [],
+        "declared_column_widths_xlsx_chars": {
+          "A": 4.0,
+          "B": 15.493,
+          "C": 7.1549,
+          "D": 15.493,
+          "E": 51.7746,
+          "F": 10.3099
+        },
+        "data_validations_xlsx": [
+          {
+            "type": "list",
+            "formula1": "\"是,否\"",
+            "sqref": "F2:F19",
+            "options": [
+              "是",
+              "否"
+            ]
+          }
+        ],
+        "sample_rows_in_asset": 10,
+        "online_schema_reference": {
+          "pointer": "research/employee/capture/schema_capture.json#support.tabs[3]",
+          "header": [
+            "规则编号",
+            "所属L5",
+            "所属L6",
+            "规则名称",
+            "规则描述",
+            "是否IT实现"
+          ],
+          "dv": [
+            {
+              "options": [
+                "否",
+                "是"
+              ],
+              "ranges": [
+                "F2:F19"
+              ],
+              "type": "list"
+            }
+          ],
+          "merges": {
+            "config": [],
+            "data_area": []
+          },
+          "frozen_rows": 0,
+          "frozen_cols": 0,
+          "grid_rows": 200,
+          "grid_cols": 19,
+          "column_widths": {
+            "status": "unreadable",
+            "reason": "记录说明：Feishu Sheets Open API无列宽GET；列宽基线以离线模板xlsx实测为准"
+          }
+        },
+        "target_format": {
+          "rules_ref": [
+            "UAT-R08",
+            "R-SHEET-003",
+            "R-TPL-005",
+            "R-TPL-006"
+          ],
+          "data_rule": "锁定首行（frozen_row_count=1）；C列宽=B列宽；E列宽=2×模板基线且wrap；删除空白行；表头/列数(6)/DV继承模板",
+          "target_changes": {
+            "freeze_first_row": true,
+            "C_width_equals_B": true,
+            "E_width_target_xlsx_chars": 103.5492,
+            "E_wrap": true,
+            "delete_blank_rows": true,
+            "C_width_target_xlsx_chars": 15.493
+          },
+          "derived_from_baseline": {
+            "B_xlsx_chars": 15.493,
+            "E_xlsx_chars": 51.7746,
+            "E_multiplier": 2.0
+          }
+        },
+        "comparison_gaps": []
+      }
+    ]
+  },
+  "format_constraints": [
+    {
+      "id": "FC-01",
+      "rule_ids": [
+        "R-TPL-001"
+      ],
+      "constraint": "模板/规范原件只读，禁止修改或自造模板；只从有效模板创建独立新副本。"
+    },
+    {
+      "id": "FC-02",
+      "rule_ids": [
+        "R-TPL-002",
+        "R-SHEET-001"
+      ],
+      "constraint": "副本页签/表头/列宽/合并/样式/DV/权限原样继承模板；只允许内容增删改；禁止自造格式常量或按旧xlsx重建表头。"
+    },
+    {
+      "id": "FC-03",
+      "rule_ids": [
+        "R-TPL-005"
+      ],
+      "constraint": "DV继承且写入值必须∈DV选项；禁止向已配置DV的单元格写自由文本或修改DV配置。"
+    },
+    {
+      "id": "FC-04",
+      "rule_ids": [
+        "R-DOC-002",
+        "UAT-R04"
+      ],
+      "constraint": "文档章节顺序/标题层级按模板；不设版本号标题；正式文件不得残留「模板说明，正式文件删除：…」等模板/编写说明占位。"
+    },
+    {
+      "id": "FC-05",
+      "rule_ids": [
+        "R-DOC-001",
+        "UAT-R01",
+        "R-SCENE-001"
+      ],
+      "constraint": "3.1/7.1引用段只给无序列+短链接（显示文本为流程名+表类型，URL为当前在线副本）；无概述句、无重复表、无附录、不内嵌场景表。"
+    },
+    {
+      "id": "FC-06",
+      "rule_ids": [
+        "R-CONTENT-003"
+      ],
+      "scope": "7.2制度支撑文件",
+      "constraint": "固定留空（scope override SO-R-CONTENT-003-7.2）：不校验、不提示、不进待澄清/advisory、不索要、不编造；原文Q-SJ-14保留但不评价。",
+      "fixed_blank": true
+    },
+    {
+      "id": "FC-07",
+      "rule_ids": [
+        "UAT-R02",
+        "UAT-R03"
+      ],
+      "constraint": "第4/5/6章三张表数据行格式（字体/字号/粗斜体/颜色/对齐/换行/段距）与第一数据行一致；绩效指标表不得出现浅红色行/底色；表头可保持模板原样。"
+    },
+    {
+      "id": "FC-08",
+      "rule_ids": [
+        "R-CONTENT-006",
+        "R-TPL-006"
+      ],
+      "constraint": "L5活动说明输出列宽=输入列宽（模板xlsx实测E=24.0/F=24.0）；标题/表头按模板居中。"
+    },
+    {
+      "id": "FC-09",
+      "rule_ids": [
+        "R-SHEET-002",
+        "UAT-R05",
+        "R-TPL-006"
+      ],
+      "scope": "支撑表「文件说明」",
+      "constraint": "E列宽=2×模板实测基线60.0→120.0且自动折行wrap=true；B列列出全部页签名；责任人/日期/修订说明按R-SHEET-002。",
+      "baseline_measured": {
+        "E": 60.0
+      },
+      "target_derived": {
+        "E": 120.0,
+        "wrap": true
+      }
+    },
+    {
+      "id": "FC-10",
+      "rule_ids": [
+        "UAT-R06",
+        "R-SHEET-003",
+        "R-SHEET-004",
+        "R-TPL-005"
+      ],
+      "scope": "支撑表「1、BI清单」",
+      "constraint": "L5活动按FlowModel活动顺序；同活动/页面字段连续；序号1..N连续；删除全部空白行；保留既有合并组；表头/DV继承模板。"
+    },
+    {
+      "id": "FC-11",
+      "rule_ids": [
+        "UAT-R07",
+        "R-SHEET-003",
+        "R-SHEET-005",
+        "R-TPL-005"
+      ],
+      "scope": "支撑表「2、L6清单」",
+      "constraint": "C列业务场景按L5/相同业务场景纵向合并，不破坏A/B既有合并；删除空白行；责任/知会角色合法；现状问题描述/流程设计建议/备注无内容留空；表头/DV继承模板。"
+    },
+    {
+      "id": "FC-12",
+      "rule_ids": [
+        "UAT-R08",
+        "R-SHEET-003",
+        "R-TPL-005",
+        "R-TPL-006"
+      ],
+      "scope": "支撑表「3、业务规则」",
+      "constraint": "锁定首行（frozen_row_count=1）；C列宽=B列宽（实测基线15.4930）；E列宽=2×实测基线51.7746→103.5492且wrap=true；删除空白行；6列表头与DV继承模板。",
+      "baseline_measured": {
+        "B": 15.493,
+        "E": 51.7746
+      },
+      "target_derived": {
+        "C": 15.493,
+        "E": 103.5492,
+        "freeze_first_row": true,
+        "wrap_E": true
+      }
+    },
+    {
+      "id": "FC-13",
+      "rule_ids": [
+        "R-SHEET-003"
+      ],
+      "scope": "全部支撑表数据区",
+      "constraint": "BI/L6/业务规则数据区空白行数=0；行列按实际实体数投影，不预写空行；模板固定表尾豁免须显式标记。"
+    },
+    {
+      "id": "FC-14",
+      "rule_ids": [
+        "R-SCENE-002",
+        "R-SCENE-003",
+        "R-SCENE-005"
+      ],
+      "scope": "场景清单",
+      "constraint": "场景表无空白行/空白列；活动列头为「编号 活动名称」；场景MECE按严格活动集合；在线表样式/合并/列宽/取消冻结等按R-SCENE-005与模板捕获（在线布局见GAP-TPL-06）。"
+    }
+  ],
+  "legacy_alias": {
+    "template_lock": {
+      "path": "flow_expert_core/standards/template-lock.json",
+      "status": "deprecated_compat_only",
+      "note": "保留仅为兼容现有fixture/引用；事实源已收敛为index.json+template-contract.json，禁止新增引用。"
+    }
+  },
+  "gaps": [
+    {
+      "id": "GAP-TPL-01",
+      "target": "quality-standard.md / flow-template.md front matter",
+      "status": "metadata_stale_documented",
+      "detail": "两文件front matter仍记录旧sha256/chars（quality-standard.md: sha256 5f2672b7b32c6684/chars 8461；flow-template.md: sha256 3992e1a7e9a76f98/chars 5744），与实际文件不一致。阶段1为完整保留原规范原文不改原件；以index.json/template-contract.json的实际sha256为权威。修正front matter须走版本化修订，不在阶段1静默改写。"
+    },
+    {
+      "id": "GAP-TPL-02",
+      "target": "document.tables[kcp_table].column_widths",
+      "status": "unknown",
+      "detail": "KCP表列宽/文档表格列宽不在flow-template.md文本模板或流程文件模版.xlsx中，未发明任何宽度；需在线模板SchemaGuard捕获后补入契约（阶段2）。"
+    },
+    {
+      "id": "GAP-TPL-03",
+      "target": "support.tabs[文件说明].header",
+      "status": "conflict_needs_confirmation",
+      "detail": "流程支撑文件.xlsx的「文件说明」row1仅A1=文件版本说明；row2 A2=归属L4名称,C2=拟制/修订责任人,D2=拟制/修订日期，但B2=「1、BI清单」、E2为修订说明样例句，并非规范表头；在线schema_capture表头为[归属L4名称,流程支撑文件名称,拟制/修订责任人,拟制/修订日期,拟制/修订说明]。契约以在线捕获表头作规范列名参考，同时保留xlsx原始值；真实空白模板表头待确认，不伪造。"
+    },
+    {
+      "id": "GAP-TPL-04",
+      "target": "support.tabs[2、L6清单].merged_ranges",
+      "status": "conflict_needs_confirmation",
+      "detail": "模板xlsx的L6页签merged_ranges=[]；在线schema_capture参考显示data_area合并（A/B按L5、C按业务场景）。无法离线判定是模板原件另有合并还是在线副本格式化新增；契约同时记录两来源，不合并/不臆造。"
+    },
+    {
+      "id": "GAP-TPL-05",
+      "target": "support.tabs[文件说明].data_validations",
+      "status": "conflict_needs_confirmation",
+      "detail": "模板xlsx的「文件说明」页签data_validations=[]；在线schema_capture参考显示D2:D4为date类型DV。DV来源差异待确认；契约记录xlsx实测为空，不伪造DV。"
+    },
+    {
+      "id": "GAP-TPL-06",
+      "target": "document.scene_sheet_from_document_xlsx",
+      "status": "online_gap",
+      "detail": "research schema_capture只覆盖支撑表4页签与文档4张表，未覆盖在线场景清单表；离线xlsx场景页签结构/列宽已记录，在线场景表布局/列宽/DV/样式契约缺失，标gap。"
+    },
+    {
+      "id": "GAP-TPL-07",
+      "target": "support.tabs[*].cell_styles",
+      "status": "partial_unknown",
+      "detail": "本契约只冻结页签/表头/列宽/合并/DV/冻结等可从xlsx与研究捕获读取的结构；完整单元格样式（字体/字号/底色/边框/行高/折行逐格）未穷尽提取，运行时以SchemaGuard在线回读与模板副本为准；未写任何未实测的样式常量。"
+    },
+    {
+      "id": "GAP-TPL-08",
+      "target": "template sample content",
+      "status": "non_normative_sample",
+      "detail": "流程文件模版.xlsx/流程支撑文件.xlsx与flow-template.md包含样板业务内容（如员工调动/荣誉表彰示例），仅作为格式结构来源，不是规范规则或业务事实；模板是否应为空白版待确认。"
+    },
+    {
+      "id": "GAP-TPL-09",
+      "target": "flow_expert_core/support_format.py::DEFAULT_TEMPLATE_BASELINE",
+      "status": "out_of_scope_code_gap",
+      "detail": "代码仍内置旧列宽常量（如BR B=15.49/E=51.77），与xlsx实测4位小数基线（B=15.493/E=51.7746）略有舍入差异，且未含M/N等列；超出阶段1写范围，未改代码；阶段2改为读取template-contract.json并删除常量副本。"
+    },
+    {
+      "id": "GAP-TPL-10",
+      "target": "template-lock.json",
+      "status": "deprecated_compat_retained",
+      "detail": "template-lock.json与index.json/template-contract.json存在登记重复；因tests/flow_expert_core/fixtures/standard_manifest.json仍登记该文件、且阶段1写范围不含该fixture，保留文件并加兼容注记，不再作为格式/资产事实源；阶段2统一更新fixture后删除。"
+    }
+  ],
+  "reference_only": {
+    "online_schema_capture_reference": {
+      "path": "research/employee/capture/schema_capture.json",
+      "version": "captured-2026-12-18",
+      "role": "在线副本SchemaGuard捕获（参考：在线表头/DV/合并/冻结；仅参考，列宽不可读且不用于回填离线模板列宽）"
+    },
+    "_note": "非规范性在线捕获参考；源文件未纳入版本库，不作强制hash校验；正式结构以固定模板与contract正文为准"
+  }
+}

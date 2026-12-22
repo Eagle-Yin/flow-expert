@@ -1,0 +1,134 @@
+{
+  "schema_version": "flow-expert.flow-model/1.0",
+  "process": {
+    "code": "SELFTEST-PROC",
+    "name": "自检合成流程",
+    "l4_code": "SELFTEST-L4",
+    "l4_name": "自检合成域"
+  },
+  "roles": [
+    {
+      "id": "selftest-role-a",
+      "code": "R-A",
+      "name": "经办角色",
+      "duties": ["办理本环节事务"],
+      "positions": ["经办岗"],
+      "authorization_rules": ["按授权范围办理"]
+    }
+  ],
+  "activities": [
+    {
+      "id": "selftest-act-a",
+      "code": "001",
+      "name": "处理事项",
+      "seq": 1,
+      "role_refs": ["selftest-role-a"],
+      "role_text": "经办角色",
+      "description": "触发：收到完整申请后启动办理。\n动作：核验申请材料并登记办理结果。\n完成标准：办结归档并留存记录。\n判定条件：材料齐备转归档，不齐备退回补正。\n时限：自收到申请起 1 个工作日内完成。",
+      "inputs": ["申请材料"],
+      "outputs": ["办理结果"],
+      "scenario_refs": ["selftest-scene-a"]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "selftest-scene-a",
+      "code": "S1",
+      "seq": 1,
+      "name": "标准场景",
+      "activity_refs": ["selftest-act-a"],
+      "declared_activity_refs": ["selftest-act-a"],
+      "role_assignments": {"selftest-act-a": "经办角色"}
+    }
+  ],
+  "scene_columns": [
+    {
+      "code": "S1",
+      "activity_ref": "selftest-act-a",
+      "title": "001 处理事项"
+    }
+  ],
+  "kcps": [
+    {
+      "id": "selftest-kcp-a",
+      "code": "K01",
+      "seq": 1,
+      "activity_ref": "selftest-act-a",
+      "activity_name": "处理事项",
+      "control_requirement": "申请材料齐备后方可办理并归档。",
+      "owner_role_ref": "selftest-role-a",
+      "ppi_refs": ["selftest-ppi-a"]
+    }
+  ],
+  "ppis": [
+    {
+      "id": "selftest-ppi-a",
+      "code": "P01",
+      "seq": 1,
+      "name": "按时办结率",
+      "definition": "在承诺时限内办结的数量占办结总数的比例。",
+      "purpose": "衡量流程时效并保障服务水平。",
+      "formula": "按时办结数 / 办结总数 × 100%",
+      "target": "不低于 90%",
+      "responsible_role_ref": "selftest-role-a",
+      "responsible_role_text": "经办角色",
+      "activity_ref": "selftest-act-a",
+      "activity_name": "处理事项",
+      "kcp_refs": ["selftest-kcp-a"],
+      "metric_ref": "selftest-metric-a",
+      "metric_type": "比率",
+      "unit": "%",
+      "frequency": "月",
+      "dimension": "时效",
+      "data_source": "办理台账"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "selftest-metric-a",
+      "code": "M01",
+      "seq": 1,
+      "kind": "PPI",
+      "source_ppi_ref": "selftest-ppi-a",
+      "name": "按时办结率",
+      "definition": "在承诺时限内办结的数量占办结总数的比例。",
+      "purpose": "衡量流程时效并保障服务水平。",
+      "formula": "按时办结数 / 办结总数 × 100%",
+      "target": "不低于 90%",
+      "responsible_role_ref": "selftest-role-a",
+      "responsible_role_text": "经办角色",
+      "metric_type": "比率",
+      "unit": "%",
+      "frequency": "月",
+      "dimension": "时效",
+      "data_source": "办理台账"
+    }
+  ],
+  "l6_tasks": [
+    {
+      "id": "selftest-l6-a",
+      "code": "L6-1",
+      "seq": 1,
+      "l5_ref": "selftest-act-a",
+      "l5_name": "处理事项",
+      "task_name": "办理任务",
+      "task_description": "核验材料并登记办理结果。",
+      "responsible_role_ref": "selftest-role-a",
+      "responsible_role_text": "经办角色",
+      "notify_role_refs": [],
+      "online": "否",
+      "ai": "否",
+      "current_issue": "",
+      "design_suggestion": "",
+      "remark": ""
+    }
+  ],
+  "bi_items": [],
+  "business_rules": [],
+  "flow_nodes": [],
+  "flow_edges": [],
+  "assumptions_pending_confirmation": [],
+  "scenario_elements": [],
+  "extras": {},
+  "meta": {}
+}

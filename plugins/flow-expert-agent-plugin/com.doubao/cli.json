@@ -1,0 +1,16 @@
+{
+  "_template": true,
+  "_note": "OPTIONAL TEMPLATE ONLY; not an active Doubao CLI connector. Reconcile fields (install/auth/status/statusMatchRegex) with the official Doubao CLI connector schema and a published package before enabling at Stage 4. Never put credentials here; authentication belongs to the official host/CLI flow.",
+  "install": {
+    "windows": "<OFFICIAL_PACKAGE_INSTALL_COMMAND_FOR_WINDOWS>",
+    "macos": "<OFFICIAL_PACKAGE_INSTALL_COMMAND_FOR_MACOS>",
+    "linux": "<OFFICIAL_PACKAGE_INSTALL_COMMAND_FOR_LINUX>"
+  },
+  "auth": {
+    "command": "<OFFICIAL_CLI_AUTH_COMMAND>"
+  },
+  "status": {
+    "command": "<OFFICIAL_CLI_STATUS_COMMAND>"
+  },
+  "statusMatchRegex": "<OFFICIAL_STATUS_SUCCESS_PATTERN>"
+}
