@@ -22,6 +22,28 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/flow-expert-bootstrap.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
+download_file() {
+  url=$1
+  out=$2
+  n=1
+  while [ "$n" -le 5 ]; do
+    if command -v curl >/dev/null 2>&1; then
+      if curl -fsSL --http1.1 --connect-timeout 20 --max-time 300 --retry 2 --retry-delay 2 -o "$out" "$url"; then
+        return 0
+      fi
+    else
+      pybin=${RUNPY:-${PY:-python3}}
+      if "$pybin" -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1],sys.argv[2])' "$url" "$out"; then
+        return 0
+      fi
+    fi
+    echo "[下载] 第$n次下载失败，2秒后重试：$url" >&2
+    n=$((n+1))
+    sleep 2
+  done
+  return 1
+}
+
 echo ""
 echo "================================================================"
 echo "  流程专家 Flow Expert - macOS/Linux 一键安装 + 自检 + 屏幕引导"
@@ -91,7 +113,7 @@ if [ -z "$PY" ]; then
       PKG_URL="https://www.python.org/ftp/python/3.13.1/python-3.13.1-macos11.pkg"
       PKG="$TMP/Python-3.13.1.pkg"
       echo "[依赖] 下载 python.org 官方安装器：$PKG_URL"
-      if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 --connect-timeout 20 -o "$PKG" "$PKG_URL"; else echo "[DEPENDENCY_MISSING] 需要curl或请访问 https://www.python.org/downloads/macos/ 手动安装 Python 3.10+。" >&2; exit 2; fi
+      download_file "$PKG_URL" "$PKG" || { echo "[DEPENDENCY_MISSING] 官方Python安装器下载失败，请检查网络后重试，或访问 https://www.python.org/downloads/macos/ 手动安装 Python 3.10+。" >&2; exit 2; }
       echo "[依赖] 即将打开官方Python安装包，请在官方安装器中完成安装（不会修改宿主主程序）。"
       open "$PKG" || true
       if [ -r /dev/tty ]; then
@@ -149,7 +171,7 @@ if [ -z "$SHA256" ] || [ "$SHA256" = "RELEASE_SHA256_PLACEHOLDER" ]; then
   SUMS_URL="${URL%/*}/SHA256SUMS.txt"
   echo "[校验] 获取SHA256SUMS：$SUMS_URL"
   SUMS="$TMP/SHA256SUMS.txt"
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 --connect-timeout 20 -o "$SUMS" "$SUMS_URL"; else "$RUNPY" -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1],sys.argv[2])' "$SUMS_URL" "$SUMS"; fi
+  download_file "$SUMS_URL" "$SUMS" || { echo "SHA256SUMS下载失败：$SUMS_URL" >&2; exit 2; }
   SHA256=$("$RUNPY" -c 'import sys; name=sys.argv[2]; lines=open(sys.argv[1],encoding="utf-8").read().splitlines(); print(next((p[0] for p in (l.split() for l in lines) if len(p)>=2 and p[1].lstrip("*")==name),""))' "$SUMS" "$ASSET")
 fi
 if [ -z "$SHA256" ]; then
@@ -158,7 +180,7 @@ if [ -z "$SHA256" ]; then
 fi
 ZIP="$TMP/$ASSET"
 echo "[下载] $URL"
-if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 --connect-timeout 20 -o "$ZIP" "$URL"; else "$RUNPY" -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1],sys.argv[2])' "$URL" "$ZIP"; fi
+download_file "$URL" "$ZIP" || { echo "[下载] 安装包下载失败：$URL" >&2; exit 2; }
 ACTUAL=$("$RUNPY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$ZIP")
 if [ "$ACTUAL" != "$SHA256" ]; then echo "SHA256 mismatch: expected $SHA256 actual $ACTUAL" >&2; exit 2; fi
 echo "[校验] SHA256通过：$ACTUAL"
