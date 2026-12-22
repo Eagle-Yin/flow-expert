@@ -511,7 +511,7 @@ def main():
                 print('INSTALL_ROLLBACK_FAILED', type(rb).__name__, str(rb)[:200])
         winerr = getattr(exc, 'winerror', None) or getattr(exc, 'errno', None)
         if isinstance(exc, OSError) and winerr in (13, 32):
-            print('INSTALL_HINT 目标prefix中的文件正被其他进程占用（Windows WinError32/权限占用）。请先完全退出对应宿主客户端（飞书/豆包工作、Hermes、DSH桌面端）并结束仍在运行的flow-expert-MCP/CLI子进程后重试；不要直接删除被占用的目录。飞书豆包升级后若连接器显示运行失败，请在 设置→插件·技能·连接器→flow-expert→重新启动 并新建任务。')
+            print('INSTALL_HINT 目标prefix中的文件正被其他进程占用（Windows WinError32/权限占用）。请先由用户完全退出对应宿主客户端（飞书内置豆包工作、Hermes、DSH）或只结束仍在运行的flow-expert-MCP/CLI子进程后重试；不要直接删除被占用的目录，也不要强行结束宿主主程序。升级成功后请在宿主官方界面按屏幕引导删除/停用旧版flow-expert连接器与旧技能（若不存在则跳过），再用当前版本重新添加启用，不复用旧连接器/旧技能/旧会话。')
         print('INSTALL_FAILED', type(exc).__name__, str(exc)[:1000])
         return 2
     finally:

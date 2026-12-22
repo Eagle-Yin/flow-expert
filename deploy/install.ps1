@@ -15,8 +15,21 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $env:PYTHONUTF8 = "1"
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+trap { Write-Host "[ERROR] $($_.Exception.Message)"; exit 2 }
 
 function Write-Info([string]$text) { Write-Host $text }
+function Invoke-DownloadWithRetry([string]$uri, [string]$outFile) {
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            Invoke-WebRequest -Uri $uri -OutFile $outFile -UseBasicParsing
+            return
+        } catch {
+            if ($attempt -eq 3) { throw }
+            Write-Host "[下载] 第$attempt次下载失败，2秒后重试：$($_.Exception.Message)"
+            Start-Sleep -Seconds 2
+        }
+    }
+}
 
 if (-not $Target -and $env:FLOW_EXPERT_TARGET) { $Target = $env:FLOW_EXPERT_TARGET.ToLowerInvariant() }
 if (-not $Version -and $env:FLOW_EXPERT_VERSION) { $Version = $env:FLOW_EXPERT_VERSION }
@@ -174,6 +187,8 @@ try {
         }
         $headers = @{ "User-Agent" = "flow-expert-install"; "Accept" = "application/vnd.github+json" }
         $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+        $TempRoot = Join-Path ([IO.Path]::GetTempPath()) ("flow-expert-install-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
         $zipAsset = $null
         foreach ($a in $release.assets) {
             if ($a.name -like "flow-expert-*.zip") { $zipAsset = $a; break }
@@ -186,7 +201,9 @@ try {
         if (-not $sha) {
             $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
             if ($sumsAsset) {
-                $sumsText = (Invoke-WebRequest -Uri $sumsAsset.browser_download_url -UseBasicParsing).Content
+                $sumsTmp = Join-Path $TempRoot "SHA256SUMS.txt"
+                Invoke-DownloadWithRetry $sumsAsset.browser_download_url $sumsTmp
+                $sumsText = Get-Content -LiteralPath $sumsTmp -Raw -Encoding UTF8
                 foreach ($line in ($sumsText -split "`r?`n")) {
                     $parts = ($line.Trim() -split "\s+")
                     if ($parts.Length -ge 2 -and $parts[1].TrimStart("*") -eq $zipAsset.name) { $sha = $parts[0].ToLowerInvariant(); break }
@@ -194,11 +211,9 @@ try {
             }
         }
         if (-not $sha) { throw "Release缺少SHA256（资产digest或SHA256SUMS.txt），拒绝下载未校验的包。" }
-        $TempRoot = Join-Path ([IO.Path]::GetTempPath()) ("flow-expert-install-" + [guid]::NewGuid().ToString("N"))
-        New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
         $ZipPath = Join-Path $TempRoot $zipAsset.name
         Write-Host "[下载] $($zipAsset.browser_download_url)"
-        Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $ZipPath -UseBasicParsing
+        Invoke-DownloadWithRetry $zipAsset.browser_download_url $ZipPath
         $actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -ne $sha) { throw "SHA256不匹配：expected=$sha actual=$actual" }
         Write-Host "[校验] SHA256通过：$actual"
