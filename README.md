@@ -57,6 +57,7 @@ curl -fsSL https://github.com/Eagle-Yin/flow-expert/releases/latest/download/boo
 ## 在线文档与飞书授权
 
 - 使用飞书自定义连接器时，请从 **飞书客户端内置“豆包工作”** 进入“插件·技能·连接器”，按屏幕生成的最新技能文件与 STDIO 命令重新添加并启用。
+- **豆包目标**安装时会自动把当前版本技能同步到用户**下载文件夹**的 `flow-expert-skill/SKILL.md`（Windows 为 `%USERPROFILE%\Downloads\flow-expert-skill\SKILL.md`，macOS 为 `~/Downloads/flow-expert-skill/SKILL.md`），每次安装/重装刷新为最新版，并在Finder/资源管理器中自动定位；这是为了飞书“上传/添加技能”的本地文件选择框可直接看到。DSH/Hermes不需要离线技能上传：DSH通过官方插件入口加载插件目录，Hermes通过官方技能入口启用本地技能目录。
 - 在线文档写入依赖显式配置的飞书官方应用凭据或产品支持的用户授权运行时；开源包**不包含任何共享 App Secret、用户令牌或飞书凭据**。
 - 豆包自定义连接器没有原生 OAuth 弹窗；其内置飞书协作令牌也不能转给第三方连接器。没有飞书机器人的个人 OAuth 运行时尚未交付，不冒充已支持。
 

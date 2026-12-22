@@ -60,9 +60,9 @@ def _print_doubao_reinstall_steps(command: str, skill_path: str) -> None:
     print("   在“技能”中删除/停用旧 flow-expert（若不存在则跳过）。")
     print("3. 全新添加技能：插件·技能 → 添加 → 上传/添加技能，选择当前版本生成的文件：")
     print("   " + skill_path)
-    print("   该目录位于用户主目录下的隐藏文件夹 .flow-expert：安装完成后脚本会先校验该文件真实存在，")
-    print("   并自动在Finder/文件资源管理器中定位选中它；macOS文件选择框若看不到隐藏目录，")
-    print("   按 Cmd+Shift+G → 粘贴上面完整路径 → 回车；Windows可在资源管理器地址栏粘贴该路径。")
+    print("   该文件已由本次安装从当前prefix同步到下载文件夹的 flow-expert-skill 目录，每次安装/重装自动刷新为最新版本。")
+    print("   脚本会先校验该文件真实存在，并自动在Finder/文件资源管理器中定位选中它；")
+    print("   若文件选择框未显示下载目录，macOS按 Cmd+Shift+G → 粘贴上面完整路径 → 回车；Windows可在地址栏粘贴该路径。")
     print("   这是必需步骤：只加连接器、保留旧技能或未启用当前技能，可能无法按当前规范交付在线文档。")
     print("4. 全新添加连接器：插件·技能 → 添加 → 新建自定义连接器，只填写：")
     print("   服务器名称：flow-expert")
@@ -204,6 +204,18 @@ def _reveal_path(path: Path) -> None:
             subprocess.Popen(["explorer", f"/select,{path}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:  # noqa: BLE001
         pass
+
+
+def _prepare_visible_skill(skill_file: Path, downloads_dir: Path | None = None) -> Path:
+    """Expose the current Doubao upload file in the visible Downloads folder."""
+    downloads = downloads_dir if downloads_dir is not None else (Path.home() / "Downloads")
+    target_dir = downloads / "flow-expert-skill"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / "SKILL.md"
+    shutil.copyfile(skill_file, target)
+    if not target.is_file() or target.read_bytes() != skill_file.read_bytes():
+        raise RuntimeError("下载文件夹技能文件同步校验失败")
+    return target
 
 
 def _print_acceptance(target: str) -> None:
@@ -351,9 +363,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] 技能文件未生成：{skill_file}")
         return 4
     skill_path = str(skill_file)
-    print(f"  [已校验存在] 当前版本技能文件：{skill_path}")
-    _reveal_path(skill_file)
-    _print_doubao_reinstall_steps(command, skill_path)
+    try:
+        visible_skill = _prepare_visible_skill(skill_file)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ERROR] 无法把技能文件同步到下载文件夹：{type(exc).__name__}: {exc}")
+        return 4
+    print(f"  [已校验存在] Downloads可上传技能文件：{visible_skill}")
+    print(f"  [已校验存在] prefix规范技能副本：{skill_path}")
+    _reveal_path(visible_skill)
+    _print_doubao_reinstall_steps(command, str(visible_skill))
     copied = _copy(command)
     print("\n[复制提示] 已尝试把当前版本连接器命令放入剪贴板=" + str(copied) + "；若Ctrl+V为空，请手动复制上面显示的路径。")
     if not a.no_wait:
