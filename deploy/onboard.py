@@ -60,6 +60,9 @@ def _print_doubao_reinstall_steps(command: str, skill_path: str) -> None:
     print("   在“技能”中删除/停用旧 flow-expert（若不存在则跳过）。")
     print("3. 全新添加技能：插件·技能 → 添加 → 上传/添加技能，选择当前版本生成的文件：")
     print("   " + skill_path)
+    print("   该目录位于用户主目录下的隐藏文件夹 .flow-expert：安装完成后脚本会先校验该文件真实存在，")
+    print("   并自动在Finder/文件资源管理器中定位选中它；macOS文件选择框若看不到隐藏目录，")
+    print("   按 Cmd+Shift+G → 粘贴上面完整路径 → 回车；Windows可在资源管理器地址栏粘贴该路径。")
     print("   这是必需步骤：只加连接器、保留旧技能或未启用当前技能，可能无法按当前规范交付在线文档。")
     print("4. 全新添加连接器：插件·技能 → 添加 → 新建自定义连接器，只填写：")
     print("   服务器名称：flow-expert")
@@ -190,6 +193,19 @@ def _install_success_summary(text: str) -> tuple[str, int, bool]:
     return "?", 0, False
 
 
+def _reveal_path(path: Path) -> None:
+    """Best-effort reveal in Finder/Explorer; never modifies files or host apps."""
+    if os.environ.get("FLOW_EXPERT_NO_REVEAL", "") in ("1", "true", "yes"):
+        return
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif os.name == "nt":
+            subprocess.Popen(["explorer", f"/select,{path}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _print_acceptance(target: str) -> None:
     """Always visible, numbered human steps; never replaced by clipboard state."""
     line = "=" * 68
@@ -314,10 +330,29 @@ def main(argv: list[str] | None = None) -> int:
         print(cp.stdout[-1200:] + cp.stderr[-400:])
         return cp.returncode or 4
     if a.target != "doubao":
+        if a.target == "hermes":
+            hermes_skill = wrapper.parent.parent / "skills" / "flow-expert" / "SKILL.md"
+            if not hermes_skill.is_file():
+                print(f"[ERROR] 技能文件未生成：{hermes_skill}")
+                return 4
+            print(f"  [已校验存在] 当前版本技能文件：{hermes_skill}")
+            _reveal_path(hermes_skill)
+        elif a.target == "dsh":
+            dsh_plugin = wrapper.parent.parent / "plugins" / "dsh-flow-expert"
+            if not (dsh_plugin / "package.json").is_file():
+                print(f"[ERROR] DSH插件目录不完整：{dsh_plugin}")
+                return 4
+            print(f"  [已校验存在] 当前版本DSH插件目录：{dsh_plugin}")
         _print_acceptance(a.target)
         return 0
     command = str(wrapper.with_name("flow-expert-mcp.cmd" if os.name == "nt" else "flow-expert-mcp"))
-    skill_path = str(wrapper.parent.parent / "skills" / "flow-expert" / "SKILL.md")
+    skill_file = wrapper.parent.parent / "skills" / "flow-expert" / "SKILL.md"
+    if not skill_file.is_file():
+        print(f"[ERROR] 技能文件未生成：{skill_file}")
+        return 4
+    skill_path = str(skill_file)
+    print(f"  [已校验存在] 当前版本技能文件：{skill_path}")
+    _reveal_path(skill_file)
     _print_doubao_reinstall_steps(command, skill_path)
     copied = _copy(command)
     print("\n[复制提示] 已尝试把当前版本连接器命令放入剪贴板=" + str(copied) + "；若Ctrl+V为空，请手动复制上面显示的路径。")
