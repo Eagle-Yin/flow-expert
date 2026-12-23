@@ -786,12 +786,52 @@ class FeishuOnlineAdapter:
         return dvs
 
     def update_data_validation(self, sheet_token: str, sheet_id: str, ranges: list[str],
-                               data_validation: Mapping[str, Any]) -> dict[str, Any]:
-        """Update dropdown/list validation for one sheet (extends DV to all data rows)."""
+                               data_validation: Mapping[str, Any], *, dv_type: str = "list") -> dict[str, Any]:
+        """Create/update one list data-validation group for one sheet.
+
+        Each call carries its own ranges + validation payload; distinct option
+        groups must be sent as separate calls (Feishu PUT takes one payload per
+        request).  Callers must read back ALL groups afterwards: a later call
+        must never silently erase an earlier one.  Date DV is template-inherited
+        read-only (the PUT endpoint rejects ``date`` with code 90204); an
+        explicit date write fails closed instead of sending an invalid request.
+        """
+        rngs = [str(r).strip() for r in (ranges or []) if str(r).strip()]
+        if not rngs:
+            raise FeishuOnlineError(
+                "data validation ranges must not be empty", stage="argument",
+                reason="empty_ranges", hint="至少提供一个 A1 范围，如 G2:G104",
+            )
+        typ = str(dv_type or "list").strip().lower()
+        if typ == "date":
+            raise FeishuOnlineError(
+                "date data validation is a read-only template inherited control; "
+                "Feishu PUT dataValidation only accepts list (observed code=90204 for date)",
+                stage="argument", reason="date_dv_update_unsupported",
+                hint="保留模板副本已有日期DV；若缺失需由模板继承/导入副本修复，禁止用 list PUT 改写",
+            )
+        if typ != "list":
+            raise FeishuOnlineError(
+                f"unsupported dataValidationType: {dv_type!r}", stage="argument",
+                reason="unsupported_data_validation_type",
+                hint="仅支持 list 下拉数据验证写入；date 由模板继承保留",
+            )
+        payload = dict(data_validation or {})
+        if typ == "list":
+            cond = payload.get("conditionValues")
+            if not isinstance(cond, list) or not cond or any(
+                    not isinstance(v, str) or not v.strip() or "," in v for v in cond):
+                raise FeishuOnlineError(
+                    f"list validation requires non-empty conditionValues without commas: {cond!r}",
+                    stage="argument", reason="invalid_condition_values",
+                    hint="提供模板选项列表，如 ['文本','日期','数字']",
+                )
+            opts = payload.get("options")
+            payload = {"conditionValues": list(cond), "options": dict(opts) if isinstance(opts, Mapping) else {}}
         body = {
-            "ranges": [str(r) if "!" in str(r) else f"{sheet_id}!{r}" for r in (ranges or [])],
-            "dataValidationType": "list",
-            "dataValidation": dict(data_validation or {}),
+            "ranges": [r if "!" in r else f"{sheet_id}!{r}" for r in rngs],
+            "dataValidationType": typ,
+            "dataValidation": payload,
         }
         return self.client.call(
             "PUT", f"/sheets/v2/spreadsheets/{_q(sheet_token)}/dataValidation/{_q(sheet_id)}",
@@ -1020,6 +1060,94 @@ class FeishuOnlineAdapter:
             what="set cell style",
         )
         return self._envelope(payload)
+
+    def _sheet_ai(self, sheet_token: str, tool: str, tool_input: Mapping[str, Any],
+                  *, write: bool) -> tuple[dict[str, Any], Any]:
+        """Call the official sheet_ai One-OpenAPI tool bridge.
+
+        The legacy ``/sheets/v2/.../style`` endpoint has no ``wrap`` field and
+        its alignment enums differ from the current sheet_ai vocabulary.  The
+        sheet_ai tools (also used by the official lark-cli) expose true
+        ``word_wrap`` / flat font / alignment / border styles plus
+        ``get_cell_ranges`` style readback and ``get_sheet_structure`` size
+        readback.  Fail closed on non-zero API codes or malformed output.
+        """
+        kind = "invoke_write" if write else "invoke_read"
+        payload = self.client.call(
+            "POST",
+            f"/sheet_ai/v2/spreadsheets/{_q(sheet_token)}/tools/{kind}",
+            body={"tool_name": tool, "input": json.dumps(dict(tool_input), ensure_ascii=False)},
+            what=f"sheet_ai {tool}",
+        )
+        if not isinstance(payload, Mapping):
+            raise FeishuOnlineError(
+                f"sheet_ai {tool} returned a non-object response",
+                stage="response", reason="invalid_sheet_ai_response",
+                hint="核对飞书开放接口返回结构与权限",
+            )
+        code = payload.get("code")
+        if code not in (0, None):
+            raise FeishuOnlineError(
+                f"sheet_ai {tool} failed: code={code} msg={payload.get('msg')}",
+                stage="response", reason="sheet_ai_error",
+                hint="核对应用是否开通电子表格/云文档权限、参数是否符合 sheet_ai 工具契约",
+            )
+        data = payload.get("data") if isinstance(payload.get("data"), Mapping) else {}
+        out: Any = data.get("output")
+        if isinstance(out, str):
+            try:
+                out = json.loads(out)
+            except Exception as exc:  # noqa: BLE001
+                raise FeishuOnlineError(
+                    f"sheet_ai {tool} output is not valid JSON: {exc}",
+                    stage="response", reason="invalid_sheet_ai_output",
+                ) from exc
+        if not isinstance(out, Mapping):
+            raise FeishuOnlineError(
+                f"sheet_ai {tool} returned no structured output",
+                stage="response", reason="empty_sheet_ai_output",
+            )
+        return dict(payload), out
+
+    def set_cell_range_format(
+        self, sheet_token: str, sheet_id: str, rng: str,
+        cells: list[list[Mapping[str, Any]]],
+    ) -> dict[str, Any]:
+        """Apply true flat cell styles/borders via sheet_ai set_cell_range."""
+        payload, out = self._sheet_ai(
+            sheet_token, "set_cell_range",
+            {"excel_id": sheet_token, "sheet_id": sheet_id, "range": rng, "cells": cells},
+            write=True,
+        )
+        return {"code": payload.get("code", 0), "msg": payload.get("msg"), "data": dict(out),
+                "raw": payload}
+
+    def get_cell_range_styles(
+        self, sheet_token: str, sheet_id: str, rng: str, *,
+        cell_limit: int = 20000, max_chars: int = 2_000_000,
+    ) -> dict[str, Any]:
+        """Read cell values + true styles/borders (word_wrap etc.) back."""
+        _payload, out = self._sheet_ai(
+            sheet_token, "get_cell_ranges",
+            {"excel_id": sheet_token, "sheet_id": sheet_id, "ranges": [rng],
+             "include_styles": True, "cell_limit": int(cell_limit),
+             "max_chars": int(max_chars)},
+            write=False,
+        )
+        return dict(out)
+
+    def get_sheet_structure(
+        self, sheet_token: str, sheet_id: str, *,
+        rng: str | None = None, info_type: str = "row_heights_column_widths",
+    ) -> dict[str, Any]:
+        """Read row heights / column widths / freeze metadata for a sheet."""
+        tool_input: dict[str, Any] = {
+            "excel_id": sheet_token, "sheet_id": sheet_id, "info_type": info_type,
+        }
+        if rng:
+            tool_input["range"] = rng
+        _payload, out = self._sheet_ai(sheet_token, "get_sheet_structure", tool_input, write=False)
+        return dict(out)
 
     def update_sheet_properties(
         self, sheet_token: str, sheet_id: str, properties: Mapping[str, Any],
@@ -1255,7 +1383,7 @@ class FeishuOnlineAdapter:
 _READ_METHODS = (
     "get_doc_meta", "list_doc_blocks", "get_doc_raw_content", "get_spreadsheet_info",
     "get_sheets", "get_sheet_merges", "get_values", "get_data_validations", "get_column_widths", "download_media",
-    "doc_owner_status", "doc_permission_members",
+    "doc_owner_status", "doc_permission_members", "get_cell_range_styles", "get_sheet_structure",
 )
 _WRITE_METHODS = (
     "create_folder", "batch_update_values", "merge_cells", "unmerge_cells",
@@ -1263,7 +1391,7 @@ _WRITE_METHODS = (
     "create_root_image_block", "delete_root_children", "upload_image",
     "replace_image_block", "replace_doc_image", "copy_file",
     "set_column_width", "set_cell_style", "update_sheet_properties", "delete_dimension",
-    "transfer_doc_owner", "add_doc_permission_member",
+    "transfer_doc_owner", "add_doc_permission_member", "set_cell_range_format",
 )
 
 
@@ -1322,6 +1450,12 @@ class ReadOnlyAdapter:
             return {"status": "unreadable", "reason": "adapter_has_no_width_reader"}
         return fn(sheet_token, sheet_id)
 
+    def get_cell_range_styles(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return self._inner.get_cell_range_styles(*args, **kwargs)
+
+    def get_sheet_structure(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        return self._inner.get_sheet_structure(*args, **kwargs)
+
     def download_media(self, file_token: str) -> bytes:
         return self._inner.download_media(file_token)
 
@@ -1346,6 +1480,9 @@ class ReadOnlyAdapter:
 
     def set_cell_style(self, *args: Any, **kwargs: Any) -> Any:
         return self.__getattr__("set_cell_style")(*args, **kwargs)
+
+    def set_cell_range_format(self, *args: Any, **kwargs: Any) -> Any:
+        return self.__getattr__("set_cell_range_format")(*args, **kwargs)
 
     def update_sheet_properties(self, *args: Any, **kwargs: Any) -> Any:
         return self.__getattr__("update_sheet_properties")(*args, **kwargs)

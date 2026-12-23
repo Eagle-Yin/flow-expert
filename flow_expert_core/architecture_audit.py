@@ -251,7 +251,7 @@ def hardcode_negative_control(root: str | os.PathLike[str]) -> dict[str, Any]:
 def build_synthetic_variant(seed: int = 0) -> dict[str, Any]:
     """Deterministic synthetic process (not HR/finance; counts != fixed sample sizes)."""
     rnd = random.Random(seed)
-    names = ["供应商准入评审流程", "设备巡检维护流程", "客户投诉处理流程", "合同评审签署流程", "仓库盘点作业流程"]
+    names = ["合成流程甲", "合成流程乙", "合成流程丙", "合成流程丁", "合成流程戊"]
     role_pool = ["经办专员", "复核主管", "归档专员", "协调岗", "监督岗", "评估岗", "调度员"]
     name = names[seed % len(names)]
     role_count = [3, 4, 5][seed % 3]

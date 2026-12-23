@@ -119,8 +119,8 @@ def _deep_replace(obj: Any, old: str, new: str, path: str = "", changed: list[di
     if isinstance(obj, str):
         if old and old in obj and old != new:
             # R36: guard already-renamed occurrences. If a field already contains
-            # the full new name (e.g. "调入HRBP岗") and new_name extends old_name
-            # ("调入HRBP"+"岗"), a plain replace would double the suffix ("岗岗").
+            # the full new name and new_name extends old_name with a suffix,
+            # a plain replace would double the suffix.
             # Mask existing new-name occurrences first, replace remaining old names,
             # then restore masked new names.
             token = "\x00__ROLE_NEW__\x00"

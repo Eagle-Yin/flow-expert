@@ -10,10 +10,10 @@
 
 ```bash
 # 1) 生成：从 flow_spec.json 出图（可选，已有图则跳过）
-python flowgen.py samples/员工调动V1.1/flow_spec.json out/
+python flowgen.py samples/示例流程V1.1/flow_spec.json out/
 
 # 2) 审图：对一张已生成的图跑 53 条判据
-python flowaudit.py samples/员工调动V1.1
+python flowaudit.py samples/示例流程V1.1
 ```
 
 通过时最后一行是 `PASS 53 / FAIL 0`，退出码 0；任一判据失败则逐条列出违规对象并返回退出码 1。
@@ -83,8 +83,8 @@ Python 3.9+。`flowaudit.py` 纯标准库，无需任何第三方包。
 
 ```bash
 pip install -r requirements.txt
-python flowaudit.py samples/员工调动V1.1   # 必须 PASS 53 / FAIL 0，exit 0
-python flowgen.py samples/员工调动V1.1/flow_spec.json out/   # 必须 exit 0 并产出 PNG
+python flowaudit.py samples/示例流程V1.1   # 必须 PASS 53 / FAIL 0，exit 0
+python flowgen.py samples/示例流程V1.1/flow_spec.json out/   # 必须 exit 0 并产出 PNG
 ```
 
 ## 自检与反向探针
@@ -93,7 +93,7 @@ python flowgen.py samples/员工调动V1.1/flow_spec.json out/   # 必须 exit 0
 
 | 检查 | 期望 |
 |---|---|
-| `python flowaudit.py samples/员工调动V1.1` | `PASS 53 / FAIL 0`，exit 0 |
+| `python flowaudit.py samples/示例流程V1.1` | `PASS 53 / FAIL 0`，exit 0 |
 | 反向造错：把 `HX_EVT5_020` 的 `y` 改为 `2183`（落回 `012` 行、横插在 `012→020` 直连段内） | `FAIL A43 … 切断 1`，exit 1 |
 | 反向造错：把 `HX_EVT5_020` 的 `y` 改为 `2178`（cy 差 5px） | `FAIL A42 … 第三行`，exit 1 |
 

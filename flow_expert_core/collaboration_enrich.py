@@ -112,7 +112,7 @@ def canonicalize_enrichment(confirmed_draft: Mapping[str, Any], enriched: Mappin
         owners = assigned.get(code, [])
         if owners:
             activity["role_refs"] = [r["id"] for r in owners]
-            activity["role_text"] = "；".join(str(r.get("name") or "") for r in owners)
+            activity["role_text"] = "/".join(str(r.get("name") or "") for r in owners)
     columns = copy.deepcopy(out.get("scene_columns") or draft.get("scene_columns") or [])
     by_id = {str(a.get("id")): a for a in activities}
     for col in columns:

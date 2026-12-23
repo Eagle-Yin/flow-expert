@@ -101,16 +101,12 @@ class QualityGuard(InvariantEngine):
     # -- R-CONTENT-007 structured L5 markers ------------------------------
     def _check_markers(self, model: FlowModel) -> None:
         self._mark("R-CONTENT-007")
-        collected = L5.collect_markers(model)
-        has_graph = bool(model.flow_nodes or model.flow_edges)
-        # Bare synthetic drafts without structured markers or a flow graph are
-        # out of scope for the structured-marker rule.
-        if not collected["markers"] and not has_graph:
+        if not model.activities:
             return
-        # Full graph-consistency check only when the model carries its own
-        # flow graph; otherwise run diagram-independent syntax/pairing checks
-        # (the external flowspec is not available inside QualityGuard).
-        result = L5.validate_markers(model) if has_graph else L5.validate_marker_syntax(model)
+        # Fail-closed: validate_markers derives activity-graph start/end
+        # topology even when the graph only has activity/sequence nodes (or no
+        # graph yet). An empty expectation set is never treated as all-pass.
+        result = L5.validate_markers(model)
         act_by_code = {str(a.code): a for a in model.activities}
         for issue in result.get("issues", []):
             code = str(issue.get("code") or "")

@@ -45,7 +45,9 @@ def _path_hits_box(pts, pos, skip=()):
 
 def _path_crosses_routes(pts, routes, skip_key):
     """True iff any segment of pts properly crosses an existing route's segment."""
-    for o in routes.values():
+    for k, o in routes.items():
+        if k == skip_key:
+            continue
         for i in range(len(pts) - 1):
             for j in range(len(o) - 1):
                 if _seg_proper_cross(pts[i], pts[i + 1], o[j], o[j + 1]):
@@ -902,10 +904,11 @@ def stage_round17_routes(ctx, pos, nodes, edges, groups):
 def route_all(pos, nodes, edges, froms, ext_edges, loop_edges, geo, groups=None, round17=False):
     """把布局结果算成走线；实现分散在 15 个阶段函数里。"""
     ctx = RouteCtx(geo, pos)
+    ctx.cols = flow_columns(pos, nodes) if round17 else None
     ctx.multi_jump = any(len(v) > 1 for v in (froms or {}).values())
     build_entries(ctx, nodes, edges, pos, froms, geo)
     stage_jump_edges(ctx, loop_edges=loop_edges, pos=pos)
-    stage_collect(ctx, col=col, edges=edges, pos=pos)
+    stage_collect(ctx, col=col, edges=edges, pos=pos, nodes=nodes)
     stage_iface_edges(ctx, col=col, edges=edges, ext_edges=ext_edges, nodes=nodes, pos=pos)
     stage_order(ctx, gap_hi=gap_hi, gap_lo=gap_lo, pos=pos)
     stage_build(ctx, pos=pos)
@@ -923,7 +926,136 @@ def route_all(pos, nodes, edges, froms, ext_edges, loop_edges, geo, groups=None,
     stage_dedup_pts(ctx)
     if round17:
         stage_round17_routes(ctx, pos, nodes, edges, groups)
+        stage_inflow_align(ctx, nodes=nodes, pos=pos, edges=edges)
+    stage_simplify_bends(ctx, nodes=nodes, pos=pos)
+    if round17:
+        align_fanout_verticals(ctx.routes, pos, nodes)
     return ctx.routes
+
+
+def stage_simplify_bends(ctx, nodes, pos):
+    """Replace an over-bent activity route with a legal 2-bend candidate.
+
+    Same criterion as A61 (UAT-R21): candidate must be orthogonal, not enter a
+    node box, not cross other routes, and not be longer than the chosen path.
+    """
+    for k, pts in list(ctx.routes.items()):
+        if len(pts) <= 4:
+            continue
+        parts = k.split("->")
+        if len(parts) != 2:
+            continue
+        f, t = parts
+        if nodes.get(t, {}).get("type") != "act" or t not in pos:
+            continue
+        sx, sy = pts[0][0], pts[0][1]
+        tx, ty = pos[t]["x"], pos[t]["y"] + pos[t]["h"] / 2.0
+        length = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(pts, pts[1:]))
+        if abs(sy - ty) < 1.0:
+            continue
+        chosen = None
+        for ci in (sx + 18.0, (sx + tx) / 2.0, tx - 18.0):
+            if not (sx + 1.0 < ci < tx - 1.0):
+                continue
+            cp = [[sx, sy], [ci, sy], [ci, ty], [tx, ty]]
+            clen = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in zip(cp, cp[1:]))
+            if clen > length + 1.0:
+                continue
+            if _path_hits_box(cp, pos, skip=(f, t)):
+                continue
+            if _path_crosses_routes(cp, ctx.routes, k):
+                continue
+            chosen = cp
+            break
+        if chosen is not None:
+            ctx.routes[k] = chosen
+
+
+def align_fanout_verticals(routes, pos, nodes):
+    """Norm 3: every vertical transit of same-source fan-out routes shares one
+    common x (上下对齐).  A source (activity / gateway) with two or more
+    4-point orthogonal routes picks a single deterministic channel x that:
+      * keeps every route orthogonal, right-out/left-in and same Manhattan
+        length;
+      * does not enter any node box (A05/A18);
+      * introduces no strict crossing with any other source's routes (A17).
+    Same-source routes may overlap/coincide (A17/A34 already allow it).
+    Legacy (non-round17) diagrams are not touched by callers.
+    """
+    groups = {}
+    for k, pts in routes.items():
+        if len(pts) != 4:
+            continue
+        parts = k.split("->")
+        if len(parts) != 2:
+            continue
+        f, t = parts
+        if f not in pos or t not in pos:
+            continue
+        if nodes.get(f, {}).get("type") not in ("act", "and", "gate"):
+            continue
+        p0, p1, p2, p3 = pts
+        if not (abs(p0[1] - p1[1]) < 1e-6 and abs(p1[0] - p2[0]) < 1e-6
+                and abs(p2[1] - p3[1]) < 1e-6):
+            continue
+        if abs(p0[1] - p3[1]) < 0.6:
+            continue
+        groups.setdefault(f, []).append(k)
+
+    def _segs(pts):
+        return list(zip(pts, pts[1:]))
+
+    for f, keys in sorted(groups.items()):
+        if len(keys) < 2:
+            continue
+        xs = [float(routes[k][1][0]) for k in keys]
+        if max(xs) - min(xs) <= 1e-6:
+            continue
+        sx = pos[f]["x"] + pos[f]["w"]
+        txs = [float(routes[k][3][0]) for k in keys]
+        lo = sx + 1.0
+        hi = min(txs) - 1.0
+        if hi <= lo:
+            continue
+        others = [(k2, routes[k2]) for k2 in routes
+                  if k2.split("->")[0] != f]
+
+        def _valid(x):
+            for k in keys:
+                pts = routes[k]
+                sy, tx, ty = float(pts[0][1]), float(pts[3][0]), float(pts[3][1])
+                if not (sx + 0.6 < x < tx - 0.6):
+                    return False
+                cand = [[sx, sy], [x, sy], [x, ty], [tx, ty]]
+                if _path_hits_box(cand, pos, skip=(f, k.split("->")[1])):
+                    return False
+                for a, b in _segs(cand):
+                    for _k2, pts2 in others:
+                        for c, d in _segs(pts2):
+                            if _seg_proper_cross(a, b, c, d):
+                                return False
+            return True
+
+        mean_x = sum(xs) / float(len(xs))
+        cands = []
+        seen = set()
+        for x0 in [mean_x] + xs + sorted(
+                {round(lo + (hi - lo) * i / 200.0, 3) for i in range(1, 200)}):
+            r = round(float(x0), 3)
+            if r in seen:
+                continue
+            seen.add(r)
+            if lo <= r <= hi:
+                cands.append(r)
+        cands.sort(key=lambda x: abs(x - mean_x))
+        chosen = next((x for x in cands if _valid(x)), None)
+        if chosen is None:
+            continue
+        for k in keys:
+            pts = routes[k]
+            sy, tx, ty = float(pts[0][1]), float(pts[3][0]), float(pts[3][1])
+            routes[k] = [[sx, sy], [chosen, sy], [chosen, ty], [tx, ty]]
+    return routes
 
 
 def stage_inflow_align(ctx, nodes, pos, edges):
@@ -931,13 +1063,20 @@ def stage_inflow_align(ctx, nodes, pos, edges):
 
     若目标的某条流入来自上游 hex（band=up）且其竖段已在 x=xr（六边形右缘），
     其它「act→该目标」的 4 点折线（竖段 x 与 hex 不同）改走同一 x=xr。"""
+    def _vert_x(pts):
+        for p, q in zip(pts or [], (pts or [])[1:]):
+            if abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) > 1e-6:
+                return round(p[0], 1)
+        return None
+
     hexin = {}
     for e in edges:
         f0, t0 = e.get("f"), e.get("t")
         if nodes.get(f0, {}).get("type") == "hex" and f0 in pos and t0 in pos:
             bt = ctx.routes.get(f0 + "->" + t0)
-            if bt and len(bt) >= 2 and abs(bt[0][0] - bt[1][0]) < 1e-6:
-                hexin.setdefault(t0, set()).add(round(bt[0][0], 1))
+            xv = _vert_x(bt)
+            if xv is not None:
+                hexin.setdefault(t0, set()).add(xv)
     for t0, xs in hexin.items():
         if len(xs) != 1:
             continue

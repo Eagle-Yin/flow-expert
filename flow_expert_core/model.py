@@ -17,6 +17,7 @@ import uuid
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+
 MODEL_SCHEMA = "flow-expert.flow-model/1.0"
 _NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "flow-expert-core/flow-model/1")
 
@@ -43,6 +44,75 @@ def new_uuid() -> str:
 def canonical_json(obj: Any) -> str:
     """Stable JSON used for hashing and deterministic comparisons."""
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class FlowGraphDerivationError(ValueError):
+    def __init__(self, message: str, *, code: str):
+        super().__init__(message)
+        self.code = code
+
+
+def derive_activity_flow_graph(process_code: str, activities: list[dict[str, Any]], *,
+                               roles: list[dict[str, Any]] | None = None,
+                               kcps: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Derive the flowchart from activity numbering + activity inputs/outputs.
+
+    Nodes follow the confirmed activity order.  Edges link an upstream activity
+    to a later activity when an output artifact is consumed as an input; only
+    activities without such an input binding fall back to the previous activity
+    by numbering order.  KCPs are attached to their activity node; scenes are
+    not used as an edge chain.
+    """
+    acts = sorted([a for a in (activities or []) if isinstance(a, dict) and a.get("code")],
+                  key=lambda a: int(a.get("seq") or 0))
+    if not acts:
+        raise FlowGraphDerivationError("流程图需要非空activities", code="G4_FLOW_ACTIVITIES_REQUIRED")
+    role_by_id = {r.get("id"): r.get("name") for r in (roles or []) if isinstance(r, dict)}
+    kcp_by_act: dict[str, list[dict[str, Any]]] = {}
+    for k in (kcps or []):
+        if isinstance(k, dict):
+            kcp_by_act.setdefault(str(k.get("activity_ref") or ""), []).append(k)
+    nodes = []
+    for a in acts:
+        role_name = next((role_by_id.get(rid, "") for rid in (a.get("role_refs") or [])
+                          if role_by_id.get(rid)), "")
+        ks = kcp_by_act.get(str(a.get("id") or ""), [])
+        kref = str(ks[0].get("id") or ks[0].get("code") or "") if ks else ""
+        nodes.append({"id": str(a["code"]), "node_id": str(a["code"]), "kind": "activity",
+                      "name": str(a.get("name") or ""), "role_text": role_name,
+                      "activity_ref": a.get("id", ""), "kcp_ref": kref, "kcp_flag": bool(kref)})
+    edge_map: dict[tuple[str, str], list[str]] = {}
+    has_incoming: set[str] = set()
+    for i, a in enumerate(acts):
+        outs = {str(x).strip() for x in (a.get("outputs") or []) if str(x).strip()}
+        if not outs:
+            continue
+        for b in acts[i + 1:]:
+            ins = {str(x).strip() for x in (b.get("inputs") or []) if str(x).strip()}
+            matched = sorted(outs & ins)
+            if not matched:
+                continue
+            pair = (str(a["code"]), str(b["code"]))
+            cond = (f"『{a.get('name')}』输出『{matched[0]}』→『{b.get('name')}』输入承接")
+            edge_map.setdefault(pair, []).append(cond)
+            has_incoming.add(pair[1])
+    # Number-order default only for activities whose inputs have no upstream
+    # output binding at all; this keeps explicit I/O parallelism intact.
+    for prev, cur in zip(acts, acts[1:]):
+        if str(cur["code"]) not in has_incoming:
+            pair = (str(prev["code"]), str(cur["code"]))
+            if pair not in edge_map:
+                edge_map[pair] = [f"按活动编号顺序：完成『{prev.get('name')}』后进入『{cur.get('name')}』"]
+    edges = []
+    for i, ((src, tgt), conds) in enumerate(sorted(edge_map.items(),
+                                                  key=lambda kv: (kv[0][1], kv[0][0])), 1):
+        code = f"E{i:03d}"
+        label = "；".join(dict.fromkeys(conds))
+        edges.append({"id": stable_id(process_code, "flow_edge", code), "code": code,
+                      "source_node_id": src, "target_node_id": tgt, "kind": "sequence",
+                      "condition": label, "label": label})
+    return {"schema": "flow.expert.staged-flow-graph/1.0", "nodes": nodes, "edges": edges,
+            "derivation": "deterministic_activity_order_io_binding"}
 
 
 def sha256_hex(data: bytes | str) -> str:
@@ -356,7 +426,19 @@ class FlowNode:
 
     @classmethod
     def from_dict(cls, data):
-        return _from_dict(cls, data)
+        built = _from_dict(cls, data)
+        raw = data or {}
+        # Engine-native topology attributes (gateway type, interface band,
+        # collaboration auto copies, ...) may be supplied directly on the
+        # node.  They are kept in extras so a normalized FlowModel round-trip
+        # does not silently drop explicit topology semantics.
+        extras = dict(built.extras or {})
+        for key in ("gate", "band", "iface", "auto", "slot", "branch", "lane"):
+            val = raw.get(key)
+            if key in raw and key not in extras and val is not None and val != "" and val is not False:
+                extras[key] = val
+        built.extras = extras
+        return built
 
 
 @dataclass
@@ -374,7 +456,16 @@ class FlowEdge:
 
     @classmethod
     def from_dict(cls, data):
-        return _from_dict(cls, data)
+        built = _from_dict(cls, data)
+        raw = data or {}
+        # Preserve loop/ghost/interface topology flags across normalization.
+        extras = dict(built.extras or {})
+        for key in ("ghost", "loop", "from_act", "up_evt", "fanout_group"):
+            val = raw.get(key)
+            if key in raw and key not in extras and val is not None and val != "" and val is not False:
+                extras[key] = val
+        built.extras = extras
+        return built
 
 
 # ---------------------------------------------------------------------------
@@ -428,12 +519,17 @@ class FlowModel:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "FlowModel":
         data = data or {}
+        extras = dict(data.get("extras", {}) or {})
+        if data.get("groups") and "diagram_groups" not in extras:
+            # Top-level collaboration groups (engine-native topology) survive
+            # normalization under the documented extras key.
+            extras["diagram_groups"] = data["groups"]
         kwargs: dict[str, Any] = {
             "schema_version": data.get("schema_version", MODEL_SCHEMA),
             "process": ProcessInfo.from_dict(data.get("process")),
             "assumptions_pending_confirmation": list(data.get("assumptions_pending_confirmation", []) or []),
             "scenario_elements": list(data.get("scenario_elements", []) or []),
-            "extras": dict(data.get("extras", {}) or {}),
+            "extras": extras,
             "meta": dict(data.get("meta", {}) or {}),
         }
         for name, entity_cls in _ENTITY_LISTS:

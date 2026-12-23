@@ -205,3 +205,37 @@ def sibling_targets(src, hs, edges, pos):
     if len(tg) != len(hs):
         return None, None
     return hs, tg
+
+
+def flow_columns(pos, nodes):
+    """Geometric element columns for the packed-layout norm (N-LAYOUT-02).
+
+    Eligible horizontal-flow elements: act/evt/hex/term/AND/gate and external
+    blocks (band != up). Annotations (FROM/TO/doc) and band-up external blocks
+    are anchored decorations and excluded. Overlapping horizontal spans belong
+    to one column; the column width is the max member width. Columns are
+    returned sorted left->right: [{"x0","x1","w","members"}, ...].
+    """
+    items = []
+    for k, b in pos.items():
+        v = nodes.get(k) or {}
+        t = v.get("type")
+        if t not in ("act", "evt", "hex", "term", "and", "gate", "ext"):
+            continue
+        if t == "ext" and str(v.get("band") or "") == "up":
+            continue
+        x0 = float(b["x"])
+        x1 = x0 + float(b.get("w", 0))
+        items.append((x0, x1, k))
+    items.sort(key=lambda z: (z[0], z[1], z[2]))
+    cols = []
+    for x0, x1, k in items:
+        if cols and x0 < cols[-1]["x1"] - 0.5:
+            c = cols[-1]
+            c["members"].append(k)
+            c["x1"] = max(c["x1"], x1)
+        else:
+            cols.append({"x0": x0, "x1": x1, "members": [k]})
+    for c in cols:
+        c["w"] = round(c["x1"] - c["x0"], 3)
+    return cols

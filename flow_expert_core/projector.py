@@ -987,11 +987,18 @@ def _doc_field_rows(kind: str, model: Any, look: Mapping[str, Any], scope: str, 
                 if control_parts:
                     control_text = "\n".join(control_parts)
             support_text = str(getattr(k, "ppi_support_text", "") or "").strip()
-            if rich_kcp and not support_text:
+            if not support_text:
                 labels = []
                 for ref in (getattr(k, "ppi_refs", None) or []):
-                    p = ppi_by_ref.get(str(ref))
-                    labels.append((f"{p.code} {p.name}".strip() if p is not None else str(ref)))
+                    ref_s = str(ref if ref is not None else "").strip()
+                    if not ref_s:
+                        continue
+                    p = ppi_by_ref.get(ref_s)
+                    if p is not None:
+                        label = f"{getattr(p, 'code', '') or ''} {getattr(p, 'name', '') or ''}".strip()
+                        labels.append(label or f"未解析PPI：{ref_s}")
+                    else:
+                        labels.append(f"未解析PPI：{ref_s}")
                 support_text = "；".join(x for x in labels if x)
             out.append({
                 "activity_code": code, "activity_name": name,

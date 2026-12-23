@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from .model import (
     MODEL_SCHEMA,
@@ -90,7 +90,7 @@ def _prov(source: str, sha: str, pointer: str) -> dict[str, str]:
 
 # R-CONTENT-007 structured L5 marker tags (canonical tags, not process data).
 _STRUCTURED_MARKER_TAGS = (
-    "开始事件", "上游流程", "触发/调用场景", "触发/调用事件", "触发事件", "下游流程", "结束规则",
+    "开始事件", "上游流程", "触发/调用场景", "下游流程", "结束规则",
 )
 _STRUCTURED_MARKER_RE = re.compile(
     "【(" + "|".join(re.escape(t) for t in _STRUCTURED_MARKER_TAGS) + ")】"
@@ -99,7 +99,7 @@ _MARKER_TAG_ORDER = {tag: i for i, tag in enumerate(_STRUCTURED_MARKER_TAGS)}
 
 
 def _marker_tag(line: str) -> str:
-    m = _STRUCTURED_MARKER_RE.match(line)
+    m = _STRUCTURED_MARKER_RE.match(str(line or "").strip())
     return m.group(1) if m else ""
 
 
@@ -112,7 +112,12 @@ def _extract_structured_markers(text: Any) -> list[str]:
     if text is None:
         return []
     out: list[str] = []
-    lines = text if isinstance(text, list) else str(text).splitlines()
+    if isinstance(text, list):
+        lines: list[str] = []
+        for item in text:
+            lines.extend(str(item).splitlines())
+    else:
+        lines = str(text).splitlines()
     for raw in lines:
         s = str(raw).strip()
         if not s:
@@ -126,6 +131,39 @@ def _extract_structured_markers(text: Any) -> list[str]:
     return out
 
 
+def _marker_self_reference(code: str, line: str) -> bool:
+    """True when a marker value references the current activity code itself."""
+    if not code:
+        return False
+    value = _STRUCTURED_MARKER_RE.sub("", str(line or ""), count=1).strip()
+    if not value:
+        return False
+    if re.fullmatch(r"\d{3}", code):
+        rx = re.compile(r"(?<![\d,.\-])" + re.escape(code) + r"(?![\d,.\-])")
+    else:
+        rx = re.compile(r"(?<![\w])" + re.escape(code) + r"(?![\w])")
+    return bool(rx.search(value))
+
+
+def _plain_l5_items(value: Any) -> list[str]:
+    """Non-marker list items; structured marker lines are routed to columns."""
+    lines: list[str] = []
+    if value is None:
+        return lines
+    raw_lines = []
+    if isinstance(value, list):
+        for item in value:
+            raw_lines.extend(str(item).splitlines())
+    else:
+        raw_lines = str(value).splitlines()
+    for raw in raw_lines:
+        s = str(raw).strip()
+        if not s or _STRUCTURED_MARKER_RE.search(s):
+            continue
+        lines.append(s)
+    return lines
+
+
 def _as_codes(value: Any) -> set[str]:
     if value is None:
         return set()
@@ -134,60 +172,226 @@ def _as_codes(value: Any) -> set[str]:
     return {p for p in re.split(r"[,，、/\s]+", str(value).strip()) if p}
 
 
+def _code_matches(code: Any, value: Any) -> bool:
+    """Match an activity code against raw references, allowing legacy aliases."""
+    code_s = str(code or "").strip()
+    if not code_s:
+        return False
+    values = _as_codes(value)
+    if code_s in values:
+        return True
+    from .activity_codes import InvalidActivityCode, normalize_activity_code
+    try:
+        canonical = normalize_activity_code(code_s)
+    except InvalidActivityCode:
+        return False
+    for raw in values:
+        try:
+            if normalize_activity_code(raw) == canonical:
+                return True
+        except InvalidActivityCode:
+            continue
+    return False
+
+
+def _downstream_names(down: Mapping[str, Any]) -> list[str]:
+    names: list[str] = []
+    for key in ("process_name", "name", "downstream_process", "process"):
+        value = down.get(key)
+        if value is not None and str(value).strip():
+            names.append(str(value).strip())
+            break
+    for key in ("processes", "names", "下游流程列表", "downstream_processes"):
+        value = down.get(key)
+        if isinstance(value, (list, tuple, set)):
+            names.extend(str(v).strip() for v in value if str(v).strip())
+        elif isinstance(value, str) and value.strip():
+            names.append(value.strip())
+    return list(dict.fromkeys(names))
+
+
+def _confirmation_to_ud(confirmed: Any) -> dict[str, Any]:
+    """Translate explicit confirmed interfaces into upstream_downstream form."""
+    if not isinstance(confirmed, Mapping):
+        return {"upstream": [], "downstream": [], "end_rules": []}
+    upstream: list[dict[str, Any]] = []
+    downstream: list[dict[str, Any]] = []
+    for up in confirmed.get("upstream") or []:
+        if not isinstance(up, Mapping):
+            continue
+        item = dict(up)
+        item["process_name"] = str(up.get("name") or up.get("process_name") or "").strip()
+        item["trigger_scene"] = str(
+            up.get("event") or up.get("trigger_scene") or up.get("trigger_event") or ""
+        ).strip()
+        item["flows_to"] = up.get("activity") if up.get("activity") is not None else up.get("flows_to")
+        upstream.append(item)
+    for down in confirmed.get("downstream") or []:
+        if not isinstance(down, Mapping):
+            continue
+        event = str(
+            down.get("event") or down.get("trigger_scene") or down.get("trigger_event") or ""
+        ).strip()
+        activity = down.get("activity") if down.get("activity") is not None else down.get("triggered_by")
+        for name in _downstream_names(down):
+            downstream.append({
+                "process_name": name, "trigger_scene": event, "triggered_by": activity,
+            })
+    return {"upstream": upstream, "downstream": downstream, "end_rules": []}
+
+
+def _structured_l5_marker_columns(
+    a: dict[str, Any],
+    *,
+    is_last: bool,
+    upstream_downstream: dict[str, Any],
+) -> dict[str, list[str]]:
+    """Build R-CONTENT-007 markers and place them into canonical columns.
+
+    Markers already present in the source description/inputs/outputs are kept;
+    structured source fields (start_event, upstream/downstream, end_rules)
+    contribute missing tags. Nothing is invented when a field is absent.
+    Canonical placement: start/upstream(trigger) -> inputs; downstream(trigger)/
+    downstream process -> outputs; end rule -> description.
+    """
+    code = str(a.get("code", ""))
+    columns: dict[str, list[str]] = {"inputs": [], "outputs": [], "description": []}
+    seen_by_col: dict[str, set[str]] = {k: set() for k in columns}
+
+    def add(col: str, line: str) -> None:
+        norm = " ".join(str(line or "").split()).strip()
+        if not norm or _marker_self_reference(code, norm):
+            return
+        if norm not in seen_by_col[col]:
+            seen_by_col[col].add(norm)
+            columns[col].append(norm)
+
+    # Extract existing controlled markers with their source column context.
+    extracted: list[tuple[str, str]] = []
+    for col in ("description", "inputs", "outputs"):
+        for seg in _extract_structured_markers(a.get(col)):
+            if _marker_self_reference(code, seg):
+                continue
+            extracted.append((col, seg))
+    extracted_tags = {_marker_tag(seg) for _, seg in extracted}
+
+    # Structured source fields only (never invent values).
+    structured_inputs: list[str] = []
+    structured_outputs: list[str] = []
+    structured_desc: list[str] = []
+    start_event = str(a.get("start_event") or "").strip()
+    if start_event:
+        structured_inputs.append(f"【开始事件】{start_event}")
+    for up in upstream_downstream.get("upstream") or []:
+        if not isinstance(up, dict) or not _code_matches(code, up.get("flows_to")):
+            continue
+        name = str(up.get("process_name") or "").strip()
+        scene = str(up.get("trigger_scene") or up.get("trigger_event") or "").strip()
+        if name:
+            structured_inputs.append(f"【上游流程】{name}")
+        if scene:
+            structured_inputs.append(f"【触发/调用场景】{scene}")
+    for down in upstream_downstream.get("downstream") or []:
+        if not isinstance(down, dict) or not _code_matches(code, down.get("triggered_by")):
+            continue
+        scene = str(down.get("trigger_scene") or down.get("trigger_event") or "").strip()
+        if scene:
+            structured_outputs.append(f"【触发/调用场景】{scene}")
+        for name in _downstream_names(down):
+            structured_outputs.append(f"【下游流程】{name}")
+    end_rules = [str(r).strip() for r in (upstream_downstream.get("end_rules") or []) if str(r).strip()]
+    if is_last and end_rules:
+        structured_desc.append("【结束规则】" + " ".join(end_rules))
+
+    if is_last and end_rules:
+        # Process-level end_rules supersede the free-text copy; the original
+        # description stays intact in extras["source_description"].
+        extracted = [(col, seg) for col, seg in extracted if _marker_tag(seg) != "结束规则"]
+
+    up_scenes: set[str] = set()
+    down_scenes: set[str] = set()
+    for up in upstream_downstream.get("upstream") or []:
+        if isinstance(up, dict) and _code_matches(code, up.get("flows_to")):
+            snap = " ".join(str(up.get("trigger_scene") or up.get("trigger_event") or "").split()).strip()
+            if snap:
+                up_scenes.add(snap)
+    for down in upstream_downstream.get("downstream") or []:
+        if isinstance(down, dict) and _code_matches(code, down.get("triggered_by")):
+            sdown = " ".join(str(down.get("trigger_scene") or down.get("trigger_event") or "").split()).strip()
+            if sdown:
+                down_scenes.add(sdown)
+    has_up_meta = any(
+        isinstance(up, dict) and _code_matches(code, up.get("flows_to"))
+        and (str(up.get("process_name") or "").strip() or str(up.get("trigger_scene") or up.get("trigger_event") or "").strip())
+        for up in (upstream_downstream.get("upstream") or [])
+    )
+    has_down_meta = any(
+        isinstance(down, dict) and _code_matches(code, down.get("triggered_by"))
+        and (_downstream_names(down) or str(down.get("trigger_scene") or down.get("trigger_event") or "").strip())
+        for down in (upstream_downstream.get("downstream") or [])
+    )
+    has_up = has_up_meta or "上游流程" in extracted_tags
+    has_down = has_down_meta or "下游流程" in extracted_tags
+    desc_triggers = [seg for col, seg in extracted
+                     if col == "description" and _marker_tag(seg) == "触发/调用场景"]
+    desc_trigger_count = 0
+    for col, seg in extracted:
+        tag = _marker_tag(seg)
+        target = ""
+        if tag in ("开始事件", "上游流程"):
+            target = "inputs"
+        elif tag == "下游流程":
+            target = "outputs"
+        elif tag == "结束规则":
+            target = "description"
+        elif tag == "触发/调用场景":
+            value = " ".join(_STRUCTURED_MARKER_RE.sub("", seg, count=1).split()).strip()
+            if value in down_scenes and value not in up_scenes:
+                target = "outputs"
+            elif value in up_scenes and value not in down_scenes:
+                target = "inputs"
+            elif has_down and not has_up:
+                target = "outputs"
+            elif has_up and not has_down:
+                target = "inputs"
+            elif col == "inputs":
+                target = "inputs"
+            elif col == "outputs":
+                target = "outputs"
+            else:
+                if has_up and has_down:
+                    target = "inputs" if desc_trigger_count == 0 and len(desc_triggers) > 1 else "outputs"
+                elif has_down:
+                    target = "outputs"
+                elif has_up:
+                    target = "inputs"
+                else:
+                    target = "inputs"
+                desc_trigger_count += 1
+        if target:
+            add(target, seg)
+    for line in structured_inputs:
+        add("inputs", line)
+    for line in structured_outputs:
+        add("outputs", line)
+    for line in structured_desc:
+        add("description", line)
+    for col in columns:
+        columns[col].sort(key=lambda ln: _MARKER_TAG_ORDER.get(_marker_tag(ln), len(_STRUCTURED_MARKER_TAGS)))
+    return columns
+
+
 def _structured_l5_markers(
     a: dict[str, Any],
     *,
     is_last: bool,
     upstream_downstream: dict[str, Any],
 ) -> list[str]:
-    """Build R-CONTENT-007 structured markers only from fields in the source.
-
-    Markers already present in the source description/inputs/outputs are kept;
-    structured source fields (start_event, upstream/downstream, end_rules)
-    contribute missing tags. Nothing is invented when a field is absent.
-    """
-    code = str(a.get("code", ""))
-    structured: list[str] = []
-    start_event = str(a.get("start_event") or "").strip()
-    if start_event:
-        structured.append(f"【开始事件】{start_event}")
-    for up in upstream_downstream.get("upstream") or []:
-        if not isinstance(up, dict) or code not in _as_codes(up.get("flows_to")):
-            continue
-        name = str(up.get("process_name") or "").strip()
-        scene = str(up.get("trigger_scene") or up.get("trigger_event") or "").strip()
-        if name:
-            structured.append(f"【上游流程】{name}")
-        if scene:
-            structured.append(f"【触发/调用场景】{scene}")
-    for down in upstream_downstream.get("downstream") or []:
-        if not isinstance(down, dict) or code not in _as_codes(down.get("triggered_by")):
-            continue
-        scene = str(down.get("trigger_scene") or down.get("trigger_event") or "").strip()
-        name = str(down.get("process_name") or "").strip()
-        if scene:
-            structured.append(f"【触发/调用场景】{scene}")
-        if name:
-            structured.append(f"【下游流程】{name}")
-    end_rules = [str(r).strip() for r in (upstream_downstream.get("end_rules") or []) if str(r).strip()]
-    if is_last and end_rules:
-        structured.append("【结束规则】" + " ".join(end_rules))
-
-    extracted: list[str] = []
-    for text in (a.get("description"), a.get("inputs"), a.get("outputs")):
-        extracted.extend(_extract_structured_markers(text))
-    if is_last and end_rules:
-        # Process-level end_rules supersede the free-text copy; the original
-        # description stays intact in extras["source_description"].
-        extracted = [x for x in extracted if _marker_tag(x) != "结束规则"]
-
-    seen: set[str] = set()
-    merged: list[str] = []
-    for line in extracted + structured:
-        norm = " ".join(line.split())
-        if norm and norm not in seen:
-            seen.add(norm)
-            merged.append(norm)
+    """Compatibility view: flat marker list across canonical columns."""
+    columns = _structured_l5_marker_columns(
+        a, is_last=is_last, upstream_downstream=upstream_downstream,
+    )
+    merged = columns["inputs"] + columns["outputs"] + columns["description"]
     merged.sort(key=lambda ln: _MARKER_TAG_ORDER.get(_marker_tag(ln), len(_STRUCTURED_MARKER_TAGS)))
     return merged
 
@@ -271,6 +475,25 @@ def from_flow2(src: str | Path | dict[str, Any], *, source_label: str | None = N
     activities: list[Activity] = []
     raw_activities = data.get("activities", []) or []
     ud = data.get("upstream_downstream", {}) or {}
+    if not isinstance(ud, Mapping):
+        ud = {}
+    raw_confirmed = data.get("diagram_confirmed_interfaces")
+    if raw_confirmed is None and isinstance(data.get("extras"), Mapping):
+        raw_confirmed = data["extras"].get("diagram_confirmed_interfaces")
+    flowchart = data.get("flowchart")
+    if raw_confirmed is None and isinstance(flowchart, Mapping):
+        raw_confirmed = flowchart.get("diagram_confirmed_interfaces")
+        if raw_confirmed is None and isinstance(flowchart.get("extras"), Mapping):
+            raw_confirmed = flowchart["extras"].get("diagram_confirmed_interfaces")
+    confirmed_ud = _confirmation_to_ud(raw_confirmed) if raw_confirmed is not None else {}
+    if confirmed_ud.get("upstream") or confirmed_ud.get("downstream"):
+        ud_markers = {
+            "upstream": list(ud.get("upstream") or []) + list(confirmed_ud.get("upstream") or []),
+            "downstream": list(ud.get("downstream") or []) + list(confirmed_ud.get("downstream") or []),
+            "end_rules": list(ud.get("end_rules") or []),
+        }
+    else:
+        ud_markers = ud
     last_activity_idx = max(
         range(len(raw_activities)),
         key=lambda i: (int(raw_activities[i].get("seq") or i + 1), i),
@@ -295,15 +518,33 @@ def from_flow2(src: str | Path | dict[str, Any], *, source_label: str | None = N
         decisions = _split_lines(a.get("decision_conditions"))
         time_limit = str(a.get("time_limit", ""))
         canonical_desc = _canonical_l5_description(trigger, actions, completion, decisions, time_limit)
-        markers = _structured_l5_markers(
-            a, is_last=(idx == last_activity_idx), upstream_downstream=ud
+        marker_columns = _structured_l5_marker_columns(
+            a, is_last=(idx == last_activity_idx), upstream_downstream=ud_markers
         )
-        if canonical_desc and markers:
-            canonical_desc = canonical_desc + "\n" + "\n".join(markers)
         source_desc = str(a.get("description", ""))
+        desc_markers = marker_columns["description"]
+        if canonical_desc:
+            description_text = canonical_desc + (("\n" + "\n".join(desc_markers)) if desc_markers else "")
+        else:
+            plain_desc_lines = [
+                ln.rstrip() for ln in source_desc.splitlines()
+                if ln.strip() and not _STRUCTURED_MARKER_RE.search(ln)
+            ]
+            base_desc = "\n".join(plain_desc_lines).strip()
+            description_text = base_desc
+            if desc_markers:
+                description_text = (base_desc + "\n" if base_desc else "") + "\n".join(desc_markers)
+            if not description_text:
+                description_text = source_desc
+        markers = _structured_l5_markers(
+            a, is_last=(idx == last_activity_idx), upstream_downstream=ud_markers
+        )
+        inputs = list(dict.fromkeys(_plain_l5_items(a.get("inputs")) + marker_columns["inputs"]))
+        outputs = list(dict.fromkeys(_plain_l5_items(a.get("outputs")) + marker_columns["outputs"]))
         extras = _unmapped(a, act_used)
         extras["source_description"] = source_desc
         extras["structured_markers"] = markers
+        extras["structured_marker_columns"] = marker_columns
         if unresolved_scen:
             extras["unresolved_scenarios"] = unresolved_scen
         activities.append(Activity(
@@ -313,9 +554,9 @@ def from_flow2(src: str | Path | dict[str, Any], *, source_label: str | None = N
             seq=int(a.get("seq") or idx + 1),
             role_refs=role_refs,
             role_text=role_text,
-            description=canonical_desc or source_desc,
-            inputs=_split_lines(a.get("inputs")),
-            outputs=_split_lines(a.get("outputs")),
+            description=description_text,
+            inputs=inputs,
+            outputs=outputs,
             scenario_refs=scen_refs,
             trigger=trigger,
             actions=actions,

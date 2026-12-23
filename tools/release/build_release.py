@@ -57,6 +57,14 @@ EXCLUDED_UNREFERENCED_MODULES = frozenset({
     "source_staged_builder", "source_staged_generation",
     "staged_artifact_store", "staged_compiler", "staged_research", "versions",
 })
+# Non-runtime policy data that must not ship in the user runtime package:
+# open_platform_audit.json is a guard denylist read only by the audit/test
+# tooling; finance_sod_example.json is an optional organization-policy example
+# (never enabled by default, used only via FLOW_EXPERT_ORG_POLICY).
+EXCLUDED_RUNTIME_FILES = frozenset({
+    "flow_expert_core/policies/open_platform_audit.json",
+    "flow_expert_core/policies/organizations/finance_sod_example.json",
+})
 OPTIONAL_PUBLICATION_FILES = (
     "LICENSE",
     "CHANGELOG.md",
@@ -75,6 +83,15 @@ def _is_excluded_legacy_module(rel: Path) -> bool:
     if sub and sub[-1] == "__init__":
         sub = sub[:-1]
     return ".".join(sub) in EXCLUDED_UNREFERENCED_MODULES
+
+
+def _is_excluded_runtime_file(rel: Path) -> bool:
+    """True for non-runtime policy data and developer-only vendor docs."""
+    if rel.as_posix() in EXCLUDED_RUNTIME_FILES:
+        return True
+    if len(rel.parts) >= 2 and rel.parts[0] == "vendor" and rel.suffix.lower() == ".md":
+        return True
+    return False
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -108,6 +125,8 @@ def _runtime_source_paths(repo: Path) -> list[Path]:
         if "__pycache__" in rel.parts or p.suffix.lower() in (".pyc", ".pyo"):
             continue
         if _is_excluded_legacy_module(rel):
+            continue
+        if _is_excluded_runtime_file(rel):
             continue
         result.append(p)
     return sorted(result, key=lambda p: str(p.relative_to(repo)).replace("\\", "/"))

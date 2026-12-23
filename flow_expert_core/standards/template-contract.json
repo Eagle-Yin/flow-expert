@@ -3,29 +3,29 @@
   "id": "template-contract",
   "version": "1.0",
   "title": "流程专家固定模板与格式契约（唯一模板事实源）",
-  "generated_at": "2026-12-22T11:20:00+08:00",
+  "generated_at": "2026-12-23T17:30:00+08:00",
   "status": "frozen_from_existing_assets",
   "authority_note": "由现有只读固定模板资产与研究模板捕获数据提取；列宽、页签、表头、合并、DV、冻结等只记录实测值，不从代码常量回填；无法提取/存在冲突的字段显式标gap/unknown/conflict，不发明列宽或样式常量。所有来源文件sha256见sources。 模板3.2空白画板仅为格式占位；正式交付必须遵循R-FLOW-001真实生成、真实全规则审图、ready_for_embed并嵌入回读流程图，空画板/旧画板/仅文字不得通过。",
   "sources": {
     "flow_template_md": {
       "path": "flow_expert_core/standards/flow-template.md",
       "version": "1.0",
-      "sha256": "15c83a03de4fe28d888fe52700708361847736c6d613e163597ed09e617f4228",
-      "bytes": 15475,
+      "sha256": "661a29936193df79b456632c425bbdfe517d62cc79bb5ca9fa5ebb1fb0d22508",
+      "bytes": 2997,
       "role": "固定流程文件模版文本（章节顺序/标题/模板说明）"
     },
     "process_document_xlsx": {
       "path": "flow_expert_core/assets/templates/流程文件模版.xlsx",
       "version": "user-provided-readonly",
-      "sha256": "d6a20f1117757b3c81f8d38e86d21cead3b86c1bb929fcbbc27178b9de1ea0f0",
-      "bytes": 22880,
+      "sha256": "6bf04246016421ab7d7acae841317d6570b7523e4749bd203b056f89784c20eb",
+      "bytes": 8956,
       "role": "固定流程文件模版（4张文档表+场景页签的离线结构来源）"
     },
     "process_support_xlsx": {
       "path": "flow_expert_core/assets/templates/流程支撑文件.xlsx",
       "version": "user-provided-readonly",
-      "sha256": "f1ca61c32e29ff01f07e7244e586c4d6c2bde25110db01fbb19e018fd566428d",
-      "bytes": 20992,
+      "sha256": "79dad0309e5e50a9662959c3daf7dc4b9cc37f94c5d565eb44ca15186c55564c",
+      "bytes": 11662,
       "role": "固定流程支撑文件模版（4个支撑页签的离线结构来源）"
     }
   },
@@ -657,7 +657,7 @@
     "scene_sheet_from_document_xlsx": {
       "id": "scene_sheet_from_document_xlsx",
       "source_sheet": "流程场景清单",
-      "note": "流程文件模版.xlsx内场景清单sheet的实测结构；活动列为样板数据（动态列，模板样板有17个活动列），仅格式/结构入契约，业务名称非规范。在线场景表布局/DV/格式未在research schema_capture中采集，online契约状态=gap。",
+      "note": "空白模板：场景sheet仅保留4元信息列(A-D)与row1通用分组标签；活动列为动态列，不在产品模板内置具体业务内容。",
       "row1_group_headers": [
         {
           "range": "A1:B1",
@@ -666,10 +666,6 @@
         {
           "range": "C1:D1",
           "value": "流程场景要素"
-        },
-        {
-          "range": "E1:U1",
-          "value": "L5活动与责任角色"
         }
       ],
       "row2_columns": [
@@ -692,113 +688,10 @@
           "letter": "D",
           "index": 4,
           "value": "是否跨层级"
-        },
-        {
-          "letter": "E",
-          "index": 5,
-          "value": "001\n发起调动协商"
-        },
-        {
-          "letter": "F",
-          "index": 6,
-          "value": "002\n制定并共识调动方案"
-        },
-        {
-          "letter": "G",
-          "index": 7,
-          "value": "003\n员工沟通"
-        },
-        {
-          "letter": "H",
-          "index": 8,
-          "value": "004\n发起调动"
-        },
-        {
-          "letter": "I",
-          "index": 9,
-          "value": "005\n确认调动方案"
-        },
-        {
-          "letter": "J",
-          "index": 10,
-          "value": "006\n调入部门审批"
-        },
-        {
-          "letter": "K",
-          "index": 11,
-          "value": "007\n调入上级部门审批"
-        },
-        {
-          "letter": "L",
-          "index": 12,
-          "value": "008\n调入逐层上级部门审批"
-        },
-        {
-          "letter": "M",
-          "index": 13,
-          "value": "009\n调出部门审批"
-        },
-        {
-          "letter": "N",
-          "index": 14,
-          "value": "010\n调出上级部门审批"
-        },
-        {
-          "letter": "O",
-          "index": 15,
-          "value": "011\n调出逐层上级部门审批"
-        },
-        {
-          "letter": "P",
-          "index": 16,
-          "value": "012\n办理社保"
-        },
-        {
-          "letter": "Q",
-          "index": 17,
-          "value": "013\n办理合同"
-        },
-        {
-          "letter": "R",
-          "index": 18,
-          "value": "014\n办理薪资活动"
-        },
-        {
-          "letter": "S",
-          "index": 19,
-          "value": "015\n办理调配福利方案"
-        },
-        {
-          "letter": "T",
-          "index": 20,
-          "value": "016\n工作交接"
-        },
-        {
-          "letter": "U",
-          "index": 21,
-          "value": "017\n到岗确认"
         }
       ],
-      "row2_activity_column_pattern": "{活动编号}\\n{活动名称}（动态列，示例列数仅来自当前模板资产）",
-      "activity_columns_in_asset": [
-        "E",
-        "F",
-        "G",
-        "H",
-        "I",
-        "J",
-        "K",
-        "L",
-        "M",
-        "N",
-        "O",
-        "P",
-        "Q",
-        "R",
-        "S",
-        "T",
-        "U"
-      ],
+      "row2_activity_column_pattern": "{两位活动编号} {活动名称}（动态，由模板契约 scene_sheet_online 控制格式/宽度）",
+      "activity_columns_in_asset": 0,
       "row3_role_names_are_dynamic": true,
       "measured_from_template_xlsx": {
         "sheet": "流程场景清单",
@@ -840,17 +733,131 @@
         },
         "data_validations_xlsx": []
       },
-      "online_contract_status": {
-        "status": "gap",
-        "reason": "research/employee/capture/schema_capture.json只覆盖支撑文件4页签与文档4张表，未覆盖在线场景清单表；在线场景布局/列宽/DV需真实模板捕获"
-      },
+      "online_contract_status": "blank_template_meta4_defined",
       "rules_ref": [
         "R-SCENE-001",
         "R-SCENE-002",
         "R-SCENE-003",
         "R-SCENE-005",
         "R-TPL-006"
-      ]
+      ],
+      "scene_sheet_online": {
+        "schema": "flow-expert.scene-online-contract/1.0",
+        "source": "template_backup_orig_col_U + r2505 real Feishu screenshot diagnosis + sheet_ai style/size readback verified",
+        "source_sha256": "d6a20f1117757b3c81f8d38e86d21cead3b86c1bb929fcbbc27178b9de1ea0f0",
+        "template_copy_layout": "4 meta columns only; stage1 adds exact N activity columns via add_dimension and deletes them on rollback",
+        "activity_column_prototype": {
+          "width_policy": "per-column minimum width where header row2 + role row3 wrap to 2 lines (never 3); no hard newlines",
+          "width_px_min": 96,
+          "width_px_max": 420,
+          "style_verified": {
+            "word_wrap": "auto-wrap",
+            "horizontal_alignment": "center",
+            "vertical_alignment": "middle",
+            "font_family": "微软雅黑",
+            "font_size": 10,
+            "font_weight": "bold",
+            "font_color": "#000000",
+            "background_color": "#DDEBF7",
+            "border": {
+              "top": {
+                "style": "solid",
+                "weight": "thin",
+                "color": "#8F959E"
+              },
+              "bottom": {
+                "style": "solid",
+                "weight": "thin",
+                "color": "#8F959E"
+              },
+              "left": {
+                "style": "solid",
+                "weight": "thin",
+                "color": "#8F959E"
+              },
+              "right": {
+                "style": "solid",
+                "weight": "thin",
+                "color": "#8F959E"
+              }
+            }
+          },
+          "style_unverified": [
+            "font_family: sheet_ai returns FONT_UNSUPPORTED warning but preserves the requested value and may fall back at render time"
+          ],
+          "row_style_verified": {
+            "row1_group_label": {
+              "background_color": "#B4C6E7",
+              "font_weight": "bold",
+              "horizontal_alignment": "center",
+              "vertical_alignment": "middle",
+              "word_wrap": "auto-wrap"
+            },
+            "row2_header": {
+              "background_color": "#DDEBF7",
+              "font_weight": "bold",
+              "horizontal_alignment": "center",
+              "vertical_alignment": "middle",
+              "word_wrap": "auto-wrap"
+            },
+            "row3_role": {
+              "background_color": "#DDEBF7",
+              "font_weight": "bold",
+              "horizontal_alignment": "center",
+              "vertical_alignment": "middle",
+              "word_wrap": "auto-wrap"
+            },
+            "data_rows": {
+              "background_color": "#FFFFFF",
+              "font_weight": "normal",
+              "horizontal_alignment": "center except scene name column left",
+              "vertical_alignment": "middle",
+              "word_wrap": "auto-wrap"
+            }
+          },
+          "row_height_policy": "row1=40px, row2/row3/data rows = max(40, estimated_lines*20+12) via real sheet_ai size readback; rows scale request by 1.26 fixedSize mapping",
+          "applied_rows": [
+            "row1",
+            "row2",
+            "row3",
+            "data_rows"
+          ],
+          "style_probe_receipt": {
+            "date": "2026-12-23",
+            "range": "E2:F2",
+            "api": "sheet_ai/v2/spreadsheets/{token}/tools/invoke_write set_cell_range + invoke_read get_cell_ranges(get_sheet_structure)",
+            "code": 0,
+            "updated_cells_count": 2,
+            "readback_verified": [
+              "word_wrap=auto-wrap",
+              "horizontal_alignment=center",
+              "vertical_alignment=middle",
+              "font_size=10",
+              "font_weight=bold",
+              "background_color=#DDEBF7",
+              "border_styles solid thin #8F959E"
+            ],
+            "font_warnings": [
+              {
+                "code": "FONT_UNSUPPORTED",
+                "input_font": "微软雅黑",
+                "message": "Font was not found in the current font catalog. The requested value was preserved; rendering may fall back."
+              }
+            ],
+            "source": "real Feishu r2505 new-copy scene probe (new copy only; originals untouched)"
+          },
+          "legacy_v2_probe_superseded": {
+            "reason": "legacy /sheets/v2/style has no wrap field; hAlign/vAlign 2 means right/bottom, not center. Old wrap=2/hAlign=2/vAlign=2 payload returned code0 but screenshot showed clipped right/bottom aligned text. Real readback now uses sheet_ai."
+          },
+          "style_measure_source": "r2505 screenshot + original template xlsx baseline + sheet_ai real style readback (2026-12-23)"
+        },
+        "capacity": {
+          "activity_columns_max": 99,
+          "data_rows_max": 200,
+          "basis": "活动编码规范01-99；数据行容量取模板网格实测200"
+        },
+        "readback_boundary": "real style/size readback via sheet_ai get_cell_ranges(include_styles) + get_sheet_structure; writer verifies every cell style, border, column width and row height; font render fallback warning is recorded; screenshot/export visual check still required before user handoff"
+      }
     }
   },
   "support": {
@@ -867,7 +874,7 @@
           "拟制/修订日期",
           "拟制/修订说明"
         ],
-        "header_status": "conflict_needs_confirmation",
+        "header_status": "resolved_blank_template_row1_5cols",
         "header_confirmed_against_xlsx": false,
         "header_raw_xlsx_row1": [
           "文件版本说明",
@@ -881,7 +888,7 @@
           "1、BI清单",
           "拟制/修订责任人",
           "拟制/修订日期",
-          "依据人才调配制度要求与质量意见报告拟制，含待确认事项；最终以业务定稿为准。"
+          "依据相关管理制度要求与质量意见报告拟制，含待确认事项；最终以业务定稿为准。"
         ],
         "columns": [
           {
@@ -922,14 +929,16 @@
             "width_xlsx_chars": 60.0,
             "header": "拟制/修订说明",
             "xlsx_row1": null,
-            "xlsx_row2": "依据人才调配制度要求与质量意见报告拟制，含待确认事项；最终以业务定稿为准。"
+            "xlsx_row2": "依据相关管理制度要求与质量意见报告拟制，含待确认事项；最终以业务定稿为准。"
           }
         ],
         "sheet": "文件说明",
         "max_row_xlsx": 5,
         "max_column_xlsx": 5,
         "freeze_panes_xlsx": null,
-        "merged_ranges_xlsx": [],
+        "merged_ranges_xlsx": [
+          "A2:A4"
+        ],
         "declared_column_widths_xlsx_chars": {
           "A": 22.0,
           "B": 26.0,
@@ -938,7 +947,12 @@
           "E": 60.0,
           "G": 33.7465
         },
-        "data_validations_xlsx": [],
+        "data_validations_xlsx": [
+          {
+            "type": "date",
+            "range": "D2:D4"
+          }
+        ],
         "sample_rows_in_asset": null,
         "online_schema_reference": {
           "pointer": "research/employee/capture/schema_capture.json#support.tabs[0]",
@@ -981,11 +995,12 @@
         "target_format": {
           "rules_ref": [
             "R-SHEET-002",
+            "R-SHEET-007",
             "UAT-R05",
             "R-TPL-006",
             "R-TPL-005"
           ],
-          "data_rule": "仅按模板格式填写；E列目标宽=2×模板基线(60.0→120.0)，wrap=true（不靠硬回车）",
+          "data_rule": "仅按模板格式填写；E列目标宽=2×模板基线(60.0→120.0)，wrap=true（不靠硬回车）；拟制/修订责任人C2:C4=当前用户飞书账号显示名（三行同一真实责任人；禁用户/流程专家/助手/AI/系统/机器人名/昵称/空占位；无法解析阻断/NeedsReview）",
           "target_changes": {
             "E": {
               "baseline_xlsx_chars": 60.0,
@@ -1000,7 +1015,8 @@
         "comparison_gaps": [
           "GAP-TPL-03",
           "GAP-TPL-05"
-        ]
+        ],
+        "blank_template_note": "数据区空白；只保留标题/列头/格式/宽度/合并/DV/冻结"
       },
       {
         "name": "1、BI清单",
@@ -1057,14 +1073,14 @@
           {
             "letter": "C",
             "index": 3,
-            "width_xlsx_chars": 4.5634,
+            "width_xlsx_chars": 9.12,
             "header": "BI页面名称",
             "raw_header_xlsx_row1": "BI页面名称"
           },
           {
             "letter": "D",
             "index": 4,
-            "width_xlsx_chars": 5.2394,
+            "width_xlsx_chars": 10.48,
             "header": "属性字段分类",
             "raw_header_xlsx_row1": "属性字段分类"
           },
@@ -1078,7 +1094,7 @@
           {
             "letter": "F",
             "index": 6,
-            "width_xlsx_chars": 24.9577,
+            "width_xlsx_chars": 74.88,
             "header": "属性字段说明",
             "raw_header_xlsx_row1": "属性字段说明"
           },
@@ -1136,24 +1152,14 @@
         "max_row_xlsx": 31,
         "max_column_xlsx": 13,
         "freeze_panes_xlsx": null,
-        "merged_ranges_xlsx": [
-          "B18:B19",
-          "B21:B24",
-          "B25:B26",
-          "B27:B29",
-          "B2:B16",
-          "B30:B31",
-          "C22:C24",
-          "C28:C29",
-          "C3:C16"
-        ],
+        "merged_ranges_xlsx": [],
         "declared_column_widths_xlsx_chars": {
           "A": 3.662,
           "B": 8.7324,
-          "C": 4.5634,
-          "D": 5.2394,
+          "C": 9.12,
+          "D": 10.48,
           "E": 23.0423,
-          "F": 24.9577,
+          "F": 74.88,
           "G": 6.4789,
           "H": 6.4038,
           "I": 9.1831,
@@ -1197,7 +1203,7 @@
           {
             "type": "list",
             "formula1": "\"新增,引用\"",
-            "sqref": "K2:K76 L2:L32",
+            "sqref": "K2:K76 L2:L76",
             "options": [
               "新增",
               "引用"
@@ -1409,15 +1415,24 @@
             "R-SHEET-004",
             "R-TPL-005"
           ],
-          "data_rule": "L5活动按FlowModel活动顺序排列；同活动/同BI页面的字段连续；序号按1..N重编连续；删除全部空白行（含尾部模板空行）；保留既有合并组；表头/列数/DV继承模板",
+          "data_rule": "L5活动按FlowModel活动顺序排列；同活动/同BI页面的字段连续；序号按1..N重编连续；删除全部空白行（含尾部模板空行）；保留既有合并组；表头/列数/DV继承模板；BI页签列宽按模板：C列×2=9.12、D列×2=10.48、F列×3=74.88（xlsx字符宽），BI数据单元格自动折行wrap=true且行高随内容自适应；K、L两列均使用模板下拉“新增,引用”并覆盖全部数据行；全部模板下拉列的每个数据行实际值必须∈模板允许options（非法值fail-closed，不自动改写）；按L5顺序与输入输出表证单书设计字段：分类/名称/说明/格式/可编辑/编辑方式（下拉须合法非空选项）/必填/新增引用/来源实质完整，备注无内容可空",
           "target_changes": {
             "row_order": "FlowModel活动顺序（动态）",
             "renumber_sequence": "1..N",
             "delete_blank_rows": true,
-            "preserve_existing_merge_groups": true
+            "preserve_existing_merge_groups": true,
+            "C_width_xlsx_chars": 9.12,
+            "C_multiplier": 2.0,
+            "D_width_xlsx_chars": 10.48,
+            "D_multiplier": 2.0,
+            "F_width_xlsx_chars": 74.88,
+            "F_multiplier": 3.0,
+            "data_wrap": true,
+            "dv_value_compliance": "all_template_dropdown_columns"
           }
         },
-        "comparison_gaps": []
+        "comparison_gaps": [],
+        "blank_template_note": "数据区空白；只保留标题/列头/格式/宽度/合并/DV/冻结"
       },
       {
         "name": "2、L6清单",
@@ -1704,21 +1719,24 @@
             "R-SHEET-005",
             "R-TPL-005"
           ],
-          "data_rule": "C列业务场景按L5活动/相同业务场景纵向合并（不破坏A/B既有合并）；删除空白行；责任/知会角色须在角色表；现状问题描述/流程设计建议/备注无内容留空",
+          "data_rule": "每个L5至少1条L6且可多条；L6编号为两位L5编号-两位顺序号（如01-01）组内从01起连续、唯一、不得照抄L5；同一L5组多行时A/B/C三列按 L5 分组合并（纵向合并、仅首行留值），单行组不合并，D–N不合并；删除空白行；表头+全部数据行补齐完整细边框线（与BI模板一致）；H列“知会规则”等所有模板下拉列的每个数据行实际值必须∈模板允许options（非法值fail-closed，不自动改写）；责任/知会角色须在角色表且L6责任角色在对应活动角色内；现状问题描述/流程设计建议/备注无内容留空不硬凑",
           "target_changes": {
-            "C_merge": "按L5活动/相同业务场景分组纵向合并",
+            "C_merge": "同一L5组多行时A/B/C三列按 L5 分组合并（纵向合并、仅首行留值）；单行组不合并；D–N不合并（C列不得跨不同业务场景合并掩盖）",
             "delete_blank_rows": true,
             "preserve_existing_A_B_merges": true,
             "empty_fields": [
               "现状问题描述",
               "流程设计建议",
               "备注"
-            ]
+            ],
+            "full_thin_borders": "header+all data rows",
+            "dv_value_compliance": "all_template_dropdown_columns"
           }
         },
         "comparison_gaps": [
           "GAP-TPL-04"
-        ]
+        ],
+        "blank_template_note": "数据区空白；只保留标题/列头/格式/宽度/合并/DV/冻结"
       },
       {
         "name": "3、业务规则",
@@ -1851,17 +1869,19 @@
           "rules_ref": [
             "UAT-R08",
             "R-SHEET-003",
+            "R-SHEET-006",
             "R-TPL-005",
             "R-TPL-006"
           ],
-          "data_rule": "锁定首行（frozen_row_count=1）；C列宽=B列宽；E列宽=2×模板基线且wrap；删除空白行；表头/列数(6)/DV继承模板",
+          "data_rule": "锁定首行（frozen_row_count=1）；C列宽=B列宽；E列宽=2×模板基线且wrap；删除空白行；6列表头与DV继承模板；表头+全部数据行补齐完整细边框线（与BI模板一致）；所有模板下拉列的数据行实际值必须∈模板允许options；每条规则基于制度+L5+KCP+L6提炼稳定明确逻辑：名称/描述非空非占位、所属L5/L6引用有效且归属匹配、适用活动非空有效、描述为条件→判断→动作或明确公式/阈值/控制约束（不复述流程步骤/口号/不照抄L5）、是否IT实现取是/否",
           "target_changes": {
             "freeze_first_row": true,
             "C_width_equals_B": true,
             "E_width_target_xlsx_chars": 103.5492,
             "E_wrap": true,
             "delete_blank_rows": true,
-            "C_width_target_xlsx_chars": 15.493
+            "C_width_target_xlsx_chars": 15.493,
+            "full_thin_borders": "header+all data rows"
           },
           "derived_from_baseline": {
             "B_xlsx_chars": 15.493,
@@ -1869,7 +1889,8 @@
             "E_multiplier": 2.0
           }
         },
-        "comparison_gaps": []
+        "comparison_gaps": [],
+        "blank_template_note": "数据区空白；只保留标题/列头/格式/宽度/合并/DV/冻结"
       }
     ]
   },
@@ -1942,11 +1963,12 @@
       "id": "FC-09",
       "rule_ids": [
         "R-SHEET-002",
+        "R-SHEET-007",
         "UAT-R05",
         "R-TPL-006"
       ],
       "scope": "支撑表「文件说明」",
-      "constraint": "E列宽=2×模板实测基线60.0→120.0且自动折行wrap=true；B列列出全部页签名；责任人/日期/修订说明按R-SHEET-002。",
+      "constraint": "E列宽=2×模板实测基线60.0→120.0且自动折行wrap=true；B列列出全部页签名；拟制/修订责任人C2:C4=当前用户飞书账号显示名（三行同一真实责任人；禁用户/流程专家/助手/AI/系统/机器人应用名/昵称/空占位；无法解析阻断/NeedsReview）；日期/修订说明按R-SHEET-002/R-SHEET-007。",
       "baseline_measured": {
         "E": 60.0
       },
@@ -1964,7 +1986,7 @@
         "R-TPL-005"
       ],
       "scope": "支撑表「1、BI清单」",
-      "constraint": "L5活动按FlowModel活动顺序；同活动/页面字段连续；序号1..N连续；删除全部空白行；保留既有合并组；表头/DV继承模板。"
+      "constraint": "L5活动按FlowModel活动顺序；同活动/页面字段连续；序号1..N连续；删除全部空白行；保留既有合并组；表头/列宽/DV/样式继承模板：C列×2=9.12、D列×2=10.48、F列×3=74.88、BI数据wrap自动折行；K/L列下拉“新增,引用”覆盖全部数据行；所有模板下拉列数据行值必须∈模板options（非法fail-closed不改写业务值）；按L5顺序与输入输出表证单书设计字段：分类/名称/说明/格式/可编辑/编辑方式（下拉须合法非空选项）/必填/新增引用/来源实质完整非占位，备注无内容可空。"
     },
     {
       "id": "FC-11",
@@ -1975,18 +1997,19 @@
         "R-TPL-005"
       ],
       "scope": "支撑表「2、L6清单」",
-      "constraint": "C列业务场景按L5/相同业务场景纵向合并，不破坏A/B既有合并；删除空白行；责任/知会角色合法；现状问题描述/流程设计建议/备注无内容留空；表头/DV继承模板。"
+      "constraint": "每个L5至少1条L6且可多条；L6编号为两位L5编号-两位顺序号（如01-01）组内从01起连续、唯一、不得照抄L5；同一L5组多行时A/B/C三列按 L5 分组合并（纵向合并、仅首行留值），单行组不合并，D–N不合并；删除空白行；表头+全部数据行补齐完整细边框线；所有模板下拉列（含H知会规则）数据行实际值必须∈模板options（非法fail-closed）；责任/知会角色合法且L6责任角色属对应活动角色；现状问题描述/流程设计建议/备注无内容留空不硬凑；表头/样式/DV继承模板。"
     },
     {
       "id": "FC-12",
       "rule_ids": [
         "UAT-R08",
         "R-SHEET-003",
+        "R-SHEET-006",
         "R-TPL-005",
         "R-TPL-006"
       ],
       "scope": "支撑表「3、业务规则」",
-      "constraint": "锁定首行（frozen_row_count=1）；C列宽=B列宽（实测基线15.4930）；E列宽=2×实测基线51.7746→103.5492且wrap=true；删除空白行；6列表头与DV继承模板。",
+      "constraint": "锁定首行（frozen_row_count=1）；C列宽=B列宽（实测基线15.4930）；E列宽=2×实测基线51.7746→103.5492且wrap=true；删除空白行；6列表头/DV/样式继承模板，表头+全部数据行补齐完整细边框线；所有模板下拉列数据行值∈模板options；规则名称/描述非空非占位、所属L5/L6引用有效且归属匹配、适用活动非空有效、描述为条件→判断→动作或明确公式/阈值/控制约束（不复述流程步骤/口号/不照抄L5）、是否IT实现取是/否。",
       "baseline_measured": {
         "B": 15.493,
         "E": 51.7746
@@ -2014,7 +2037,7 @@
         "R-SCENE-005"
       ],
       "scope": "场景清单",
-      "constraint": "场景表无空白行/空白列；活动列头为「编号 活动名称」；场景MECE按严格活动集合；在线表样式/合并/列宽/取消冻结等按R-SCENE-005与模板捕获（在线布局见GAP-TPL-06）。"
+      "constraint": "场景表无空白行/空白列；活动列头为「编号 活动名称」；场景MECE按严格活动集合；调用编排✔每活动格独立居中、禁止跨列合并/仅锚点留值；仅同列相邻同内容文本可纵向合并（表头分组/元信息/模板结构合并按模板保留）；自动换行/行高列宽/边框/样式等版式不回退（在线布局见GAP-TPL-06）。"
     }
   ],
   "legacy_alias": {
@@ -2040,38 +2063,44 @@
     {
       "id": "GAP-TPL-03",
       "target": "support.tabs[文件说明].header",
-      "status": "conflict_needs_confirmation",
-      "detail": "流程支撑文件.xlsx的「文件说明」row1仅A1=文件版本说明；row2 A2=归属L4名称,C2=拟制/修订责任人,D2=拟制/修订日期，但B2=「1、BI清单」、E2为修订说明样例句，并非规范表头；在线schema_capture表头为[归属L4名称,流程支撑文件名称,拟制/修订责任人,拟制/修订日期,拟制/修订说明]。契约以在线捕获表头作规范列名参考，同时保留xlsx原始值；真实空白模板表头待确认，不伪造。"
+      "status": "resolved_by_incident_0633_blank_template_design",
+      "detail": "流程支撑文件.xlsx的「文件说明」row1仅A1=文件版本说明；row2 A2=归属L4名称,C2=拟制/修订责任人,D2=拟制/修订日期，但B2=「1、BI清单」、E2为修订说明样例句，并非规范表头；在线schema_capture表头为[归属L4名称,流程支撑文件名称,拟制/修订责任人,拟制/修订日期,拟制/修订说明]。契约以在线捕获表头作规范列名参考，同时保留xlsx原始值；真实空白模板表头待确认，不伪造。",
+      "resolution": "空白模板row1五列/旧数据合并清理/场景仅meta4+scene_sheet_online实测原型/容量99-200与真实写回执+导出目视边界；模板必须空白，旧表述废止"
     },
     {
       "id": "GAP-TPL-04",
       "target": "support.tabs[2、L6清单].merged_ranges",
-      "status": "conflict_needs_confirmation",
-      "detail": "模板xlsx的L6页签merged_ranges=[]；在线schema_capture参考显示data_area合并（A/B按L5、C按业务场景）。无法离线判定是模板原件另有合并还是在线副本格式化新增；契约同时记录两来源，不合并/不臆造。"
+      "status": "resolved_by_incident_0633_blank_template_design",
+      "detail": "模板xlsx的L6页签merged_ranges=[]；在线schema_capture参考显示data_area合并（A/B按L5、C按业务场景）。无法离线判定是模板原件另有合并还是在线副本格式化新增；契约同时记录两来源，不合并/不臆造。",
+      "resolution": "空白模板row1五列/旧数据合并清理/场景仅meta4+scene_sheet_online实测原型/容量99-200与真实写回执+导出目视边界；模板必须空白，旧表述废止"
     },
     {
       "id": "GAP-TPL-05",
       "target": "support.tabs[文件说明].data_validations",
-      "status": "conflict_needs_confirmation",
-      "detail": "模板xlsx的「文件说明」页签data_validations=[]；在线schema_capture参考显示D2:D4为date类型DV。DV来源差异待确认；契约记录xlsx实测为空，不伪造DV。"
+      "status": "resolved_by_incident_0633_blank_template_design",
+      "detail": "模板xlsx的「文件说明」页签data_validations=[]；在线schema_capture参考显示D2:D4为date类型DV。DV来源差异待确认；契约记录xlsx实测为空，不伪造DV。",
+      "resolution": "空白模板row1五列/旧数据合并清理/场景仅meta4+scene_sheet_online实测原型/容量99-200与真实写回执+导出目视边界；模板必须空白，旧表述废止"
     },
     {
       "id": "GAP-TPL-06",
       "target": "document.scene_sheet_from_document_xlsx",
-      "status": "online_gap",
-      "detail": "research schema_capture只覆盖支撑表4页签与文档4张表，未覆盖在线场景清单表；离线xlsx场景页签结构/列宽已记录，在线场景表布局/列宽/DV/样式契约缺失，标gap。"
+      "status": "resolved_by_incident_0633_blank_template_design",
+      "detail": "research schema_capture只覆盖支撑表4页签与文档4张表，未覆盖在线场景清单表；离线xlsx场景页签结构/列宽已记录，在线场景表布局/列宽/DV/样式契约缺失，标gap。",
+      "resolution": "空白模板row1五列/旧数据合并清理/场景仅meta4+scene_sheet_online实测原型/容量99-200与真实写回执+导出目视边界；模板必须空白，旧表述废止"
     },
     {
       "id": "GAP-TPL-07",
       "target": "support.tabs[*].cell_styles",
-      "status": "partial_unknown",
-      "detail": "本契约只冻结页签/表头/列宽/合并/DV/冻结等可从xlsx与研究捕获读取的结构；完整单元格样式（字体/字号/底色/边框/行高/折行逐格）未穷尽提取，运行时以SchemaGuard在线回读与模板副本为准；未写任何未实测的样式常量。"
+      "status": "resolved_by_incident_0633_blank_template_design",
+      "detail": "本契约只冻结页签/表头/列宽/合并/DV/冻结等可从xlsx与研究捕获读取的结构；完整单元格样式（字体/字号/底色/边框/行高/折行逐格）未穷尽提取，运行时以SchemaGuard在线回读与模板副本为准；未写任何未实测的样式常量。",
+      "resolution": "空白模板row1五列/旧数据合并清理/场景仅meta4+scene_sheet_online实测原型/容量99-200与真实写回执+导出目视边界；模板必须空白，旧表述废止"
     },
     {
       "id": "GAP-TPL-08",
       "target": "template sample content",
-      "status": "non_normative_sample",
-      "detail": "流程文件模版.xlsx/流程支撑文件.xlsx与flow-template.md包含样板业务内容（如员工调动/荣誉表彰示例），仅作为格式结构来源，不是规范规则或业务事实；模板是否应为空白版待确认。"
+      "status": "resolved_by_incident_0633_blank_template_design",
+      "detail": "流程文件模版.xlsx/流程支撑文件.xlsx与flow-template.md均为空白模板结构（仅章节/标题/表头/格式/DV/合并/冻结等），不含具体业务内容或样板业务数据；模板仅作为格式结构来源，不是规范规则或业务事实。",
+      "resolution": "空白模板row1五列/旧数据合并清理/场景仅meta4+scene_sheet_online实测原型/容量99-200与真实写回执+导出目视边界；模板必须空白，旧表述废止"
     },
     {
       "id": "GAP-TPL-09",

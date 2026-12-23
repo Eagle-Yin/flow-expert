@@ -24,6 +24,8 @@
  · 跳入圆不参与路由（它是标注），跳出圆紧贴来源六边形右缘，连线是一条短直段。
 """
 
+from fa_common import flow_columns
+
 EPS = 0.6
 
 TOPY_OFF = 24          # 顶部走廊在泳道带上沿之上 24px
@@ -38,10 +40,11 @@ def _paths_from_order(members, chans):
 
 
 def _solve_gap(members, gap_lo, gap_hi, lo=None, hi=None):
-    """一条走线带只用一条竖直通道：同带所有线在此重合。
+    """Assign vertical channels within one routing band.
 
-    这样带内任何水平段的终点都恰好落在通道 x 上（T 形汇入，不算交叉），
-    竖直段彼此重合（允许），因此带内零交叉是可证构造，不依赖搜索。
+    SPEC §12-2 / A34: one channel per distinct target in the band; lines into
+    the same target share a channel; the lower source takes the left channel.
+    Long-haul ``#up/#dn`` risers keep the legacy shared-channel behaviour.
     """
     if not members:
         return {}
@@ -49,8 +52,22 @@ def _solve_gap(members, gap_lo, gap_hi, lo=None, hi=None):
     b = gap_hi - 62.0 if hi is None else min(gap_hi - 8.0, hi)
     if b <= a:
         a, b = gap_lo + 12.0, gap_hi - 14.0
-    x = (a + b) / 2.0
-    return {m[0]: x for m in members}
+    if any(m[0].endswith(("#up", "#dn")) for m in members):
+        x = (a + b) / 2.0
+        return {m[0]: x for m in members}
+    groups: dict[str, list[tuple[str, float, float]]] = {}
+    for m in members:
+        tgt = m[0].split("->", 1)[1] if "->" in m[0] else m[0]
+        groups.setdefault(tgt, []).append(m)
+    ordered = sorted(groups.items(),
+                     key=lambda kv: (-max(float(m[1]) for m in kv[1]), kv[0]))
+    n = len(ordered)
+    out: dict[str, float] = {}
+    for i, (_tgt, ms) in enumerate(ordered):
+        x = (a + b) / 2.0 if n == 1 else a + (b - a) * (i + 0.5) / n
+        for m in ms:
+            out[m[0]] = x
+    return out
 
 
 
@@ -83,20 +100,43 @@ class RouteCtx:
         self.entry_targets = set()
         self.entry_by_target = {}
         self.multi_jump = False
+        self.cols = None
 
 
 def col(ctx, nid):
     """节点所在列号。"""
+    cols = getattr(ctx, "cols", None)
+    if cols:
+        for i, c in enumerate(cols):
+            if nid in c["members"]:
+                return i
+        b = ctx.pos_ref.get(nid)
+        if b is not None:
+            cx = b["x"] + b.get("w", 0) / 2.0
+            for i, c in enumerate(cols):
+                if c["x0"] - 0.5 <= cx <= c["x1"] + 0.5:
+                    return i
+            return min(range(len(cols)),
+                       key=lambda i: abs(cx - (cols[i]["x0"] + cols[i]["x1"]) / 2.0))
     return int(round((ctx.pos_ref[nid]["x"] - ctx.x0) / ctx.pitch))
 
 
 def gap_lo(ctx, k):
     """第 k 列的通道左界。"""
+    cols = getattr(ctx, "cols", None)
+    if cols and 0 <= k < len(cols):
+        return cols[k]["x1"]
     return ctx.x0 + k * ctx.pitch + ctx.colw
 
 
 def gap_hi(ctx, k):
     """第 k 列的通道右界。"""
+    cols = getattr(ctx, "cols", None)
+    if cols:
+        if 0 <= k + 1 < len(cols):
+            return cols[k + 1]["x0"]
+        if 0 <= k < len(cols):
+            return cols[k]["x1"] + ctx.pitch
     return ctx.x0 + (k + 1) * ctx.pitch
 
 
@@ -115,7 +155,33 @@ def stage_jump_edges(ctx, loop_edges, pos):
 
 
 
-def stage_collect(ctx, col, edges, pos):
+def _band2_ok(kf, kt, f, t, pos, nodes):
+    """A forward edge spanning two sub-columns (uniform activity pitch) can use
+    the ordinary in-band route when no node box sits between the source and
+    target on the source/target centre rows or across the vertical transit."""
+    A, B = pos[f], pos[t]
+    sx = A["x"] + A["w"]
+    tx = B["x"]
+    sy = A["y"] + A["h"] / 2.0
+    ty = B["y"] + B["h"] / 2.0
+    if tx <= sx + 1.0:
+        return False
+    ylo, yhi = min(sy, ty), max(sy, ty)
+    for nid, b in pos.items():
+        if nid in (f, t) or nid.startswith(f + "_") or nid.startswith(t + "_"):
+            continue
+        bx0, bx1 = b["x"], b["x"] + b["w"]
+        if bx1 <= sx + 0.5 or bx0 >= tx - 0.5:
+            continue
+        by0, by1 = b["y"], b["y"] + b["h"]
+        if by0 - 2.0 < sy < by1 + 2.0 or by0 - 2.0 < ty < by1 + 2.0:
+            return False
+        if bx0 < min(tx, sx + 320.0) and by0 - 2.0 < yhi and by1 + 2.0 > ylo:
+            return False
+    return True
+
+
+def stage_collect(ctx, col, edges, pos, nodes=None):
     """收集每条走线带的成员。"""
     # ── 2) 收集每条走线带的成员
     ctx.mem = {}          # k -> [(key, sy, ty)]
@@ -135,7 +201,9 @@ def stage_collect(ctx, col, edges, pos):
         ty = _ep[1] if _ep else (pos[t]["y"] + pos[t]["h"] / 2.0)
         if pos[f]["y"] < ctx.lane_y0:
             continue
-        if kt - kf == 1:
+        _adj = (kt - kf == 1) or (kt - kf == 2 and nodes is not None
+                                  and _band2_ok(kf, kt, f, t, pos, nodes))
+        if _adj:
             ctx.mem.setdefault(kf, []).append((key, sy, ty))
         else:
             ctx.long_haul.append((key, kf, kt, sy, ty))

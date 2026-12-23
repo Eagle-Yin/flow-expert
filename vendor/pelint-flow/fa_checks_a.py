@@ -8,7 +8,7 @@ import os
 
 from fa_common import (
     EPS, FORBID, bbox_hit, circles, io_degree, need_offset, segs, _xcross,
-    _inbox
+    _inbox, flow_columns
 )
 
 
@@ -24,11 +24,32 @@ def check_canvas(ctx):
     outdir = ctx["outdir"]
 
     # A01 全部在画布内、不压泳道表头
+    def _is_start(k):
+        v = nodes.get(k, {})
+        return (v.get("type") == "term"
+                and (k == "S" or str(v.get("label") or "").startswith("开始")))
+
     out = [k for k, b in pos.items()
            if (b["x"] < geo["lane_x0"] + geo["rolew"] - 1 and nodes.get(k, {}).get("type") != "ext"
-               and not nodes.get(k, {}).get("band")) or
+               and not nodes.get(k, {}).get("band") and not _is_start(k)) or
            b["y"] < 0 or b["x"] + b["w"] > W - 4 or b["y"] + b["h"] > H - 4]
-    rec("A01 画布越界/压表头", not out, "越界 %d %s" % (len(out), out[:5]))
+    # 细化规范 N-LAYOUT-01（2026-12-23 用户实测牛皮癣根治）：
+    # 开始标识必须与左侧角色列右边缘对齐（右缘 = lane_x0 + rolew，通用任意列宽），
+    # 防止 S 以默认顶栏六边形 x 居中后、接口六边形右移/S 留在原位的漂移复发。
+    bad_start = []
+    if ctx.get("round17"):
+        role_right = float(geo.get("lane_x0", 0.0)) + float(geo.get("rolew", 0.0))
+        for k, v in nodes.items():
+            if v.get("type") != "term" or k not in pos:
+                continue
+            lab = str(v.get("label") or "")
+            if k == "S" or lab.startswith("开始"):
+                b = pos[k]
+                if abs((b["x"] + b["w"]) - role_right) > 1.5:
+                    bad_start.append((k, round(b["x"] + b["w"], 1), round(role_right, 1)))
+    rec("A01 画布越界/压表头", not out and not bad_start,
+        "越界 %d %s；N-LAYOUT-01 开始右缘对齐角色列右缘 违规 %d %s"
+        % (len(out), out[:5], len(bad_start), bad_start[:4]))
 
     # A02 同列对齐：同行 cy 一致、同列 x/w 一致
     byx = {}
@@ -44,11 +65,26 @@ def check_canvas(ctx):
     rec("A02 同列 x/w、同行 cy", same_xw == 0, "列 %d 组、cy %d 组、不一致 %d" % (len(byx), len(bycy), same_xw))
 
     # A03 列距恒定
-    xs = sorted(set(round(pos[k]["x"]) for k in pos if nodes.get(k, {}).get("type") == "act"))
-    gaps = [xs[i + 1] - xs[i] for i in range(len(xs) - 1)]
-    base = geo["pitch"]
-    bad = [g for g in gaps if g % base != 0]
-    rec("A03 列距为节距整数倍", not bad, "列 %d、节距 %d、异常 %s" % (len(xs), base, bad))
+    # 细化规范 N-LAYOUT-02（2026-12-23 17:13 用户最新反馈）：
+    # 横向相邻要素列的外缘净距固定 = 活动方框宽度的一半（COLW/2 = 95px）。
+    # 要素列由 act/hex/term/gate/AND/downstream ext 等按水平跨度聚合，列宽取
+    # 列内最宽元素；锁定标注 FROM/TO/doc 与右对齐到活动的上游接口 ext 不单列。
+    if ctx.get("round17"):
+        cols = flow_columns(pos, nodes)
+        want = float(geo["colw"]) / 2.0
+        cgaps = [round(cols[i + 1]["x0"] - cols[i]["x1"], 3)
+                 for i in range(len(cols) - 1)]
+        bad_norm = [g for g in cgaps if abs(g - want) > 1.0]
+        rec("A03 列距为节距整数倍", not bad_norm,
+            "N-LAYOUT-02 相邻要素列外缘间距 期望 %.1f 实测 %s 异常 %s；列数 %d 列宽 %s"
+            % (want, cgaps, bad_norm, len(cols), [c["w"] for c in cols]))
+    else:
+        xs = sorted(set(round(pos[k]["x"]) for k in pos if nodes.get(k, {}).get("type") == "act"))
+        gaps = [xs[i + 1] - xs[i] for i in range(len(xs) - 1)]
+        base = geo["pitch"]
+        bad = [g for g in gaps if g % base != 0]
+        rec("A03 列距为节距整数倍", not bad,
+            "列 %d、节距 %d、异常 %s" % (len(xs), base, bad))
 
     # A04 零左向段 / 主干零上行段
     left, up = [], []
@@ -233,18 +269,49 @@ def check_turn(ctx):
     #（强行共用会让靠右的源先向左走，产生左向段，违反 A04）
     by_t, dup = {}, []
     _colw = geo["colw"]
+    _cols = flow_columns(pos, nodes) if ctx.get("round17") else None
+    _cidx = ({m: i for i, c in enumerate(_cols) for m in c["members"]}
+             if _cols else None)
     for k, pts in routes.items():
         a, b = k.split("->")[:2]
         if len(pts) == 4 and a in pos:
-            by_t.setdefault((b, round(pos[a]["x"] / _colw)), set()).add(round(pts[1][0], 1))
+            if _cidx is not None:
+                _sc = _cidx.get(a, round(pos[a]["x"] / _colw))
+            else:
+                _sc = round(pos[a]["x"] / _colw)
+            by_t.setdefault((b, _sc), set()).add(round(pts[1][0], 1))
     mis = {t[0]: sorted(v) for t, v in by_t.items() if len(v) > 1}
     seen = set()
     for k in routes:
         if k in seen:
             dup.append(k)
         seen.add(k)
-    rec("A16 转折线对齐/零重复走线", not mis and not dup,
-        "同目标多转折线 %d %s、重复 %d" % (len(mis), list(mis.items())[:3], len(dup)))
+    # 细化规范 N-LAYOUT-03（2026-12-23 用户实测牛皮癣根治）：
+    # 同一活动/网关的多条流出线，其竖直转折段必须共用同一条 x（上下对齐），
+    # 覆盖所有多出线拓扑；同源共线/分叉不放松 A17（允许重合）与 A34（同源豁免）。
+    src_turn = {}
+    if ctx.get("round17"):
+        for k, pts in routes.items():
+            if len(pts) != 4:
+                continue
+            parts = k.split("->")
+            if len(parts) != 2:
+                continue
+            f0, t0 = parts
+            if f0 not in pos or t0 not in pos:
+                continue
+            if nodes.get(f0, {}).get("type") not in ("act", "and", "gate"):
+                continue
+            if not (abs(pts[0][1] - pts[1][1]) < 1e-6 and abs(pts[1][0] - pts[2][0]) < 1e-6
+                    and abs(pts[2][1] - pts[3][1]) < 1e-6):
+                continue
+            if abs(pts[0][1] - pts[3][1]) < 0.6:
+                continue
+            src_turn.setdefault(f0, set()).add(round(pts[1][0], 1))
+    mis_src = {f0: sorted(v) for f0, v in src_turn.items() if len(v) > 1}
+    rec("A16 转折线对齐/零重复走线", not mis and not dup and not mis_src,
+        "同目标多转折线 %d %s、重复 %d；N-LAYOUT-03 同源多出线竖直转折不齐 %d %s"
+        % (len(mis), list(mis.items())[:3], len(dup), len(mis_src), list(mis_src.items())[:4]))
 
     # ── V1.5 五条（兵哥 2026-11-17）────────────────────────────────
 

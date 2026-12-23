@@ -37,7 +37,6 @@ SOURCE_FILES = (
     "tests/flow_expert_core/_gateway_fixture.py",
     "tests/flow_expert_core/test_release_contract.py",
     "tests/test_portable_plugin_install.py",
-    "docs/flow-expert-development/PORTABILITY_BINDING_AUDIT_20261221.md",
 )
 # Product-owned model configuration / external-model modules and guides are
 # intentionally not part of the public product surface (ADR-0009). Keep them
@@ -50,6 +49,12 @@ EXCLUDED_PUBLIC_PATHS = frozenset({
     "tests/flow_expert_core/test_fallback_gateway.py",
     "tests/flow_expert_core/test_source_llm.py",
     "docs/flow-expert-development/RUNTIME_MODEL_CONFIG.md",
+    # Internal contamination-audit blacklist and optional organization SOD
+    # example are not part of the public product/runtime surface: their data
+    # intentionally names business examples/platforms to audit against.
+    "flow_expert_core/policies/open_platform_audit.json",
+    "flow_expert_core/policies/organizations/finance_sod_example.json",
+    "docs/flow-expert-development/PORTABILITY_BINDING_AUDIT_20261221.md",
 })
 PLACEHOLDER_LICENSE_TOKENS = ("copyright", "license", "mit license", "apache license")
 TEXT_EXTENSIONS = frozenset({

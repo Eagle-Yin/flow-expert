@@ -78,7 +78,7 @@ const STATE_JOB_ENV = {
   state_dir: { type: 'string', description: '作业/审计状态目录；省略使用产品默认 ~/.flow-expert/state 或 FLOW_EXPERT_STATE_DIR。' },
   job_id: { type: 'string', description: '可选固定作业 ID（字母/数字/._-）；用于 status 查询。' },
   env_file: { type: 'string', description: '可选飞书凭据 .env 路径；省略时读取显式 FLOW_EXPERT_ENV_FILE 或 ~/.flow-expert/.env。' },
-  timeout_ms: { type: 'integer', minimum: 1000, maximum: 900000, description: '可选 CLI 子进程超时毫秒，默认 180000；写模式更长。' },
+  timeout_ms: { type: 'integer', minimum: 1000, maximum: 900000, description: '可选 CLI 子进程超时毫秒；默认 author_or_update/sync_collaboration 900000，review 只读 180000、写 900000。长写作业不得被短默认超时中断。' },
 }
 
 const AUTHOR_PARAMS = {
@@ -452,7 +452,7 @@ export function apply(ctx) {
     parameters: AUTHOR_PARAMS,
     output: TEXT_JSON_OUTPUT,
     host: 'independent',
-    execute: async (args, exec) => runCli('author_or_update', args, 240000, exec),
+    execute: async (args, exec) => runCli('author_or_update', args, 900000, exec),
   }))
 
   ctx.effect(() => ctx.tools.register({
@@ -461,7 +461,7 @@ export function apply(ctx) {
     parameters: SYNC_PARAMS,
     output: TEXT_JSON_OUTPUT,
     host: 'independent',
-    execute: async (args, exec) => runCli('sync_collaboration', args, 240000, exec),
+    execute: async (args, exec) => runCli('sync_collaboration', args, 900000, exec),
   }))
 
   ctx.effect(() => ctx.tools.register({

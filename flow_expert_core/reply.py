@@ -31,6 +31,10 @@ DEFAULT_COMPLETED_TITLE = "新增／修改内容"
 DEFAULT_PENDING_TITLE = "需澄清／确认内容"
 DEFAULT_QA_TITLE = "质检情况"
 DEFAULT_MAX_CHARS = 200
+# A single static evaluation may legitimately exceed the legacy 200-char
+# paragraph budget when several chapters need improvement. It is never
+# truncated: the configured limit is an explicit fail-closed bound.
+DEFAULT_MAX_STATIC_EVALUATION_CHARS = 4000
 RATING_ORDER = ("高", "中", "低")
 _RATING_LABELS = {"高": "高风险", "中": "中风险", "低": "低风险"}
 
@@ -113,6 +117,7 @@ class ReplyPolicy:
     """Configurable reply shape and forbidden-word policy."""
 
     max_chars_per_section: int = DEFAULT_MAX_CHARS
+    max_static_evaluation_chars: int = DEFAULT_MAX_STATIC_EVALUATION_CHARS
     completed_title: str = DEFAULT_COMPLETED_TITLE
     pending_title: str = DEFAULT_PENDING_TITLE
     qa_title: str = DEFAULT_QA_TITLE
@@ -128,6 +133,8 @@ class ReplyPolicy:
     def __post_init__(self) -> None:
         if isinstance(self.max_chars_per_section, bool) or not isinstance(self.max_chars_per_section, int) or self.max_chars_per_section < 1:
             raise ReplyError("max_chars_per_section 必须为正整数")
+        if isinstance(self.max_static_evaluation_chars, bool) or not isinstance(self.max_static_evaluation_chars, int) or self.max_static_evaluation_chars < 1:
+            raise ReplyError("max_static_evaluation_chars 必须为正整数")
         titles = (self.completed_title, self.pending_title, self.qa_title)
         if any(not isinstance(t, str) or not t.strip() for t in titles):
             raise ReplyError("三段小标题必须为非空字符串")
@@ -429,6 +436,136 @@ def _rating_clause(rating_summary: Mapping[str, int], policy: ReplyPolicy) -> st
     return "其中" + "、".join(parts) if parts else ""
 
 
+def static_evaluation_qa(qa_facts: Mapping[str, Any]) -> dict[str, Any]:
+    """Adapt a stage ``qc_evaluation`` mapping into single-static-evaluation QA facts.
+
+    The returned object is complete input for ``ReplyBuilder`` (mode
+    ``static_evaluation``): one evaluation text, the rule-fact counts and the
+    issue chapters that must stay covered. It never calls a model or writes
+    comments.
+    """
+    data = dict(qa_facts or {})
+    if "evaluation" not in data and isinstance(data.get("qc_evaluation"), Mapping):
+        data = dict(data["qc_evaluation"])
+    sections = data.get("evaluation_sections")
+    chapters: list[str] = []
+    if isinstance(sections, Mapping):
+        for item in sections.get("chapters") or []:
+            if isinstance(item, Mapping) and str(item.get("chapter") or "").strip():
+                chapters.append(str(item["chapter"]).strip())
+    elif isinstance(sections, (list, tuple)):
+        for item in sections:
+            if isinstance(item, Mapping) and str(item.get("chapter") or "").strip():
+                chapters.append(str(item["chapter"]).strip())
+    active = data.get("active_count")
+    if not isinstance(active, int) or isinstance(active, bool):
+        active = data.get("authoritative_active_count", 0)
+    if not isinstance(active, int) or isinstance(active, bool):
+        active = 0
+    deferred = data.get("deferred_count", 0)
+    if not isinstance(deferred, int) or isinstance(deferred, bool):
+        deferred = 0
+    final_pass = data.get("final_quality_pass")
+    if not isinstance(final_pass, bool):
+        final_pass = bool(active == 0 and deferred == 0 and data.get("full_rules") is True)
+    return {
+        "mode": "static_evaluation",
+        "evaluation": str(data.get("evaluation") or ""),
+        "active_count": active,
+        "deferred_count": deferred,
+        "required_chapters": chapters,
+        "final_quality_pass": final_pass,
+        "stage": data.get("stage"),
+    }
+
+
+def _looks_like_static_evaluation(body: str) -> bool:
+    return bool(re.search(r"需改进|本阶段范围内符合要求|本次全量质检|符合规范要求|后续对象尚未校验", body))
+
+
+def _analyze_static_evaluation(data: Mapping[str, Any], policy: ReplyPolicy) -> tuple[list[ReplyIssue], dict[str, Any] | None]:
+    from .collaboration_quality import validate_static_evaluation
+
+    issues: list[ReplyIssue] = []
+    for bad_key in ("evaluations", "evaluation_list", "reviews", "comments"):
+        if data.get(bad_key):
+            issues.append(ReplyIssue("QA_MULTIPLE_EVALUATIONS",
+                                     f"仅允许一条静态总评，不接受 {bad_key} 多条评价/评论", section="qa"))
+    if issues:
+        return issues, None
+    evaluation = data.get("evaluation")
+    if not isinstance(evaluation, str) or not evaluation.strip():
+        return [ReplyIssue("QA_EVALUATION_MISSING", "静态总评缺少 evaluation 文本", section="qa")], None
+    body = evaluation.strip()
+    sections = data.get("evaluation_sections")
+    chapters: list[str] = []
+    if isinstance(sections, Mapping):
+        for item in sections.get("chapters") or []:
+            if isinstance(item, Mapping) and str(item.get("chapter") or "").strip():
+                chapters.append(str(item["chapter"]).strip())
+    elif isinstance(sections, (list, tuple)):
+        for item in sections:
+            if isinstance(item, Mapping) and str(item.get("chapter") or "").strip():
+                chapters.append(str(item["chapter"]).strip())
+    for item in data.get("required_chapters") or []:
+        if str(item or "").strip() and str(item).strip() not in chapters:
+            chapters.append(str(item).strip())
+
+    active = data.get("active_count")
+    if not isinstance(active, int) or isinstance(active, bool) or active < 0:
+        if "active_count" in data and data.get("active_count") is not None:
+            return [ReplyIssue("QA_FACT_INVALID", "qa.active_count 必须为非负整数", section="qa")], None
+        active = data.get("authoritative_active_count", 0)
+        if not isinstance(active, int) or isinstance(active, bool) or active < 0:
+            return [ReplyIssue("QA_FACT_INVALID", "qa.active_count 必须为非负整数", section="qa")], None
+    deferred = data.get("deferred_count", 0)
+    if deferred is None:
+        deferred = 0
+    if not isinstance(deferred, int) or isinstance(deferred, bool) or deferred < 0:
+        return [ReplyIssue("QA_FACT_INVALID", "qa.deferred_count 必须为非负整数", section="qa")], None
+    final_pass = data.get("final_quality_pass")
+    if final_pass is not None and not isinstance(final_pass, bool):
+        return [ReplyIssue("QA_FACT_INVALID", "qa.final_quality_pass 必须为布尔值", section="qa")], None
+    if final_pass is None:
+        stage = str(data.get("stage") or "").strip().lower().replace("stage", "")
+        if stage in ("1", "2"):
+            final_pass = False
+        elif stage == "3" or data.get("full_rules") is True or str(data.get("status") or "") in (
+                "final", "final_for_user_review", "finalized"):
+            final_pass = bool(active == 0 and deferred == 0)
+        else:
+            # Minimal facts without stage/final flag: counts still govern
+            # active/deferred claims; full-pass wording is allowed only when
+            # both counts are zero.
+            final_pass = bool(active == 0 and deferred == 0)
+    if active > 0 and final_pass:
+        return [ReplyIssue("QA_FACTS_INCONSISTENT",
+                           "active_count>0 时 final_quality_pass 不得为 True（规则结论不得被评价文字覆盖）", section="qa")], None
+    if deferred > 0 and final_pass:
+        return [ReplyIssue("QA_FACTS_INCONSISTENT",
+                           "deferred_count>0 时 final_quality_pass 不得为 True（deferred 不记为通过）", section="qa")], None
+
+    validation = validate_static_evaluation(
+        body, active_count=active, deferred_count=deferred,
+        required_chapters=chapters, final_quality_pass=final_pass,
+    )
+    for item in validation:
+        issues.append(ReplyIssue("QA_" + str(item.get("code") or "EVALUATION_INVALID"),
+                                 str(item.get("message") or "静态总评不合格"), section="qa"))
+    if issues:
+        return issues, None
+    info = {
+        "mode": "static_evaluation",
+        "body": body,
+        "evaluation": body,
+        "active_count": active,
+        "deferred_count": deferred,
+        "final_quality_pass": bool(final_pass),
+        "required_chapters": chapters,
+    }
+    return [], info
+
+
 def _analyze_qa(qa: Any, policy: ReplyPolicy) -> tuple[list[ReplyIssue], dict[str, Any] | None]:
     """Validate qa facts and deterministically render the QA paragraph from them."""
     if qa is None:
@@ -445,9 +582,19 @@ def _analyze_qa(qa: Any, policy: ReplyPolicy) -> tuple[list[ReplyIssue], dict[st
     if not isinstance(data, Mapping):
         return [ReplyIssue("QA_FACT_INVALID", "质检事实必须为对象", section="qa")], None
 
-    mode = data.get("mode") or ("format_self_check" if data.get("fallback") == "format_self_check" else "comments")
-    if mode not in ("comments", "format_self_check"):
+    if data.get("mode"):
+        mode = data.get("mode")
+    elif data.get("fallback") == "format_self_check":
+        mode = "format_self_check"
+    elif data.get("evaluation") and "total_chapters" not in data:
+        mode = "static_evaluation"
+    else:
+        mode = "comments"
+    if mode not in ("comments", "format_self_check", "static_evaluation"):
         return [ReplyIssue("QA_FACT_INVALID", f"未知质检模式：{mode}", section="qa")], None
+
+    if mode == "static_evaluation":
+        return _analyze_static_evaluation(data, policy)
 
     if mode == "format_self_check":
         fc = data.get("format_check")
@@ -861,12 +1008,17 @@ def _validate(text: str, facts: Any, policy: ReplyPolicy) -> list[ReplyIssue]:
         body = "\n".join(lines[1:]).strip()
         parsed[key] = (title, body)
         n = count_chars(body)
-        if n > policy.max_chars_per_section:
+        limit = policy.max_chars_per_section
+        if key == "qa":
+            static_qa = bool(norm is not None and norm.get("qa_info", {}).get("mode") == "static_evaluation")
+            if static_qa or (norm is None and _looks_like_static_evaluation(body)):
+                limit = policy.max_static_evaluation_chars
+        if n > limit:
             issues.append(ReplyIssue(
                 "SECTION_TOO_LONG",
-                f"段落「{title}」正文 {n} 字，超过上限 {policy.max_chars_per_section} 字",
+                f"段落「{title}」正文 {n} 字，超过上限 {limit} 字",
                 section=key,
-                detail={"chars": n, "limit": policy.max_chars_per_section},
+                detail={"chars": n, "limit": limit},
             ))
         issues.extend(_body_shape_issues(body, key))
 
@@ -922,6 +1074,16 @@ def _dedupe_issues(issues: list[ReplyIssue]) -> list[ReplyIssue]:
 
 def _check_qa_text(body: str, info: dict[str, Any], policy: ReplyPolicy) -> list[ReplyIssue]:
     issues: list[ReplyIssue] = []
+    if info.get("mode") == "static_evaluation":
+        from .collaboration_quality import validate_static_evaluation
+        for item in validate_static_evaluation(
+                body, active_count=info.get("active_count", 0),
+                deferred_count=info.get("deferred_count", 0),
+                required_chapters=info.get("required_chapters") or (),
+                final_quality_pass=info.get("final_quality_pass")):
+            issues.append(ReplyIssue("QA_" + str(item.get("code") or "EVALUATION_INVALID"),
+                                     str(item.get("message") or "静态总评不合格"), section="qa"))
+        return issues
     if info["mode"] == "format_self_check":
         if "格式自检" not in body:
             issues.append(ReplyIssue("QA_FACT_MISMATCH", "无批注回退时质检段必须明确说明为格式自检", section="qa"))

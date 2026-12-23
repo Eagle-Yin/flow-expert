@@ -4,7 +4,7 @@
 单列成模块，凑齐 600 行上限。
 """
 
-from fa_common import F, hex_ids, need_offset
+from fa_common import F, hex_ids, need_offset, flow_columns
 
 
 
@@ -55,6 +55,9 @@ def check_bend(ctx):
     # A33 折线最小化：折点数等于理论最小值（同高 0、异高 相邻列 2、异高 跨列 4）
     a33 = []
     colw_, pitch_ = geo["colw"], geo["pitch"]
+    _cols33 = flow_columns(pos, nodes) if ctx.get("round17") else None
+    _cidx33 = ({m: i for i, c in enumerate(_cols33) for m in c["members"]}
+               if _cols33 else None)
     for key, pts in routes.items():
         f, t = key.split("->")[:2]
         if f not in pos or t not in pos:
@@ -62,12 +65,16 @@ def check_bend(ctx):
         A, B = pos[f], pos[t]
         sy = A["y"] + A["h"] / 2.0
         ty = B["y"] + B["h"] / 2.0
-        kf = int(round((A["x"] - geo["x0"]) / pitch_))
-        kt = int(round((B["x"] - geo["x0"]) / pitch_))
+        if _cidx33 is not None:
+            kf = _cidx33.get(f)
+            kt = _cidx33.get(t)
+        else:
+            kf = int(round((A["x"] - geo["x0"]) / pitch_))
+            kt = int(round((B["x"] - geo["x0"]) / pitch_))
         bends = max(0, len(pts) - 2)
         if abs(sy - ty) < 1.0:
             need = 4 if need_offset(pos, A["x"] + A["w"], sy, B["x"], ty) > 0 else 0
-        elif abs(kt - kf) == 1:
+        elif kf is not None and kt is not None and abs(kt - kf) == 1:
             need = 2
         else:
             need = 4
@@ -316,6 +323,13 @@ def check_round17(ctx):
             continue
         if a not in pos or b not in pos:
             continue
+        # A shared event hex feeding N parallel downstream blocks is verified
+        # as one aligned, group-centred fanout by A36 (uniform row pitch,
+        # common left x, hex centred on the group, and horizontal gap <=160).
+        # A 1:1 centreline check per edge is geometrically impossible for N>1
+        # and would contradict A36/A20; keep A36's stricter group verification.
+        if nodes.get(a, {}).get("shared_fanout"):
+            continue
         hb, eb = pos[a], pos[b]
         gap = eb["x"] - (hb["x"] + hb["w"])
         cyd = abs((hb["y"] + hb["h"] / 2.0) - (eb["y"] + eb["h"] / 2.0))
@@ -465,6 +479,9 @@ def check_round17(ctx):
     rec("A61 UAT-R21 折角/交叉/长度综合最优", not a61, "非最优 %d %s" % (len(a61), a61[:4]))
     # A62 R22 事件/场景/终止紧跟来源活动下一列
     a62 = []
+    _cols62 = flow_columns(pos, nodes) if ctx.get("round17") else None
+    _cidx62 = ({m: i for i, c in enumerate(_cols62) for m in c["members"]}
+               if _cols62 else None)
     def _col_act(b):
         return int(round((b["x"] - x0) / pitch))
     for k, v in nodes.items():
@@ -481,11 +498,15 @@ def check_round17(ctx):
                  and nodes.get(e["f"], {}).get("type") == "act" and e["f"] in pos]
         if not preds:
             continue
-        src_col = min(_col_act(pos[p]) for p in preds) + 1
-        if typ == "term":
-            col = int(round((pos[k]["x"] - (colw - pos[k]["w"]) / 2.0 - x0) / pitch))
+        if _cidx62 is not None:
+            src_col = min(_cidx62.get(p, _col_act(pos[p])) for p in preds) + 1
+            col = _cidx62.get(k)
         else:
-            col = int(round((pos[k]["x"] - x0) / pitch))
+            src_col = min(_col_act(pos[p]) for p in preds) + 1
+            if typ == "term":
+                col = int(round((pos[k]["x"] - (colw - pos[k]["w"]) / 2.0 - x0) / pitch))
+            else:
+                col = int(round((pos[k]["x"] - x0) / pitch))
         if col != src_col:
             a62.append((k, col, src_col))
     rec("A62 UAT-R22 事件/终止紧跟来源活动下一列", not a62, "违规 %d %s" % (len(a62), a62[:4]))

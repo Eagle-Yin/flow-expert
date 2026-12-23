@@ -6,8 +6,8 @@
     "version": "v1.1",
     "derived_from": "flow_expert_core/standards/quality-standard.md（原规范原文保留，不静默改写）",
     "usage": "①写作时逐条引用 rule；②质检审查逐条判 evidence；③check=auto 的项由 packaging/quality_check.py 机算",
-    "updated_at": "2026-12-22T14:13:02+08:00",
-    "registry_note": "唯一机读规则注册表：rules保留原18条Q-*原义；canonical_rules登记规范/结构规则；rubric保存评分表机器配置；scope_overrides登记显式范围覆盖；diagram_rule_index只引用vendor/pelint-flow实际规则+版本/hash，不复制规则正文/算法。"
+    "updated_at": "2026-12-23T10:40:00+08:00",
+    "registry_note": "唯一机读规则注册表：rules保留原18条Q-*原义；canonical_rules登记规范/结构规则；rubric保存评分表机器配置；scope_overrides登记显式范围覆盖；diagram_rule_index只引用vendor/pelint-flow实际规则+版本/hash，不复制规则正文/算法。；2026-12-22扩展：登记R-NAMING-001/R-CODE-001/R-SCENE-004 canonical规则及flow_design_principles原则清单（只引用已有A规则或新单源checker，缺口如实标注gap，不另建平行规则库）。；2026-12-23 V3同步：登记R-SHEET-004/005/006/007、R-SCENE-005及R-QA-001..004；R-CONTENT-004/009补齐“每个KCP至少1个有效PPI关联（Q-SJ-12/Q-SJ-13缺口关闭）”；R-SHEET-007=文件说明owner（当前用户飞书账号显示名），BI=L6/BI/BR/场景语义与policies/guidance/SKILL同源；R-QA-001/002旧多章评论口径停止(superseded)，R-QA-003/004保留并适配单条静态总评。"
   },
   "dimensions": [
     {
@@ -340,16 +340,17 @@
     {
       "rule_id": "R-CONTENT-004",
       "old_ids": [],
-      "title": "KCP 控制要求格式统一、KCP-PPI-业务规则可追溯、按真实风险设置",
+      "title": "KCP 控制要求格式统一、每个 KCP 至少关联 1 个有效 PPI 且可追溯、按真实风险设置",
       "source": [
         "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-004",
         "flow_expert_core/invariants.py:421-475,504-519",
-        "flow_expert_core/rules.py:17"
+        "flow_expert_core/rules.py:17",
+        "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics"
       ],
-      "scope": "第2章 KCP表「质量与风险控制要求」列格式、KCP活动/责任角色引用、KCP↔PPI/业务规则双向追溯",
+      "scope": "第2章 KCP表「质量与风险控制要求」列格式、KCP活动/责任角色引用、每个KCP至少1个有效PPI关联与KCP↔PPI/业务规则双向追溯",
       "check_class": "AUTO",
       "owner": "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics（QualityGuard继承）",
-      "notes": "AUTO部分实现：控制要求非空/禁项目符号/统一编号或纯文本（编号与普通文本不混排）、KCP活动引用及名称一致、owner角色有效、KCP↔PPI双向且同活动；「按真实风险设置/控制要求具体可执行」属MODEL/MANUAL。本ID实际语义=KCP格式/可追溯，不是短链（短链正确ID=R-DOC-001/UAT-R01，误引见citation_corrections）。"
+      "notes": "AUTO已实现：控制要求非空/禁项目符号/统一编号或纯文本（编号与普通文本不混排）、KCP活动引用及名称一致、owner角色有效、每个KCP至少1个有效配套PPI（ppi_refs指向存在的PPI且PPI反向kcp_refs含本KCP，或ppi_support_text非空且明确命名存在PPI并双向关联；悬空/空白ppi_refs必红且不静默空；仅引用metric实体不替代PPI关联）；PPI↔KCP双向且同活动；「按真实风险设置/控制要求具体可执行」属MODEL/MANUAL。本ID实际语义=KCP格式/可追溯，不是短链（短链正确ID=R-DOC-001/UAT-R01，误引见citation_corrections）。"
     },
     {
       "rule_id": "R-CONTENT-005",
@@ -431,12 +432,13 @@
       "source": [
         "deliverables/flow-expert-development-20261218/02_功能规则配置设计_测试通过标准二.json#R-CONTENT-009",
         "flow_expert_core/invariants.py:421-547",
-        "flow_expert_core/rules.py:20"
+        "flow_expert_core/rules.py:20",
+        "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics"
       ],
       "scope": "第6章流程绩效指标（PPI/metrics）：字段完整性、责任角色有效、PPI↔metric同源投影、PPI↔KCP双向关联",
       "check_class": "AUTO",
       "owner": "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics",
-      "notes": "AUTO部分实现：PPI/metric名称/定义/目的/公式/目标等必填字段、责任角色在角色表且属于所属活动角色、PPI↔metric双向同源逐项一致、PPI↔KCP双向且同活动；「公式可复算/口径可执行」属MODEL/MANUAL；无PPI时KCP≥1 PPI未强制（Q-SJ-12/Q-SJ-13缺口）；指标数据来源/基线未强制。"
+      "notes": "AUTO已实现：PPI/metric名称/定义/目的/公式/目标等必填字段、责任角色在角色表且属于所属活动角色、PPI↔metric双向同源逐项一致、PPI↔KCP双向且同活动；每个KCP至少1个有效PPI关联已强制（ppi_refs可解析或ppi_support_text明确关联；无PPI时KCP≥1 PPI的历史缺口（Q-SJ-12/Q-SJ-13）已关闭并强制）；「公式可复算/口径可执行」属MODEL/MANUAL；指标数据来源已强制。"
     },
     {
       "rule_id": "R-COLLAB-004",
@@ -502,6 +504,175 @@
       "check_class": "AUTO",
       "owner": "diagram_service.render_source_flow_diagram（唯一DiagramPort）调用vendor/pelint-flow；entry_service运行时fail-closed；document_assets嵌图回读",
       "notes": "AUTO运行时检查：无真实PNG/未ready_for_embed/审图未全PASS/未嵌入回读/空白或旧画板一律不得通过。模板3.2空白画板不豁免，禁止自写图算法、Mermaid/Graphviz/外部库、删场景/退回或降低规则。vendor规则正文/算法不复制入注册表，完整规则集合由vendor动态读取。"
+    },
+    {
+      "rule_id": "R-NAMING-001",
+      "old_ids": [],
+      "source": [
+        "用户确认命名规范（Hermes 2026-12-08 流程名称+模板名称；DSH 2026-12-22反馈名称乱码/非xxx流程文件）"
+      ],
+      "scope": "官方author/apply交付资源名称（主文档、流程场景清单、流程支撑文件）",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core named rules",
+      "notes": "AUTO已实现：flow_expert_core/naming.py 唯一计算/校验规范名（核心流程名+流程文件/流程场景清单/流程支撑文件），拒绝系统副本代号、乱码替换符/常见mojibake、控制/路径非法字符、标题版本号；EntryService正式apply写入前校验，失败零写入。测试：test_activity_codes_naming_sod.py::命名规则测试；证据：research/norm_review/hermes_flow_requirements.md、dsh_flow_requirements.md、FB-20261222-0584。"
+    },
+    {
+      "rule_id": "R-CODE-001",
+      "old_ids": [],
+      "source": [
+        "用户确认活动编号规范（DSH 2026-12-20 19:59:34：01–99两位数字不是A01；2026-12-22复现）"
+      ],
+      "scope": "活动编号全链路：FlowModel activities.code、文档/支撑表/场景清单活动编号、描述引用、流程图显示",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core named rules",
+      "notes": "AUTO已实现：flow_expert_core/activity_codes.py 唯一normalize/validate（规范码01–99；A01/A1/001/T-A01仅作legacy输入别名迁移，A100/R0/00等拒绝）；EntryService正式author在QualityGuard前归一化并同步场景列标题/L6前缀/描述引用；G2活动骨架生成强制归一化并拒绝非法码；测试：test_activity_codes_naming_sod.py::编码规则测试；证据：FB-20261222-0585、DSH行287。"
+    },
+    {
+      "rule_id": "R-SCENE-004",
+      "old_ids": [],
+      "source": [
+        "用户确认SOD/流程图设计规范（DSH 2026-12-18 09:43 & 2026-12-22 19:13补丁：同角色不得连续负责2个及以上独立活动；多角色协同虚线框豁免；A23-A27本案例串行可接受）"
+      ],
+      "scope": "相邻活动责任角色、流程图泳道连续摆放、多角色协同活动；不相容职责由配置驱动",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core invariants/role_ops",
+      "notes": "AUTO已实现：InvariantEngine._check_sod/role_ops.sod_check在官方归一化策略flag collaboration_role_sets_exempt下，仅对相邻独立活动同单角色报红，多角色协同(role_refs≥2，虚线框)自动豁免；G2骨架生成与source_model_builder提示同步；QualityGuard主链已调用（checked_rules含R-SCENE-004）；测试：test_activity_codes_naming_sod.py::同角色连续测试、test_sod_exceptions.py；证据：FB-20261222-0583、DSH行196/209/424。"
+    },
+    {
+      "rule_id": "R-SHEET-004",
+      "old_ids": [
+        "R-SHEET-004"
+      ],
+      "title": "BI清单：L5活动覆盖/顺序/序号连续；字段分类、名称、说明、格式、编辑方式、是否可编辑/必填、新增/引用、来源实质完整，下拉须有有效选项",
+      "source": [
+        "flow_expert_core/invariants.py::InvariantEngine._check_bi",
+        "flow_expert_core/rules.py"
+      ],
+      "scope": "第7.1流程支撑文件「1、BI清单」页签：L5覆盖与顺序、序号/页面连续、已捕获BI字段的实质内容与下拉选项",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_bi（QualityGuard继承）",
+      "notes": "AUTO已实现：captured bi_items 的 l5_ref/l5_name有效一致、按活动顺序/页面块连续、序号1..N连续；page/field_name/category/field_desc/source/field_format/editable/edit_method/required/source_type 非空且非占位（备注可空）；edit_method含「下拉」须 extras.options/option_values 有有效选项；「字段设计专业性/是否贴合业务」属MODEL/MANUAL。"
+    },
+    {
+      "rule_id": "R-SHEET-005",
+      "old_ids": [
+        "R-SHEET-005"
+      ],
+      "title": "L6任务清单：覆盖全部L5、两位L5编号-两位顺序号（01-01）唯一连续、任务名/步骤非空且不照抄L5、责任角色属对应活动、L/M/N无内容留空",
+      "source": [
+        "flow_expert_core/invariants.py::InvariantEngine._check_l6",
+        "flow_expert_core/rules.py"
+      ],
+      "scope": "第7.1流程支撑文件「2、L6清单」页签：编号/覆盖/顺序、任务名与作业步骤、责任与知会角色、J/K枚举、L/M/N留空，以及A/B/C按同一L5组纵向合并/单行不合并/删除空白行等版式（版式由support_format与回读审计执行）",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_l6（QualityGuard继承）；版式合并/空行/冻结/换行由 support_format/回读审计执行",
+      "notes": "AUTO已实现（模型/规则层）：L5覆盖齐全、每个L5至少1条可多条；code须匹配^两位L5编号-两位顺序号$（如01-01），L5前缀与所属活动一致、组内从01起连续、编号唯一、按L5活动顺序排列；task_name/task_description非空非占位，不得与所属L5名称/描述照抄或近逐字复制（归一空白/标点/【结束规则】/段标签，SequenceMatcher>=0.92或包含关系）；responsible_role_ref在角色表且属于对应活动role_refs；知会角色有效；J/K枚举；L/M/N无内容留空不硬凑。版式/合并/空行/自动换行由 support_format 与回读审计执行，QualityGuard 不伪造版式通过。"
+    },
+    {
+      "rule_id": "R-SHEET-006",
+      "old_ids": [
+        "R-SHEET-006"
+      ],
+      "title": "业务规则表：名称/描述非空非占位、所属L5/L6引用有效且归属匹配、适用活动非空有效、描述体现可执行逻辑且不复述L5",
+      "source": [
+        "flow_expert_core/invariants.py::InvariantEngine._check_business_rules",
+        "flow_expert_core/invariants.py::InvariantEngine._check_kcp_ppi_metrics",
+        "flow_expert_core/rules.py"
+      ],
+      "scope": "第7.1流程支撑文件「3、业务规则」页签及KCP/PPI引用闭合：规则名称/描述实质内容、所属L5/L6与适用活动引用、可执行逻辑、是否IT实现枚举",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/invariants.py::InvariantEngine._check_business_rules / _check_kcp_ppi_metrics（引用闭合与描述结构机检）",
+      "notes": "AUTO已实现：规则code唯一、name/description非空且非占位；owning_l5_ref/owning_l6_ref有效且L6归属该L5；applies_to_activity_refs非空且每个有效；描述须含可执行逻辑（明确公式/阈值，或条件→判断→动作，或控制/职责约束；拒绝纯口号/纯流程步骤复述）；不得与所属L5描述相同或近逐字复制；is_it枚举是/否；「业务判断是否真实合理/是否基于制度」属MODEL/MANUAL。业务值由模型提供，不写入规则代码。"
+    },
+    {
+      "rule_id": "R-SHEET-007",
+      "old_ids": [],
+      "title": "文件说明拟制/修订责任人=当前用户飞书账号显示名：3行同一真实责任人，禁用户/流程专家/助手/AI/系统/机器人应用名/昵称/空占位，无法解析阻断或NeedsReview",
+      "source": [
+        "clarify_owner_l6.md §A（当前用户飞书账号显示名；历史开发测试版feishu_user.py实测）",
+        "PLAN_20261223_REVIEW_REMEDIATION_V2.md 一.2",
+        "flow_expert_core/rules.py"
+      ],
+      "scope": "第7.1流程支撑文件「文件说明」页签C2:C4拟制/修订责任人：当前使用机器人的用户飞书账号显示名（非机器人名/角色词/称呼/昵称/占位）；正式入口身份解析、写入与回读审计",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/support_format.py + entry_service.py 身份解析/文件说明写入回读校验（entryqa/support实施）",
+      "notes": "AUTO契约：仅由正式入口（飞书当前用户身份/宿主消息发送者资料/已认证operator→飞书账号显示名解析）写入文件说明3行C列，三行必须为同一真实账号显示名；禁用「用户/流程专家/助手/AI/系统/测试用户」、机器人应用名、昵称/自拟称呼、空串/占位；无法解析真实账号时不得静默回退，必须阻断/NeedsReview并保留可重试原因；不得在代码中硬编码任何具体人名。QualityGuard不伪造owner校验通过；由support_format/entry_service实现并由entryqa/lead验证。"
+    },
+    {
+      "rule_id": "R-SCENE-005",
+      "old_ids": [
+        "R-SCENE-005"
+      ],
+      "title": "场景清单版式：调用编排✔每活动格独立居中、禁止跨列合并；仅同列相邻同内容可合并；格式/行高列宽/自动换行等版式不回退",
+      "source": [
+        "clarify_owner_l6.md §C（员工原始认可场景表：58个独立✔、合法合并仅表头/元信息/C列同值）",
+        "PLAN_20261223_REVIEW_REMEDIATION_V2.md 一.1",
+        "flow_expert_core/scene_writer.py"
+      ],
+      "scope": "流程场景清单在线表数据区与版式：活动列✔独立单元格、水平+垂直居中、活动列数据区永不合并；非勾选区仅同列相邻同内容可合并（表头分组/元信息/模板结构合并按模板保留）；行高列宽/自动换行/边框/字体/表头样式等已验收版式不回退；写入/刷新/回读/审计",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/scene_writer.py 场景写入/合并规划 + 场景回读审计（entryqa/lead实施）；RULE_CATALOG已登记，需STAGE1_ACTIVE_RULES激活（entryqa同步）",
+      "notes": "AUTO契约：调用编排✔在每个活动列数据单元格内独立存在并水平+垂直居中，禁止任何跨活动列的✔合并/仅锚点留值（旧“勾选合并居中”误解已废止：多个✔不得合并、不得跨列合并）；仅同一列相邻且内容相同的文本单元格纵向合并（只留左上值），跨列/不同内容/空值不合并；表头三行分组、元信息表头、模板结构合并按模板保留；场景数据区无多余空白行/列；自动换行、动态列宽、自适应行高、边框等版式不回退。QualityGuard/invariants 无法直接访问在线合并与样式，不伪造通过；由 scene_writer/场景审计执行，STAGE1_ACTIVE_RULES需加入R-SCENE-005（entryqa同步），阶段2/3继续生效。"
+    },
+    {
+      "rule_id": "R-QA-001",
+      "old_ids": [],
+      "title": "【已停止/superseded】逐章批注/评论格式与每章一条评论（历史规则层发现）不再执行",
+      "source": [
+        "clarify_qa_static.md §1/§3",
+        "2026-12-23 用户最新指令（保持静态评价、只出一条总评）",
+        "flow_expert_core/authoring_guidance.py::UAT_WRITING_CHECKLIST"
+      ],
+      "scope": "质检评价呈现形态（历史逐章评论/批注口径，仅留档）",
+      "check_class": "ADVISORY",
+      "owner": "无现行自动执行（历史review/online_review逐章链路保持纯工具不可写；entryqa/lead维护规则状态）",
+      "notes": "STOPPED/superseded_by 2026-12-23 用户指令：保持纯工具静态评价、只出一条总评，不再分多个评价、不写右侧逐章评论/批注、不写飞书评论。保留历史ID与证据，不删除旧证据；现行口径见 R-QA-003/R-QA-004。"
+    },
+    {
+      "rule_id": "R-QA-002",
+      "old_ids": [],
+      "title": "【已停止/superseded】每章1条active评论与评论幂等口径不再执行；不写飞书评论",
+      "source": [
+        "clarify_qa_static.md §1/§3",
+        "2026-12-23 用户最新指令（只回复一条静态总评）"
+      ],
+      "scope": "质检评论写入/幂等（历史逐章评论口径，仅留档）",
+      "check_class": "ADVISORY",
+      "owner": "无现行自动执行（entryqa/lead维护规则状态；review write固定MODEL_GENERATION_NOT_SUPPORTED零写入）",
+      "notes": "STOPPED/superseded_by 2026-12-23 用户指令：不再创建/更新/解决飞书评论，取消每章1条active评论与评论幂等要求；现行仅一条纯工具静态总评（R-QA-003/R-QA-004），不写文档正文/附录。保留历史证据不删除。"
+    },
+    {
+      "rule_id": "R-QA-003",
+      "old_ids": [
+        "R-QA-003"
+      ],
+      "title": "质检评价更新与封板确认：用户修改/每阶段提交后更新单条静态总评；仅真实用户/业务负责人确认后封板",
+      "source": [
+        "clarify_qa_static.md §1.2/§3.3",
+        "PLAN_20261223_REVIEW_REMEDIATION_V2.md 一.4",
+        "flow_expert_core/entry_service.py finalize确认真实用户硬闸"
+      ],
+      "scope": "三阶段每次提交/确认后的静态质检总评更新与最终封板人工确认闸；不写文档正文/不写评论",
+      "check_class": "AUTO",
+      "owner": "flow_expert_core/entry_service.py 阶段回执与 finalize 人工确认闸；collaboration_quality/reply 单条静态总评（entryqa实施）",
+      "notes": "保留并适配：初稿/更新后每次都要给出或更新质检评价，但为同一**单条静态总评**（最终回复「质检情况」一段），不拆多条；纯工具不调用模型、不写评论/不写文档正文；封板仅在阶段3完成、最终完整质检active=0且deferred_count=0、真实用户/业务负责人提供有效confirm_by/confirm_role/confirm_evidence且与最终模型一致时执行；AI/助手/流程专家/系统自确认一律拒绝；合法确认重放幂等。"
+    },
+    {
+      "rule_id": "R-QA-004",
+      "old_ids": [
+        "R-QA-004"
+      ],
+      "title": "两层质检与静态单条总评：规则事实（QualityGuard/章节一致性）为唯一权威；一条总评只展开有问题章节、合规合并结论、7.2不评、无Q/R编码、约50-100字不硬凑且问题多不截断丢项、不得覆盖规则结论或伪称通过",
+      "source": [
+        "clarify_qa_static.md §1.2/§3",
+        "PLAN_20261223_REVIEW_REMEDIATION_V2.md 一.4",
+        "flow_expert_core/authoring_guidance.py::UAT_WRITING_CHECKLIST",
+        "flow_expert_core/quality_standard.py::STRUCTURED_FORMAT_SPEC（模型内部契约，现行静态总评口径由本规则与guidance统一）"
+      ],
+      "scope": "面向用户的静态质检评价：依据《流程文件质量管理参考规范》+唯一规则库（quality-standard.md+quality-rules.json+rubric）与QualityGuard/章节一致性确定性事实；单条总评结构：总评+仅有问题需改进章节(问题/规范实质要求/原因风险/建议)+其余合规章节一句结论；7.2不评价；纯工具静态",
+      "check_class": "AUTO",
+      "owner": "规则事实：QualityGuard/章节一致性(确定性)；单条静态总评组织与一致性校验：entryqa在 collaboration_quality/reply/entry_service 实施（本规则登记契约，不伪造通过）",
+      "notes": "保留并适配最新口径：①规则事实为唯一权威，评价文字不得覆盖/新增/删除规则结论，active>0不得写通过、deferred>0须写本阶段范围符合且后续对象尚未校验；②只出一条总评（非逐章多条评论/多条回复），总评一句给整体结论+问题范围；仅对有问题的章节分点展开：问题（引用规范实质要求，不出现Q-SJ-*/Q-*/R-*编码）+原因/风险/影响+可执行建议；其余合规章节合并一句结论；7.2不评价不提示；③专业、精简、说人话、有针对性；约50-100字为历史精炼参考、不硬凑，问题多不得为长度删项/截断，超回复段上限时结构化报错不静默截断；④纯工具不调用模型、不写评论/文档正文；不新增review评价契约；⑤单条静态总评的生成/校验代码由entryqa负责实施；未实现部分不得宣称已实现。"
     }
   ],
   "diagram_rule_index": {
@@ -511,13 +682,13 @@
     "entry_sha256": "0b09f4c58866027df3ec24a5e78ff4cdfa9924592bc1360b675de0397fcac9b7",
     "version": "3.2.0",
     "version_source": "vendor/pelint-flow/VERSION",
-    "engine_sha256": "a71b4204c2eb5aa71993929a3e565eae0616cf631c4159577bded45de3cb44cf",
+    "engine_sha256": "6085f2cf7894d371490f9bff55fb9fcf487521d83835b7ab3055d2b710c99fd4",
     "engine_sha256_method": "StandardSuite目录哈希：排序相对路径逐文件sha256，按\"rel:sha256\"以换行连接后再sha256（忽略__pycache__/.pyc）",
     "rule_text_owner": "vendor/pelint-flow（唯一规则正文/算法来源；本注册表只登记索引/版本/hash引用，不复制规则正文或算法）",
     "catalog_files": [
       {
         "path": "vendor/pelint-flow/fa_checks_a.py",
-        "sha256": "079a71ab2b8b249590a6197ebdf0faebf1b21653791de49f5df959a7b835e7fd",
+        "sha256": "09dd3608305b4c1ae292e8ef946da67613b3490d21d76516dd77928f20e847ea",
         "rule_ids": [
           "A01",
           "A02",
@@ -631,7 +802,7 @@
       },
       {
         "path": "vendor/pelint-flow/fa_checks_c.py",
-        "sha256": "1e7336278b0f82d0a219732c9f5cc6798419fe94523a5868333ed0c59f48d652",
+        "sha256": "55fbb2f4cf0d7bb23553c315bea80dc9f085fbf94bb3b5b66153cd3720739cbb",
         "rule_ids": [
           "A10",
           "A30",
@@ -814,5 +985,280 @@
       "when": "flowaudit默认A01-A53 + round17启用后A01-A63"
     },
     "verification_note": "由本轮只读解析 vendor/pelint-flow/fa_checks_a/b/c.py 实际 rec(\"Axx ...\") 调用核验：A01-A63无缺号无重复；flowaudit.py的round17分支调用check_round17。SPEC.md首行“51”和flowaudit.py docstring“53”为陈旧文案，以实际代码清单为准；插件内部未修改。"
+  },
+  "flow_design_principles": {
+    "schema": "flow-expert.flow-design-principles/1.0",
+    "updated_at": "2026-12-22",
+    "user_evidence": "research/norm_review/{hermes,dsh}_flow_requirements.md; current_rules_audit.md",
+    "note": "单一机读原则索引：只引用已有A01-A63/R-UAT规则或新单源checker；executable=yes/partial；gap如实保留，禁止把gap写成PASS。",
+    "principles": [
+      {
+        "id": "D-P01",
+        "principle": "最优路径（综合：长度与折角/交叉权衡）",
+        "sources": [
+          "DSH行224/230/232/239",
+          "Hermes H47/H48/H61"
+        ],
+        "rule_refs": [
+          "A29",
+          "A33",
+          "A61",
+          "UAT-R21"
+        ],
+        "executable": "partial",
+        "enforcement": "vendor/pelint-flow/fa_checks_a.py A29/A33; fa_checks_c.py A61; fg_layout.py/router15.py启发式",
+        "gap": "A61仅局部bends>2/目标活动候选比较，无全局交叉数/长度目标函数；禁止宣称全局最优已完备"
+      },
+      {
+        "id": "D-P02",
+        "principle": "最短路径（横平竖直前提下线路最短）",
+        "sources": [
+          "Hermes H47/H48",
+          "DSH行232"
+        ],
+        "rule_refs": [
+          "A29",
+          "router15.stage_long_haul"
+        ],
+        "executable": "partial",
+        "enforcement": "A29上界=曼哈顿+必要避障+1px；走廊行按长度升序试选",
+        "gap": "allow大容差/start_branch_event +640px；非严格等式"
+      },
+      {
+        "id": "D-P03",
+        "principle": "折线最少/只允许折角折线",
+        "sources": [
+          "Hermes H46/H48",
+          "DSH行232"
+        ],
+        "rule_refs": [
+          "A22",
+          "A33",
+          "A61"
+        ],
+        "executable": "partial",
+        "enforcement": "A22零斜段/零长段；A33折点理论上界；A61局部0/2折候选",
+        "gap": "A33不证明全局最少；与A61判据需统一"
+      },
+      {
+        "id": "D-P04",
+        "principle": "线与线禁止交叉（不同活动不同流向不可交叉；仅允许同向共线重合）",
+        "sources": [
+          "Hermes H46/H48",
+          "DSH行233/239"
+        ],
+        "rule_refs": [
+          "A17",
+          "A05",
+          "A18",
+          "A34",
+          "A50"
+        ],
+        "executable": "partial",
+        "enforcement": "A17横竖内部相交=0；A05穿框；A18压标识；A34共线约束；A50下游竖段连续",
+        "gap": "路由修复为启发式，历史测试仍锁定未兜底；A17只测内部交叉"
+      },
+      {
+        "id": "D-P05",
+        "principle": "同向对齐/尽量重合（同流向活动线可重合；不同目标不可乱重合）",
+        "sources": [
+          "Hermes H44/H48",
+          "DSH行228/239"
+        ],
+        "rule_refs": [
+          "A17",
+          "A34",
+          "A50",
+          "router15.stage_chain"
+        ],
+        "executable": "partial",
+        "enforcement": "A17允许共线；A34同目标/同源/同根豁免；A50下游线合并",
+        "gap": "SPEC旧§6一带一通道与A34口径冲突需清理；同向多标识通用对齐无独立审计"
+      },
+      {
+        "id": "D-P06",
+        "principle": "上下/前后/左右对齐、同中心线，活动对齐优先于场景事件对齐",
+        "sources": [
+          "Hermes H40/H44/H55-H61",
+          "DSH行171/229/230/232/244"
+        ],
+        "rule_refs": [
+          "A02",
+          "A16",
+          "A39",
+          "A41-A44",
+          "A52",
+          "A53",
+          "A58",
+          "A62",
+          "UAT-R17/R22"
+        ],
+        "executable": "partial",
+        "enforcement": "fg_layout坐标/同列同行/六边形规则；A02/A16/A39/A41-A44/A52/A53/A58/A62",
+        "gap": "A02同行cy只计算未判；A59编号无PNG断言；UAT-R18居中虚线框未实现；部分规则未进SPEC"
+      },
+      {
+        "id": "D-P07",
+        "principle": "要素就近原则（场景事件贴近流入活动/同泳道/就近上下游；开始/上下游贴近泳道上缘；前后关系左右对齐）",
+        "sources": [
+          "DSH行233/239/243/244"
+        ],
+        "rule_refs": [
+          "A55",
+          "A56",
+          "A62",
+          "UAT-R14/R15/R22"
+        ],
+        "executable": "partial",
+        "enforcement": "A55上游ext锚定/gap上限；A56下游hex→ext gap/cy；A62事件紧跟源活动；fg_layout.stage_down_bands就近分带",
+        "gap": "A55 gap≤600偏宽且退化分支弱；无统一最近距离度量；部分远目标对齐仅局部布局"
+      },
+      {
+        "id": "D-P08",
+        "principle": "前后顺序：跳入在活动前/跳出在活动后；开始只出不入、结束只入不出；FROM/TO方向语义",
+        "sources": [
+          "Hermes H46/H48",
+          "DSH行229/232"
+        ],
+        "rule_refs": [
+          "A21",
+          "A26",
+          "A27",
+          "A32",
+          "A37"
+        ],
+        "executable": "partial",
+        "enforcement": "A26/A27定位；A21/A32/A37方向校验",
+        "gap": "SPEC与A21/A26口径冲突；A27只查x未查同中心线/14px"
+      },
+      {
+        "id": "D-P09",
+        "principle": "横平竖直/零斜段",
+        "sources": [
+          "Hermes H46",
+          "DSH行171"
+        ],
+        "rule_refs": [
+          "A22"
+        ],
+        "executable": "yes",
+        "enforcement": "A22全线段dx≈0或dy≈0且无零长段；router15.simplify清理",
+        "gap": "仅审routes数据不审最终像素"
+      },
+      {
+        "id": "D-P10",
+        "principle": "禁止跨线/泳道内仅相关要素/无空白泳道/禁五边形（按规范用六边形）/线禁文字/禁判断菱形",
+        "sources": [
+          "Hermes H44/H46",
+          "DSH行287/421"
+        ],
+        "rule_refs": [
+          "A14",
+          "A15",
+          "A19",
+          "A35",
+          "A57",
+          "A08"
+        ],
+        "executable": "partial",
+        "enforcement": "A14节点类型/源码五边形；A15带文字边；A35 doc标记；A57协同框内仅活动；A08零判断菱形",
+        "gap": "A35不查实际几何环带其它元素；空白泳道/跨泳道线无专门A规则；A08口径少用判断菱形实为0"
+      },
+      {
+        "id": "D-P11",
+        "principle": "同角色不得连续负责2个及以上独立活动（同泳道连续摆放2+活动即违规）；多角色协同活动（虚线框）豁免",
+        "sources": [
+          "DSH行196/209/424",
+          "用户2026-12-22补丁"
+        ],
+        "rule_refs": [
+          "R-SCENE-004",
+          "R-CONTENT-008B"
+        ],
+        "executable": "yes",
+        "enforcement": "Activity/role_ops/invariants/R-SCENE-004（官方归一化flag），source_staged_generation G2拒绝，source_model_builder提示",
+        "gap": "多角色协同活动已由适配层保留全部责任角色泳道并生成副本/ghost/groups；场景清单同步编写规则需持续验证"
+      },
+      {
+        "id": "D-P12",
+        "principle": "场景事件可并列且上下对齐；优先与各自流入活动左右对齐、活动对齐优先；同一活动流出场景事件尽量并列再退守",
+        "sources": [
+          "Hermes H48/H55-H61/H66",
+          "DSH行239/243"
+        ],
+        "rule_refs": [
+          "UAT-R17/R18/R22/R32",
+          "A60"
+        ],
+        "executable": "partial",
+        "enforcement": "fg_layout六边形并置/对齐局部实现；A60仅弱化至少一个",
+        "gap": "UAT-R18/R32/R38/R41仅提示/局部坐标测试，未固化为独立A规则；需按多删少补决定固化或标gap"
+      },
+      {
+        "id": "D-P13",
+        "principle": "泳道内并列要素空间平均分配/间距均匀；连续一对一活动间禁止放场景事件标识",
+        "sources": [
+          "DSH行228/239/243"
+        ],
+        "rule_refs": [
+          "UAT-R32/R34/R38"
+        ],
+        "executable": "partial",
+        "enforcement": "fg_layout局部间距/压缩策略（降要素高度→统一字体→增泳道高）",
+        "gap": "无独立全图均匀性机算规则，需补或明确部分保证"
+      },
+      {
+        "id": "D-P14",
+        "principle": "上下游流程统一置顶+就近分带/经场景事件六边形相连（不得直连活动/开始/结束）",
+        "sources": [
+          "Hermes H48",
+          "DSH行230/233/239"
+        ],
+        "rule_refs": [
+          "A20",
+          "A38",
+          "A51",
+          "A30",
+          "A31",
+          "A50"
+        ],
+        "executable": "partial",
+        "enforcement": "A20顶部接口带；A38/A51置顶；A30/A31/A50场景事件；fg_layout.stage_down_bands就近",
+        "gap": "A20/A38/A51 downstream例外与SPEC全置顶口径冲突需统一"
+      },
+      {
+        "id": "D-P15",
+        "principle": "活动编号框外左上角、下缘与框上缘对齐、左对齐；判断/场景/标识元素样式；协同组仅框左上角编号一次",
+        "sources": [
+          "Hermes H158/H159",
+          "DSH行287"
+        ],
+        "rule_refs": [
+          "A54",
+          "A59",
+          "A24-A27",
+          "R-CODE-001"
+        ],
+        "executable": "partial",
+        "enforcement": "fg_render编号计划；A54-A63；activity_codes规范码01–99；R-CODE-001",
+        "gap": "A59仅数据/渲染计划，无真实PNG编号位置断言；R0不得活动标识/空白泳道需清理校验"
+      },
+      {
+        "id": "D-P16",
+        "principle": "文件名=流程名称+模板名称（流程文件/流程场景清单/流程支撑文件）；标题不带版本号；乱码/副本代号禁止；平台唯一在线文件",
+        "sources": [
+          "Hermes 文件命名规则/id247367等",
+          "DSH行118/104/182/423"
+        ],
+        "rule_refs": [
+          "R-NAMING-001",
+          "R-DOC-001",
+          "UAT-R01"
+        ],
+        "executable": "yes",
+        "enforcement": "naming.py唯一公式/校验；EntryService apply写入前强校验；回复标题/链接显示文有既有校验",
+        "gap": "历史已存在错误命名的在线副本不自动改名；新副本按规范命名/入口拒绝不合规配置"
+      }
+    ]
   }
 }

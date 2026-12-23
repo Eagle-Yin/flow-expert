@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -311,7 +312,7 @@ def extract_roles(completion_fn: Any, index: Mapping[str, Any], process_code: st
         "\"assumptions_pending_confirmation\":[]}。不得输出其他实体。"
         "code/name必填且唯一；来源无编号时按角色顺序生成R01/R02等结构草案编号并写入待确认。"
         "duties只写来源明确职责，缺失留空并写入待确认，不得编造。"
-        "角色粒度硬约束：不得把不同组织主体（如调入HRBP/调出HRBP、调入部门负责人/调出部门负责人）、不同审批层级（部门/上级/逐层）、不同专业岗（社保/合同/薪资/福利）或不同责任主体合并成一个泛化角色（如‘调入调出部门HRBP’‘上级部门负责人（含逐层）’）；只合并名称不同但实际组织主体、职责、权限完全相同的同义角色。"
+        "角色粒度硬约束：不得把不同组织主体、不同审批层级、不同专业岗位或不同责任主体合并成一个泛化角色；只合并名称不同但实际组织主体、职责、权限完全相同的同义角色。"
         "每个角色evidence_refs只能引用证据清单[]内真实id，且至少1条。"
     )
     prompt = f"目标流程code: {process_code}\n证据清单（只可引用这些id）：\n" + "\n".join(lines)
@@ -363,7 +364,25 @@ def extract_roles(completion_fn: Any, index: Mapping[str, Any], process_code: st
 
 
 G2_ACTIVITIES_SCHEMA = "flow.expert.staged-activities/1.0"
-_ACTIVITY_SEGMENTS = ("触发", "动作", "判定条件", "完成标准")
+_ACTIVITY_SEGMENTS = ("触发", "动作", "完成标准", "判定条件", "时限")
+_L5_MARKER_TAGS = ("开始事件", "上游流程", "触发/调用场景", "下游流程", "结束规则")
+_L5_MARKER_RE = re.compile(r"【([^】]*)】")
+_L5_MARKER_ALLOWED_BY_COLUMN = {
+    "inputs": {"开始事件", "上游流程", "触发/调用场景"},
+    "outputs": {"触发/调用场景", "下游流程"},
+    "description": {"结束规则"},
+}
+_L5_MARKER_IO_NOTE = (
+    "普通业务对象条目严格采用：对象名称｜类型：表单/单据/记录/数据｜字段：字段1,字段2,...｜说明：用途或待确认；"
+    "另允许结构化受控标记作为独立 list item（不得与普通条目混写）："
+    "inputs可含【开始事件】<入口事件>（起始/入口活动必须有）、【上游流程】<流程名>与【触发/调用场景】<上游场景>（有上游时成对）；"
+    "outputs可含【触发/调用场景】<下游场景>与【下游流程】<流程名>（有下游时成对）；"
+    "多个并行下游流程共用同一触发事件时，outputs中只写一条【触发/调用场景】<共享事件>，"
+    "并为每个下游流程各写一条独立的【下游流程】<流程名>列表项（全部下游名称都要保留，不得只写一个或合并改名）；"
+    "结束规则只能写在description最后独立行【结束规则】<说明>，不得写入outputs/inputs替代；"
+    "词表仅允许【开始事件】【上游流程】【触发/调用场景】【下游流程】【结束规则】，禁止【触发事件】等变体；"
+    "标记值必须依据证据或真实业务事实，不得编造上游/下游流程名或场景，无法确认的内容写入assumptions_pending_confirmation。"
+)
 
 
 def _activity_segments_ok(desc: Any) -> bool:
@@ -376,12 +395,114 @@ def _g2_activities_schema() -> dict[str, Any]:
     arr = {"type": "array", "items": {"type": "string"}}
     act = {"type": "object", "properties": {
         "code": {"type": "string"}, "name": {"type": "string"}, "seq": {"type": "integer"},
-        "description": {"type": "string"}, "role_codes": arr, "role_text": {"type": "string"},
-        "inputs": arr, "outputs": arr, "trigger": {"type": "string"}, "evidence_refs": arr,
+        "description": {
+            "type": "string",
+            "description": (
+                "按规范顺序写五段：触发：…\\n动作：…\\n完成标准：…\\n判定条件：…\\n时限：…；"
+                "如本活动为结束节点，description最后独立一行写【结束规则】<说明>，不得写入outputs替代。"
+            ),
+        }, "role_codes": arr, "role_text": {"type": "string"},
+        "inputs": {
+            "type": "array", "items": {"type": "string"},
+            "description": "非空；普通条目按对象名称｜类型：…｜字段：…｜说明：…；也可含独立标记条目【开始事件】/【上游流程】/【触发/调用场景】。",
+        },
+        "outputs": {
+            "type": "array", "items": {"type": "string"},
+            "description": "非空；普通条目按对象名称｜类型：…｜字段：…｜说明：…；也可含独立标记条目【触发/调用场景】/【下游流程】；多个下游共享同一事件时写一条【触发/调用场景】加每个下游各一条独立【下游流程】条目；结束规则不得写在此列。",
+        },
+        "trigger": {"type": "string"}, "evidence_refs": arr,
     }, "required": ["code", "name", "seq", "description", "role_codes", "inputs", "outputs", "evidence_refs"]}
     return {"type": "object", "properties": {"activities": {"type": "array", "items": act},
                 "assumptions_pending_confirmation": arr},
             "required": ["activities", "assumptions_pending_confirmation"]}
+
+
+def _validate_activity_description_markers(desc: str, code: str) -> None:
+    """Validate description markers and keep them as standalone final lines."""
+    text = str(desc or "")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    found: list[tuple[int, str]] = []
+    for idx, line in enumerate(lines):
+        matches = list(_L5_MARKER_RE.finditer(line))
+        if not matches:
+            continue
+        if len(matches) > 1 or not line.startswith("【"):
+            raise StagedGenerationError(
+                f"G2活动{code} description中的标记必须独占一行",
+                code="G2_ACTIVITY_MARKER_INVALID", detail=line[:120])
+        token = matches[0].group(1).strip()
+        if token not in _L5_MARKER_TAGS:
+            raise StagedGenerationError(
+                f"G2活动{code} description出现非词表标记【{token}】",
+                code="G2_ACTIVITY_MARKER_INVALID", detail=line[:120])
+        if token not in _L5_MARKER_ALLOWED_BY_COLUMN["description"]:
+            raise StagedGenerationError(
+                f"G2活动{code} 的【{token}】不得写在description，应放在对应inputs/outputs列",
+                code="G2_ACTIVITY_MARKER_INVALID", detail=line[:120])
+        rest = line[matches[0].end():].strip()
+        if not rest:
+            raise StagedGenerationError(
+                f"G2活动{code} description的【{token}】缺少成对值",
+                code="G2_ACTIVITY_MARKER_INVALID", detail=line[:120])
+        found.append((idx, token))
+    if not found:
+        return
+    if len(found) > 1:
+        raise StagedGenerationError(
+            f"G2活动{code} description的结束规则标记重复",
+            code="G2_ACTIVITY_MARKER_INVALID", detail=[t for _, t in found])
+    if found[0][0] != len(lines) - 1 or not lines[-1].startswith("【结束规则】"):
+        raise StagedGenerationError(
+            f"G2活动{code} 的【结束规则】必须位于description最后独立一行",
+            code="G2_ACTIVITY_MARKER_INVALID", detail=lines[found[0][0]][:120])
+
+
+def _is_valid_plain_io_item(item: str) -> bool:
+    parts = [p.strip() for p in item.split("｜") if p.strip()]
+    typed = any(p.startswith("类型：") and len(p) > 3 for p in parts)
+    fielded = any(
+        p.startswith("字段：") and any(x.strip() for x in p[3:].replace("，", ",").split(","))
+        for p in parts
+    )
+    return len(parts) >= 3 and typed and fielded and "｜" in item
+
+
+def _validate_activity_io_items(items: Any, field: str, code: str) -> list[str]:
+    """Accept typed object descriptors plus standalone controlled marker items."""
+    if not isinstance(items, list) or not items or any(not isinstance(x, str) or not x.strip() for x in items):
+        raise StagedGenerationError(f"G2活动{code}.{field}必须非空字符串数组", code="G2_ACTIVITY_FIELD_INVALID")
+    allowed = _L5_MARKER_ALLOWED_BY_COLUMN[field]
+    out: list[str] = []
+    for raw in items:
+        item = raw.strip()
+        if "【" in item or "】" in item:
+            matches = list(_L5_MARKER_RE.finditer(item))
+            if len(matches) != 1 or not item.startswith("【"):
+                raise StagedGenerationError(
+                    f"G2活动{code}.{field}的标记条目必须独占一个list item，格式【标记】值",
+                    code="G2_ACTIVITY_MARKER_INVALID", detail=item[:120])
+            token = matches[0].group(1).strip()
+            if token not in _L5_MARKER_TAGS:
+                raise StagedGenerationError(
+                    f"G2活动{code}.{field}出现非词表标记【{token}】",
+                    code="G2_ACTIVITY_MARKER_INVALID", detail=item[:120])
+            if token not in allowed:
+                raise StagedGenerationError(
+                    f"G2活动{code}.{field}不允许【{token}】标记（位置错误）",
+                    code="G2_ACTIVITY_MARKER_INVALID", detail=item[:120])
+            value = item[matches[0].end():].strip()
+            if not value:
+                raise StagedGenerationError(
+                    f"G2活动{code}.{field}的【{token}】缺少成对值",
+                    code="G2_ACTIVITY_MARKER_INVALID", detail=item[:120])
+            out.append(raw)
+            continue
+        if not _is_valid_plain_io_item(item):
+            raise StagedGenerationError(
+                f"G2活动{code}.{field}须写明对象名称｜类型：…｜字段：…｜说明：…，或使用受控独立标记条目",
+                code="G2_ACTIVITY_IO_INCOMPLETE", detail=item[:120])
+        out.append(raw)
+    return list(dict.fromkeys(out))
 
 
 G2_SCENE_SEEDS_SCHEMA = "flow.expert.staged-scene-seeds/1.0"
@@ -495,9 +616,11 @@ def extract_activities(completion_fn: Any, index: Mapping[str, Any], process_cod
         "输出小JSON：{activities:[{code,name,seq整数,description,role_codes:[已有角色code],role_text,"
         "inputs:[],outputs:[],trigger,evidence_refs:[]}],assumptions_pending_confirmation:[]}。"
         "code/name唯一，seq从1递增；role_codes只能引用下方已有角色code且非空。"
-        "description必须明确包含四个标识段：触发、动作、判定条件、完成标准，动作段须按作业先后顺序描述具体如何做；"
-        "inputs与outputs必须非空，且每一条必须明确该活动究竟消费/产生什么对象（表单/单据/记录/数据），"
+        "description必须按规范顺序明确包含五个标识段：触发：…、动作：…、完成标准：…、判定条件：…、时限：…，动作段须按作业先后顺序描述具体如何做；"
+        "结束活动必须在description最后独立一行写【结束规则】<说明>，不得写在outputs替代；"
+        "inputs与outputs必须非空；普通条目必须明确该活动究竟消费/产生什么对象（表单/单据/记录/数据），"
         "严格采用格式：对象名称｜类型：表单/单据/记录/数据｜字段：字段1,字段2,...｜说明：用途或待确认；"
+        + _L5_MARKER_IO_NOTE +
         "字段清单必须覆盖承载该活动输入输出的关键字段，为后续BI清单设计提供直接输入，不得只写泛化词；"
         "来源未明确的可专业起草但须在说明或pending标注待确认，不得编造已确认字段；"
         "evidence_refs只能引用证据清单[]内真实id且至少1条。"
@@ -543,8 +666,9 @@ def extract_activities(completion_fn: Any, index: Mapping[str, Any], process_cod
             raise StagedGenerationError(f"G2活动{code} seq必须正整数", code="G2_ACTIVITY_SEQ_INVALID")
         desc = a.get("description")
         if not _activity_segments_ok(desc):
-            raise StagedGenerationError(f"G2活动{code} description缺触发/动作/判定条件/完成标准",
+            raise StagedGenerationError(f"G2活动{code} description缺触发/动作/完成标准/判定条件/时限",
                                         code="G2_ACTIVITY_DESCRIPTION_INCOMPLETE")
+        _validate_activity_description_markers(desc, code)
         rcodes = a.get("role_codes")
         if not isinstance(rcodes, list) or not rcodes or any(x not in by_code for x in rcodes):
             raise StagedGenerationError(f"G2活动{code}引用了未知role_codes", code="G2_ROLE_REF_UNKNOWN")
@@ -556,18 +680,7 @@ def extract_activities(completion_fn: Any, index: Mapping[str, Any], process_cod
             raise StagedGenerationError(f"G2活动{code}证据引用缺失或不存在", code="G2_EVIDENCE_UNKNOWN")
         vals: dict[str, list[str]] = {}
         for field in ("inputs", "outputs"):
-            v = a.get(field)
-            if not isinstance(v, list) or not v or any(not isinstance(x, str) or not x.strip() for x in v):
-                raise StagedGenerationError(f"G2活动{code}.{field}必须非空字符串数组", code="G2_ACTIVITY_FIELD_INVALID")
-            for item in v:
-                parts = [p.strip() for p in item.split("｜") if p.strip()]
-                typed = any(p.startswith("类型：") and len(p) > 3 for p in parts)
-                fielded = any(p.startswith("字段：") and any(x.strip() for x in p[3:].replace("，", ",").split(",")) for p in parts)
-                if len(parts) < 3 or not typed or not fielded or "｜" not in item:
-                    raise StagedGenerationError(
-                        f"G2活动{code}.{field}须写明对象名称｜类型：…｜字段：…｜说明：…",
-                        code="G2_ACTIVITY_IO_INCOMPLETE", detail=item[:120])
-            vals[field] = list(dict.fromkeys(v))
+            vals[field] = _validate_activity_io_items(a.get(field), field, code)
         rids = [by_code[x]["id"] for x in rcodes]
         if scenes:
             a_sc = a.get("scene_codes")
@@ -614,8 +727,8 @@ def extract_activity_skeletons(completion_fn: Any, index: Mapping[str, Any], pro
     system = ("你是流程活动骨架抽取器。此步只输出小JSON活动骨架，不输出长描述、inputs/outputs等细节。"
               "输出：{activities:[{code,name,seq整数,role_codes:[已有角色code],evidence_refs:[真实证据id]}],assumptions_pending_confirmation:[]}。"
               "按业务顺序抽取完整且非空的activities；code/name唯一，seq从1递增；每个活动role_codes非空且只可引用已有角色code；每个evidence_refs至少1条真实id。"
-              "职责分离硬约束：相邻两个活动的role_codes集合不得完全相同（不得相邻同角色集）；若相邻动作确需同一角色，必须合并为一个活动或按真实制度分配给不同合规角色，禁止为过SOD编造角色。"
-              "场景覆盖与复用硬约束：只有责任角色集合、审批/权限层级、组织主体三者都完全相同的跨场景动作，才可复用为同一个活动；只要责任角色、审批层级或组织主体不同（例如调入部门/调入上级/调入逐层、调出部门/调出上级/调出逐层，或社保/合同/薪资/福利不同专业岗），即使动作名相似也必须保留为独立活动并分配其真实责任角色。"
+              "职责分离硬约束：同一角色不得连续负责2个及以上独立活动（相邻独立活动的role_codes集合不得为同一个单一角色）；多角色协同负责同一活动（role_codes含2个及以上角色，流程图为虚线框）不受此限。不得以‘待确认例外’或编造角色绕过；若同一角色连续执行确为来源事实，应拆分为多角色协同活动或按来源调整。"
+              "场景覆盖与复用硬约束：只有责任角色集合、审批/权限层级、组织主体三者都完全相同的跨场景动作，才可复用为同一个活动；只要责任角色、审批层级或组织主体不同（例如不同层级的审批岗、不同组织主体的责任岗，或不同专业职责的专业岗），即使动作名相似也必须保留为独立活动并分配其真实责任角色。"
               "严禁为了压缩活动数把不同角色/层级/组织主体的活动合并为一个（例如把多级审批合并成一个‘逐级审批’活动）；也严禁按场景复制责任角色/层级完全相同的动作。场景清单只用于防遗漏专项机制（如专项方案拟定/沟通/跟踪），不得为每个场景展开相同全链。"
               "活动总数原则上不超过20，但不得低于真实独立业务步骤与职责分离所需；先按真实角色/层级/组织主体拆分，再合并完全相同的动作。"
               "name必须简洁并控制在16个字符以内（供规范流程图显示，详细步骤和长解释写进后续description），不得用缩写丢失核心动作语义。")
@@ -634,6 +747,11 @@ def extract_activity_skeletons(completion_fn: Any, index: Mapping[str, Any], pro
         code, name, seq = a.get("code"), a.get("name"), a.get("seq")
         if not isinstance(code, str) or not code.strip() or not isinstance(name, str) or not name.strip(): raise StagedGenerationError("活动骨架缺code/name", code="G2_ACTIVITY_INCOMPLETE")
         code, name = code.strip(), name.strip()
+        from .activity_codes import InvalidActivityCode, normalize_activity_code
+        try:
+            code = normalize_activity_code(code)
+        except InvalidActivityCode as exc:
+            raise StagedGenerationError(str(exc), code="G2_ACTIVITY_CODE_INVALID", detail={"raw_code": code}) from exc
         if len(name) > 16:
             raise StagedGenerationError("活动名称须简洁≤16字符，详细说明放入description", code="G2_ACTIVITY_NAME_TOO_LONG", detail={"code": code, "length": len(name)})
         if code in seen_codes or name in seen_names: raise StagedGenerationError("活动骨架code/name重复", code="G2_ACTIVITY_DUPLICATE")
@@ -648,7 +766,7 @@ def extract_activity_skeletons(completion_fn: Any, index: Mapping[str, Any], pro
         out.append({"code": code, "name": name, "seq": seq, "role_codes": list(dict.fromkeys(rcodes)),
                     "role_text": "；".join(by_code[x]["name"] for x in rcodes), "evidence_refs": list(dict.fromkeys(refs))})
     for prev, cur in zip(out, out[1:]):
-        if set(prev["role_codes"]) == set(cur["role_codes"]):
+        if len(set(prev["role_codes"])) == 1 and set(prev["role_codes"]) == set(cur["role_codes"]):
             raise StagedGenerationError("相邻活动责任角色集合相同，违反SOD职责分离", code="G2_ACTIVITY_SOD_CONFLICT",
                                         detail={"prev": prev["code"], "cur": cur["code"], "roles": cur["role_codes"]})
     if len(out) > 20:
@@ -666,13 +784,28 @@ def detail_activity(completion_fn: Any, index: Mapping[str, Any], process_code: 
     lines = [f"[{b.get('evidence_id')}] {b.get('text','')}" for s in index.get("sources", []) for b in (s.get("blocks") or []) if b.get("evidence_id")]
     arr = {"type": "array", "items": {"type": "string"}}
     enum_codes = sorted(by_code)
-    schema = {"type": "object", "properties": {"description": {"type": "string"}, "role_codes": {"type": "array", "items": {"type": "string", "enum": enum_codes}},
-        "role_text": {"type": "string"}, "inputs": arr, "outputs": arr, "trigger": {"type": "string"},
+    schema = {"type": "object", "properties": {"description": {
+            "type": "string",
+            "description": (
+                "按规范顺序写五段：触发：…\\n动作：…\\n完成标准：…\\n判定条件：…\\n时限：…；"
+                "如本活动为结束节点，description最后独立一行写【结束规则】<说明>，不得写入outputs替代。"
+            ),
+        }, "role_codes": {"type": "array", "items": {"type": "string", "enum": enum_codes}},
+        "role_text": {"type": "string"},
+        "inputs": {
+            "type": "array", "items": {"type": "string"},
+            "description": "非空；普通条目按对象名称｜类型：…｜字段：…｜说明：…；也可含独立标记条目【开始事件】/【上游流程】/【触发/调用场景】。",
+        },
+        "outputs": {
+            "type": "array", "items": {"type": "string"},
+            "description": "非空；普通条目按对象名称｜类型：…｜字段：…｜说明：…；也可含独立标记条目【触发/调用场景】/【下游流程】；多个下游共享同一事件时写一条【触发/调用场景】加每个下游各一条独立【下游流程】条目；结束规则不得写在此列。",
+        }, "trigger": {"type": "string"},
         "evidence_refs": arr, "assumptions_pending_confirmation": arr},
         "required": ["description", "role_codes", "role_text", "inputs", "outputs", "trigger", "evidence_refs", "assumptions_pending_confirmation"]}
     system = ("你是L5活动说明设计师。只细化给定活动，输出JSON：{description,role_codes:[已有角色code],role_text,inputs:[],outputs:[],trigger,evidence_refs:[],assumptions_pending_confirmation:[]}。"
-              "description必须按此规范顺序使用带冒号段落标记：触发：…\n动作：…\n判定条件：…\n完成标准：…（必须用中文或英文冒号，不得用【触发】【动作】等方括号形式）；动作段须按作业先后顺序描述具体如何做；"
-              "inputs与outputs必须非空，且每条严格采用：对象名称｜类型：表单/单据/记录/数据｜字段：字段1,字段2,...｜说明：用途或待确认；"
+        "description必须按此规范顺序使用带冒号段落标记：触发：…\n动作：…\n完成标准：…\n判定条件：…\n时限：…（必须用中文或英文冒号，不得用【触发】【动作】等方括号形式）；动作段须按作业先后顺序描述具体如何做；"
+              "结束活动必须在description最后独立一行写【结束规则】<说明>，不得写入outputs替代；"
+              "inputs与outputs必须非空；" + _L5_MARKER_IO_NOTE +
               "字段清单字段设计硬约束：只列直接采集/承载该业务表单对象的简短核心业务字段（每对象3–8个，整个活动inputs+outputs去重后的唯一字段总数不超过12个）；"
               "字段名用简短规范业务名词，不得把制度条款、审批规则解释、派生指标/计算公式、系统日志审计字段或长括号枚举塞进字段名；同一字段跨输入输出复用同名不要重复展开；"
               "严禁为了覆盖制度内容堆砌字段清单；不确定专业起草并在说明/pending标注待确认；role_codes必须与活动骨架的role_codes一致且非空，不得更改职责分配；evidence_refs至少1条真实id。")
@@ -683,7 +816,8 @@ def detail_activity(completion_fn: Any, index: Mapping[str, Any], process_code: 
     raw = completion_fn(prompt, system, schema)
     if isinstance(raw, Mapping): raw = json.dumps(raw, ensure_ascii=False)
     obj = _parse_json_object(raw); desc, pending = obj.get("description"), obj.get("assumptions_pending_confirmation")
-    if not _activity_segments_ok(desc): raise StagedGenerationError(f"G2活动{code} description须含规范带冒号段：触发：/动作：/判定条件：/完成标准：", code="G2_ACTIVITY_DESCRIPTION_INCOMPLETE")
+    if not _activity_segments_ok(desc): raise StagedGenerationError(f"G2活动{code} description须含规范带冒号段：触发：/动作：/完成标准：/判定条件：/时限：", code="G2_ACTIVITY_DESCRIPTION_INCOMPLETE")
+    _validate_activity_description_markers(desc, code)
     if not isinstance(pending, list) or any(not isinstance(x, str) or not x.strip() for x in pending): raise StagedGenerationError("待确认格式无效", code="G2_PENDING_INVALID")
     rcodes = obj.get("role_codes")
     if not isinstance(rcodes, list) or not rcodes or any(x not in by_code for x in rcodes): raise StagedGenerationError(f"G2活动{code}role_codes未知/为空", code="G2_ROLE_REF_UNKNOWN")
@@ -696,15 +830,7 @@ def detail_activity(completion_fn: Any, index: Mapping[str, Any], process_code: 
     if unknown or not refs: raise StagedGenerationError(f"G2活动{code}证据引用无效", code="G2_EVIDENCE_UNKNOWN")
     vals = {}
     for field in ("inputs", "outputs"):
-        v = obj.get(field)
-        if not isinstance(v, list) or not v or any(not isinstance(x, str) or not x.strip() for x in v): raise StagedGenerationError(f"G2活动{code}.{field}必须非空字符串数组", code="G2_ACTIVITY_FIELD_INVALID")
-        for item in v:
-            parts = [p.strip() for p in item.split("｜") if p.strip()]
-            typed = any(p.startswith("类型：") and len(p) > 3 for p in parts)
-            fielded = any(p.startswith("字段：") and any(x.strip() for x in p[3:].replace("，", ",").split(",")) for p in parts)
-            if len(parts) < 3 or not typed or not fielded or "｜" not in item:
-                raise StagedGenerationError(f"G2活动{code}.{field}须写明对象名称｜类型：…｜字段：…｜说明：…", code="G2_ACTIVITY_IO_INCOMPLETE", detail=item[:120])
-        vals[field] = list(dict.fromkeys(v))
+        vals[field] = _validate_activity_io_items(obj.get(field), field, code)
     uniq_fields = _l5_io_fields({"inputs": vals["inputs"], "outputs": vals["outputs"]})
     if len(uniq_fields) > 12:
         raise StagedGenerationError("L5活动输入输出字段过多：仅允许直接承载对象的简短核心业务字段，整活动去重≤12",
@@ -1147,7 +1273,7 @@ def extract_business_rules(completion_fn: Any, index: Mapping[str, Any], process
               "{business_rules:[{code,name,description,is_it,activity_codes:[已有活动code],evidence_refs:[]}],"
               "assumptions_pending_confirmation:[]}。code/name唯一按BR01递增；description须是完整、可执行、标准化的规则表述，"
               "优先忠实制度明文，研究上下文只能用于提炼分类/术语/通用控制，不得覆盖制度或把研究建议当已确认事实，不确定处写待确认；"
-              "规则聚合硬约束：每条业务规则应是一个可复用的管理制度/控制原则，不是活动操作步骤；同一制度主题/同一控制原则的细分条件必须合并到一条规则中（例如多项调配资格限制条件合并为一条‘调配资格限制’规则，不要每项条件各建一条；工作交接、资料归档、跟踪复盘等过程操作不得各建业务规则），"
+              "规则聚合硬约束：每条业务规则应是一个可复用的管理制度/控制原则，不是活动操作步骤；同一制度主题/同一控制原则的细分条件必须合并到一条规则中（例如多项资格/条件限制合并为一条‘资格条件限制’类规则，不要每项条件各建一条；资料交接、归档、跟踪复盘等通用过程操作不得各建业务规则），"
               "同义/重复/重叠规则必须去重合并；规则数量原则上8–16条，超过16条必须按主题合并后重出；"
               "is_it是“是否IT实现”，只能输出准确中文单字“是”或“否”；来源无法判断则该规则不生成并写待确认；"
               "activity_codes必须非空且只引用已有活动code；evidence_refs只引用真实id且至少1条。")
@@ -1379,7 +1505,7 @@ def extract_bi_items(completion_fn: Any, index: Mapping[str, Any], process_code:
               "field_desc应专业解释该字段的业务含义/填写口径；editable/required只能精确输出“是”或“否”，"
               "来源无法判断时可按专业草案输出是/否并在pending注明待确认；source_type只允许新增/引用或空；"
               "其它内容来源不明留空并写待确认；不得以制度未逐字段列明为由返回空数组。"
-              "category只能精确输出业务逻辑字段或分类逻辑字段二者之一，禁止输出基本信息/费用信息/业务逻辑字段-xxx等其它类别；"
+              "category只能精确输出业务逻辑字段或分类逻辑字段二者之一，禁止输出基本信息/其它信息/业务逻辑字段-xxx等其它类别；"
               "字段设计应结合权威研究/行业最佳实践与本地知识/模板标准进行汇总分析；"
               "字段格式、编辑方式、是否必填/可编辑可选择专业草案值但必须在pending注明草案待确认；"
               "field_desc/field_name应使用专业业务语言，避免仅重复活动名；evidence_refs只引用真实id且至少1条。")
@@ -1563,41 +1689,16 @@ def derive_flow_graph(process_code: str, activities: list[dict[str, Any]],
                       scenes: list[dict[str, Any]] | None = None, *,
                       roles: list[dict[str, Any]] | None = None,
                       kcps: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Deterministic activity-node flow graph; scene chains become sequence edges."""
-    from .model import stable_id
-    acts = sorted([a for a in (activities or []) if isinstance(a, dict) and a.get("code")], key=lambda a: int(a.get("seq") or 0))
-    if not acts:
-        raise StagedGenerationError("流程图需要非空activities", code="G4_FLOW_ACTIVITIES_REQUIRED")
-    role_by_id = {r.get("id"): r.get("name") for r in (roles or []) if isinstance(r, dict)}
-    kcp_by_act: dict[str, list[dict[str, Any]]] = {}
-    for k in (kcps or []):
-        if isinstance(k, dict): kcp_by_act.setdefault(str(k.get("activity_ref") or ""), []).append(k)
-    nodes = []
-    for a in acts:
-        role_name = next((role_by_id.get(rid, "") for rid in (a.get("role_refs") or []) if role_by_id.get(rid)), "")
-        ks = kcp_by_act.get(str(a.get("id") or ""), [])
-        kref = str(ks[0].get("id") or "") if len(ks) == 1 else ""
-        nodes.append({"id": str(a["code"]), "node_id": str(a["code"]), "kind": "activity", "name": str(a.get("name") or ""),
-                      "role_text": role_name, "activity_ref": a.get("id", ""), "kcp_ref": kref, "kcp_flag": bool(kref)})
-    by_id = {a["id"]: a for a in acts}; edge_map: dict[tuple[str, str], list[str]] = {}
-    sc_list = [s for s in (scenes or []) if isinstance(s, dict)]
-    for s in sorted(sc_list, key=lambda x: int(x.get("seq") or 0)):
-        chain = sorted([by_id[x] for x in (s.get("activity_refs") or []) if x in by_id], key=lambda a: int(a.get("seq") or 0))
-        for prev, nxt in zip(chain, chain[1:]):
-            cond = f"场景{s.get('code')} {s.get('name')}：完成『{prev.get('name')}』后进入『{nxt.get('name')}』"
-            edge_map.setdefault((str(prev["code"]), str(nxt["code"])), []).append(cond)
-    if not edge_map:
-        for prev, nxt in zip(acts, acts[1:]):
-            cond = f"按活动顺序完成『{prev.get('name')}』后进入『{nxt.get('name')}』"
-            edge_map[(str(prev["code"]), str(nxt["code"]))] = [cond]
-    edges = []
-    for i, ((src, tgt), conds) in enumerate(sorted(edge_map.items()), 1):
-        code = f"E{i:03d}"; label = "；".join(dict.fromkeys(conds))
-        edges.append({"id": stable_id(process_code, "flow_edge", code), "code": code,
-                      "source_node_id": src, "target_node_id": tgt, "kind": "sequence",
-                      "condition": label, "label": label})
-    return {"schema": "flow.expert.staged-flow-graph/1.0", "nodes": nodes, "edges": edges,
-            "derivation": "deterministic_activity_scene_chains"}
+    """Compatibility wrapper around the single activity-order + I/O derivation.
+
+    ``scenes`` is accepted for old callers but is intentionally NOT used as an
+    edge chain: scenarios describe scope/trigger/approval, not linear arrows.
+    """
+    from .model import FlowGraphDerivationError, derive_activity_flow_graph
+    try:
+        return derive_activity_flow_graph(process_code, activities, roles=roles, kcps=kcps)
+    except FlowGraphDerivationError as exc:
+        raise StagedGenerationError(str(exc), code=exc.code) from None
 
 
 G4_CANDIDATE_SCHEMA = "flow.expert.staged-assembled-candidate/1.0"
@@ -1659,14 +1760,60 @@ def assemble_staged_candidate(*, skeleton: Mapping[str, Any], roles_part: Mappin
         for x in part.get("assumptions_pending_confirmation") or []:
             if isinstance(x, str) and x.strip() and x not in pending:
                 pending.append(x)
-    proc = dict(skeleton.get("process") or {})
+    proc = _copy.deepcopy(dict(skeleton.get("process") or {}))
+    # Preserve explicit external-interface/flowchart extras supplied by the
+    # caller; never invent interfaces when none were confirmed.
+    extras_out: dict[str, Any] = {}
+    for container in (skeleton, skeleton.get("flowchart"), flow_part):
+        if not isinstance(container, Mapping):
+            continue
+        cex = container.get("extras")
+        if isinstance(cex, Mapping):
+            fcex = cex.get("flowchart") if isinstance(cex.get("flowchart"), Mapping) else None
+            for key, val in cex.items():
+                if key == "flowchart" and fcex is not None:
+                    continue
+                extras_out.setdefault(key, _copy.deepcopy(val))
+            if fcex is not None and isinstance(fcex.get("extras"), Mapping):
+                for key, val in fcex["extras"].items():
+                    extras_out.setdefault(key, _copy.deepcopy(val))
+        chart = container if container is not skeleton else None
+        if isinstance(chart, Mapping):
+            cchart_ex = chart.get("extras") if isinstance(chart.get("extras"), Mapping) else {}
+            for source in (chart, cchart_ex):
+                if source.get("diagram_confirmed_interfaces") is not None:
+                    extras_out.setdefault(
+                        "diagram_confirmed_interfaces",
+                        _copy.deepcopy(source["diagram_confirmed_interfaces"]),
+                    )
+        if container is skeleton:
+            if skeleton.get("diagram_confirmed_interfaces") is not None:
+                extras_out.setdefault(
+                    "diagram_confirmed_interfaces",
+                    _copy.deepcopy(skeleton["diagram_confirmed_interfaces"]),
+                )
+    proc_extras = proc.get("extras")
+    if isinstance(proc_extras, Mapping) and proc_extras.get("diagram_confirmed_interfaces") is not None:
+        extras_out.setdefault(
+            "diagram_confirmed_interfaces",
+            _copy.deepcopy(proc_extras["diagram_confirmed_interfaces"]),
+        )
+    if proc.get("diagram_confirmed_interfaces") is not None:
+        extras_out.setdefault(
+            "diagram_confirmed_interfaces",
+            _copy.deepcopy(proc["diagram_confirmed_interfaces"]),
+        )
+        proc.setdefault("extras", {})["diagram_confirmed_interfaces"] = _copy.deepcopy(
+            proc.pop("diagram_confirmed_interfaces")
+        )
     candidate = {
         "schema_version": MODEL_SCHEMA, "process": proc, "roles": roles, "activities": activities,
         "scenes": scenes, "scene_columns": _copy.deepcopy(list(scenes_part.get("scene_columns") or [])),
         "kcps": kcps, "ppis": ppis, "metrics": metrics, "l6_tasks": l6, "bi_items": bi,
         "business_rules": br, "flow_nodes": list((flow_part or {}).get("nodes") or []),
         "flow_edges": list((flow_part or {}).get("edges") or []),
-        "assumptions_pending_confirmation": pending, "scenario_elements": {}, "extras": {}, "meta": {},
+        "assumptions_pending_confirmation": pending, "scenario_elements": {}, "extras": extras_out,
+        "meta": {},
     }
     return {"schema": G4_CANDIDATE_SCHEMA, "candidate": candidate, "staged_only": True,
             "gate_run": False, "applied": False, "delivered": False}

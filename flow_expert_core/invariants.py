@@ -8,12 +8,14 @@ swallowed.  Process-specific data enters only through the FlowModel and
 """
 from __future__ import annotations
 
+import difflib
 import re
+import unicodedata
 from typing import Any, Iterable
 
 from .model import FlowModel, canonical_json, sha256_hex
 from .policy import GuardPolicy
-from .role_ops import check_role_columns, is_placeholder_value
+from .role_ops import PLACEHOLDER_VALUES, check_role_columns, is_placeholder_value
 from .rules import RULE_CATALOG, GuardReport, Violation
 from .sod_exceptions import same_role_exception_pairs
 
@@ -23,6 +25,122 @@ def _dups(values: Iterable[str]) -> dict[str, int]:
     for v in values:
         out[v] = out.get(v, 0) + 1
     return {k: n for k, n in out.items() if n > 1}
+
+
+# Support-sheet / rule content placeholders.  Generic values only: no business
+# field names or process values live in the rule engine.
+_CONTENT_PLACEHOLDERS = frozenset(PLACEHOLDER_VALUES) | frozenset({
+    "不适用", "不涉及", "待完善", "未提供", "不详", "未知", "请补充",
+    "示例", "同上", "见上", "空", "省略",
+})
+
+# BI fields that must carry substantive content (remark may stay blank).
+_BI_SUBSTANTIVE_FIELDS = (
+    ("page", "BI页面名称"),
+    ("field_name", "属性字段名称"),
+    ("category", "属性字段分类"),
+    ("field_desc", "属性字段说明"),
+    ("source", "来源"),
+    ("field_format", "字段格式"),
+    ("editable", "是否可编辑"),
+    ("edit_method", "编辑方式"),
+    ("required", "是否必填"),
+    ("source_type", "新增/引用"),
+)
+
+_L6_CODE_RE = re.compile(r"^(\d{2})-(\d{2})$")
+_COPY_THRESHOLD = 0.92
+
+
+def _is_placeholder(text: Any) -> bool:
+    """True when a content value is empty or a generic placeholder."""
+    value = str(text if text is not None else "").strip()
+    if not value:
+        return True
+    if is_placeholder_value(value):
+        return True
+    return re.sub(r"\s+", "", value) in _CONTENT_PLACEHOLDERS
+
+
+def _normalize_for_copy(text: Any) -> str:
+    """Normalize text for verbatim/near-verbatim copy detection.
+
+    Removes whitespace, punctuation and the trailing 【结束规则】 clause, and
+    strips the standard L5 segment labels so a copied L5 description disguised
+    as ordered steps is still recognized.
+    """
+    raw = unicodedata.normalize("NFKC", str(text or ""))
+    raw = re.sub(r"【结束规则】[^\n]*", "", raw)
+    raw = re.sub(r"(?:触发|动作|完成标准|判定条件|时限)\s*[：:]", "", raw)
+    return re.sub(r"[\W_]+", "", raw, flags=re.UNICODE)
+
+
+def _is_verbatim_copy(left: Any, right: Any) -> bool:
+    a, b = _normalize_for_copy(left), _normalize_for_copy(right)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    if difflib.SequenceMatcher(None, a, b).ratio() >= _COPY_THRESHOLD:
+        return True
+    shorter, longer = (a, b) if len(a) <= len(b) else (b, a)
+    if len(shorter) >= 4 and shorter in longer and len(shorter) / len(longer) >= 0.5:
+        return True
+    return False
+
+
+_FORMULA_RE = re.compile(r"(?:[=＝×÷]|公式|计算|合计|汇总|扣减|乘以|除以|占比)")
+_THRESHOLD_RE = re.compile(
+    r"(?:[<>≤≥]=?|不低于|不超过|不少于|不多于|不高于|至少|至多|大于|小于|等于|超过|低于|高于|"
+    r"以内|以上|以下|上限|下限|阈值|"
+    r"\d+(?:\.\d+)?\s*(?:%|％|元|万元|天|日|个工作日|工作日|小时|分钟|次|份|倍|人|个|项|条|分))"
+)
+_CONDITION_RE = re.compile(
+    r"(?:若|如果|倘若|凡是|凡|一旦|除非|否则|满足|符合|达到|超出|超过|不一致|缺失|遗漏|逾期|超期|"
+    r"齐全|后方可|方可|后才能|"
+    r"未(?:提供|提交|通过|完成|满足|达到|经|在|按|及时|齐全)|"
+    r"不(?:符合|满足|一致|齐全|完整|足|超过|低于)|"
+    r"无.{0,8}(?:不得|不予|不能))"
+)
+_ACTION_RE = re.compile(
+    r"(?:则|即|应|须|需|必须|不得|禁止|严禁|不予|退回|驳回|拒绝|通过|放行|提交|审批|复核|审核|"
+    r"核验|校验|检查|核对|判断|判定|触发|计入|扣除|暂停|终止|冻结|通知|告知|补正|补齐|重新|"
+    r"方可|才能|可继续|自动|记录|留痕|归档|支付|付款|入账|发放|调整|清零|转交|升级|上报|报批|"
+    r"批准|同意|变更为|更新为|标记为|判定为|视为|作废|失效|生效|提供|上传|填写|录入|选择|签署|"
+    r"签订|比对|计算|汇总|受理|报销|核定|解除|执行)"
+)
+_CONTROL_RE = re.compile(
+    r"(?:必须|应当|应在|应于|应按|应自|应及时|应由|应予|不得|禁止|严禁|"
+    r"仅(?:允许|限|可由)?|只(?:允许|能|可)|须|需(?:要)?|"
+    r"由.{1,15}(?:负责|审批|复核|审核|确认)|未经.{1,25}不得|须经|需经|"
+    r"按.{1,15}(?:规定|标准|制度|口径|规则|要求|原则))"
+)
+
+
+def _rule_description_executable(text: Any) -> bool:
+    """Heuristic: does a business-rule description state executable logic?
+
+    Accepts explicit formulas/thresholds, condition→action judgments and
+    control/deontic constraints; rejects bare slogans and plain process-step
+    narration.  It is a structural guard, not a substitute for business review.
+    """
+    value = str(text or "").strip()
+    if len(_normalize_for_copy(value)) < 4:
+        return False
+    has_formula = bool(_FORMULA_RE.search(value))
+    has_threshold = bool(_THRESHOLD_RE.search(value))
+    has_condition = bool(_CONDITION_RE.search(value))
+    has_action = bool(_ACTION_RE.search(value))
+    has_control = bool(_CONTROL_RE.search(value))
+    if has_formula:
+        return True
+    if has_threshold and (has_action or has_condition or has_control):
+        return True
+    if has_condition and has_action:
+        return True
+    if has_control and has_action:
+        return True
+    return False
 
 
 class InvariantEngine:
@@ -311,9 +429,15 @@ class InvariantEngine:
         self._mark("R-SCENE-004")
         acts = model.activities
         exempt_pairs = same_role_exception_pairs(model)
+        _collab_policy = bool((getattr(model, "extras", None) or {}).get("collaboration_role_sets_exempt"))
         for prev, cur in zip(acts, acts[1:]):
             pset, cset = set(prev.role_refs), set(cur.role_refs)
+            # User rule (2026-12-18/22): same-role consecutive independent
+            # activities are forbidden; multi-role collaborative activities
+            # (dashed group, role_refs has 2+ roles) are exempt.
             if pset and pset == cset:
+                if _collab_policy and len(pset) > 1:
+                    continue
                 if (prev.id, cur.id) in exempt_pairs:
                     continue
                 self._add("R-SCENE-004", "activity", cur.id, cur.code, "role_refs",
@@ -340,6 +464,9 @@ class InvariantEngine:
         act_by_id = {a.id: a for a in model.activities}
         scene_ids = {s.id for s in model.scenes}
         covered: dict[str, int] = {}
+        code_counts = _dups([str(t.code or "").strip() for t in model.l6_tasks if str(t.code or "").strip()])
+        seen_codes: set[str] = set()
+        group_tasks: dict[str, list[Any]] = {}
         for t in model.l6_tasks:
             code = t.code or t.id
             act = act_by_id.get(t.l5_ref)
@@ -348,16 +475,70 @@ class InvariantEngine:
                           f"L6 {code} 引用的 L5 活动不存在: {t.l5_ref!r}")
             else:
                 covered[t.l5_ref] = covered.get(t.l5_ref, 0) + 1
+                group_tasks.setdefault(t.l5_ref, []).append(t)
                 if t.l5_name and t.l5_name != act.name:
                     self._add("R-SHEET-006", "l6", t.id, code, "l5_name",
                               f"L6 {code} 的 L5 活动名称『{t.l5_name}』与现存活动『{act.code} {act.name}』不一致")
+            # R-SHEET-005: pure numeric hierarchical code
+            # "{两位L5编号}-{两位顺序号}" (e.g. 01-01); no letter prefixes /
+            # legacy three-digit or T-/L6- spellings.
+            raw_code = str(t.code or "").strip()
+            m = _L6_CODE_RE.fullmatch(raw_code)
+            if not m:
+                self._add(
+                    "R-SHEET-005", "l6", t.id, code, "code",
+                    f"L6 编号须为「两位L5编号-两位顺序号」（如 01-01、01-02），"
+                    f"不得使用字母前缀/T-/L6-/三位历史编号: {t.code!r}",
+                    detail={"actual": t.code, "expected_pattern": r"^\d{2}-\d{2}$"},
+                )
+            elif act is not None and m.group(1) != str(act.code):
+                self._add(
+                    "R-SHEET-005", "l6", t.id, code, "code",
+                    f"L6 编号 {t.code} 的 L5 前缀与所属活动编号 {act.code} 不一致（跨 L5 串号）",
+                    detail={"prefix": m.group(1), "activity_code": str(act.code)},
+                )
+            if raw_code:
+                if raw_code in seen_codes:
+                    self._add(
+                        "R-SHEET-005", "l6", t.id, code, "code",
+                        f"L6 编号重复: {raw_code!r}（出现 {code_counts.get(raw_code, 2)} 次；每个任务编号须唯一）",
+                    )
+                else:
+                    seen_codes.add(raw_code)
             if t.responsible_role_ref not in role_ids:
                 self._add("R-SHEET-005", "l6", t.id, code, "responsible_role_ref",
                           f"L6 {code} 责任角色不在角色职责表中: {t.responsible_role_ref!r}")
+            elif act is not None and act.role_refs and t.responsible_role_ref not in act.role_refs:
+                self._add(
+                    "R-SHEET-005", "l6", t.id, code, "responsible_role_ref",
+                    f"L6 {code} 责任角色不在所属活动 {act.code} {act.name} 的责任角色集合内: "
+                    f"{t.responsible_role_ref!r}",
+                )
             for ref in t.notify_role_refs:
                 if ref not in role_ids:
                     self._add("R-SHEET-005", "l6", t.id, code, "notify_role_refs",
                               f"L6 {code} 知会角色不在角色职责表中: {ref!r}")
+            # R-SHEET-005: task name / operation steps must be substantive and
+            # must not copy or near-verbatim reproduce the owning L5 activity.
+            for field, label in (("task_name", "L6 任务名"),
+                                 ("task_description", "L6 作业步骤描述")):
+                val = str(getattr(t, field, "") or "").strip()
+                if not val:
+                    self._add("R-SHEET-005", "l6", t.id, code, field,
+                              f"L6 {code} 的{label}不能为空")
+                    continue
+                if _is_placeholder(val):
+                    self._add("R-SHEET-005", "l6", t.id, code, field,
+                              f"L6 {code} 的{label}不能是占位内容『{val}』")
+                    continue
+                if act is not None and (
+                    _is_verbatim_copy(val, act.name) or _is_verbatim_copy(val, act.description)
+                ):
+                    self._add(
+                        "R-SHEET-005", "l6", t.id, code, field,
+                        f"L6 {code} 的{label}照抄或近逐字复制所属 L5 活动 {act.code} 的"
+                        "名称/描述，须改写为具体可执行的作业任务或操作步骤",
+                    )
             for title, field in (self.policy.l6_empty_fields or {}).items():
                 val = str(getattr(t, field, "") or "").strip()
                 if not val:
@@ -375,6 +556,33 @@ class InvariantEngine:
                 if ref not in scene_ids:
                     self._add("R-COLLAB-005", "l6", t.id, code, "scenario_refs",
                               f"L6 {code} 引用的场景不存在: {ref!r}")
+        # R-SHEET-005: within each L5 group codes start at -01 and are
+        # continuous in row order; rows follow the L5 activity order.
+        for l5_ref, tasks in group_tasks.items():
+            act = act_by_id.get(l5_ref)
+            if act is None:
+                continue
+            for idx, t in enumerate(tasks, 1):
+                expected = f"{act.code}-{idx:02d}"
+                actual = str(t.code or "").strip()
+                if actual != expected:
+                    self._add(
+                        "R-SHEET-005", "l6", t.id, t.code or t.id, "code",
+                        f"L6 {act.code} 组内编号须从 {act.code}-01 起顺序连续递增："
+                        f"第 {idx} 条应为 {expected}，实际为 {actual!r}",
+                    )
+        act_order = {a.id: i for i, a in enumerate(model.activities)}
+        prev_order = -1
+        for t in model.l6_tasks:
+            if t.l5_ref not in act_order:
+                continue
+            cur_order = act_order[t.l5_ref]
+            if cur_order < prev_order:
+                self._add(
+                    "R-SHEET-005", "l6", t.id, t.code or t.id, "order",
+                    f"L6 任务 {t.code or t.id} 未按 L5 活动顺序排列（先列后续活动再回列前序活动）",
+                )
+            prev_order = max(prev_order, cur_order)
         for a in model.activities:
             if not covered.get(a.id):
                 self._add("R-SHEET-005", "activity", a.id, a.code, "l6_tasks",
@@ -399,10 +607,42 @@ class InvariantEngine:
                 if b.l5_name and b.l5_name != act.name:
                     self._add("R-SHEET-004", "bi", b.id, code, "l5_name",
                               f"BI 序号 {b.seq} 的 L5 活动名称『{b.l5_name}』与现存活动『{act.code} {act.name}』不一致")
-            if not b.page.strip():
-                self._add("R-SHEET-004", "bi", b.id, code, "bi_page", f"BI 序号 {b.seq} 的 BI 页面名称为空")
-            if not b.field_name.strip():
-                self._add("R-SHEET-004", "bi", b.id, code, "field_name", f"BI 序号 {b.seq} 的属性字段名称为空")
+            # R-SHEET-004: every captured BI field must be substantive, not an
+            # empty/placeholder shell (remark remains optional).
+            for attr, label in _BI_SUBSTANTIVE_FIELDS:
+                field = "bi_page" if attr == "page" else attr
+                val = str(getattr(b, attr, "") or "").strip()
+                if not val:
+                    self._add("R-SHEET-004", "bi", b.id, code, field,
+                              f"BI 序号 {b.seq} 的{label}为空")
+                elif _is_placeholder(val):
+                    self._add("R-SHEET-004", "bi", b.id, code, field,
+                              f"BI 序号 {b.seq} 的{label}不能是占位内容『{val}』")
+            # R-SHEET-004: a dropdown edit method must carry real options.
+            edit_method = str(b.edit_method or "").strip()
+            if "下拉" in edit_method:
+                options: list[str] = []
+                extras = b.extras or {}
+                for key in ("options", "option_values"):
+                    raw_opts = extras.get(key)
+                    tokens: list[str] = []
+                    if isinstance(raw_opts, (list, tuple, set)):
+                        tokens = [str(x).strip() for x in raw_opts if str(x).strip()]
+                    elif isinstance(raw_opts, str):
+                        tokens = [x.strip() for x in re.split(r"[,，、;；/|]", raw_opts) if x.strip()]
+                    tokens = [x for x in tokens if not _is_placeholder(x)]
+                    if tokens:
+                        options = tokens
+                        break
+                if not options:
+                    self._add(
+                        "R-SHEET-004", "bi", b.id, code, "edit_method",
+                        f"BI 序号 {b.seq} 的编辑方式含「下拉」但 extras.options/option_values "
+                        "没有有效选项（不接受无选项下拉）",
+                        detail={"edit_method": edit_method,
+                                "options": extras.get("options"),
+                                "option_values": extras.get("option_values")},
+                    )
         if self.policy.require_bi_coverage:
             for a in model.activities:
                 if a.id not in referenced:
@@ -506,31 +746,56 @@ class InvariantEngine:
             elif k.owner_role_ref and k.owner_role_ref not in role_ids:
                 self._add("R-CONTENT-004", "kcp", k.id, code, "owner_role_ref",
                           f"KCP {code} 责任角色引用不存在: {k.owner_role_ref!r}")
-            if self.policy.require_kcp_ppi and (model.ppis or model.metrics):
-                if not k.ppi_refs:
-                    self._add("R-CONTENT-004", "kcp", k.id, code, "ppi_refs",
-                              f"KCP {code} 未关联任何配套 PPI/指标")
-                for ref in k.ppi_refs:
+            # R-CONTENT-004 / R-CONTENT-009 / Q-SJ-12: every KCP must link at
+            # least one existing, bidirectional PPI.  Explicit link is either
+            # ``ppi_refs`` resolving to a PPI entity or a substantive
+            # ``ppi_support_text`` naming an existing PPI (which must still
+            # reverse-link this KCP).  Dangling/blank refs never pass silently.
+            if self.policy.require_kcp_ppi:
+                resolved_ppis: list[Any] = []
+                for ref in (k.ppi_refs or []):
                     if ref in ppi_by_id:
                         p = ppi_by_id[ref]
+                        resolved_ppis.append(p)
                         if k.id not in p.kcp_refs:
                             self._add("R-CONTENT-004", "kcp", k.id, code, "ppi_refs",
                                       f"KCP {code} 的配套 PPI {p.code} 未反向关联本 KCP")
                     elif ref in metric_by_id:
+                        # A metric id stays resolvable (not dangling) but does
+                        # not by itself replace the PPI↔KCP link.
                         continue
                     else:
                         self._add("R-SHEET-006", "kcp", k.id, code, "ppi_refs",
                                   f"KCP {code} 的配套 PPI/指标引用不存在: {ref!r}")
-            # Q-SJ-12: every KCP must have at least one resolvable PPI/metric
-            # attached, even when the model contains no PPIs/metrics at all.
-            if self.policy.require_kcp_ppi:
-                valid_links = [ref for ref in (k.ppi_refs or [])
-                               if ref in ppi_by_id or ref in metric_by_id]
-                if not valid_links:
+                        self._add("R-CONTENT-004", "kcp", k.id, code, "ppi_refs",
+                                  f"KCP {code} 的配套 PPI 引用无法解析: {ref!r}")
+                support_text = str(k.ppi_support_text or "").strip()
+                support_matched: list[Any] = []
+                if support_text and not _is_placeholder(support_text):
+                    for p in model.ppis:
+                        p_code = str(p.code or "").strip()
+                        p_name = str(p.name or "").strip()
+                        if (p_code and p_code in support_text) or (p_name and p_name in support_text):
+                            support_matched.append(p)
+                if support_matched and not resolved_ppis:
+                    if any(k.id in p.kcp_refs for p in support_matched):
+                        resolved_ppis.extend(support_matched)
+                    else:
+                        self._add("R-CONTENT-004", "kcp", k.id, code, "ppi_support_text",
+                                  f"KCP {code} 的配套 PPI 说明关联的 PPI 未反向关联本 KCP")
+                if not resolved_ppis and not support_matched:
+                    self._add(
+                        "R-CONTENT-004", "kcp", k.id, code, "ppi_refs",
+                        f"KCP {code} 未关联任何有效的配套 PPI（每个 KCP 至少关联 1 个存在的 PPI，"
+                        "或在配套 PPI 说明中明确关联）",
+                        detail={"ppi_refs": list(k.ppi_refs or []),
+                                "ppi_support_text": support_text},
+                    )
                     self._add(
                         "Q-SJ-12", "kcp", k.id, code, "ppi_refs",
                         f"KCP {code} 未配置至少 1 个可解析的配套 PPI",
-                        detail={"ppi_refs": list(k.ppi_refs or [])},
+                        detail={"ppi_refs": list(k.ppi_refs or []),
+                                "ppi_support_text": support_text},
                     )
 
         for p in model.ppis:
@@ -583,8 +848,15 @@ class InvariantEngine:
                                   f"PPI {code} 关联的 KCP 不存在: {ref!r}")
                         continue
                     if p.id not in k.ppi_refs:
-                        self._add("R-CONTENT-009", "ppi", p.id, code, "kcp_refs",
-                                  f"KCP {k.code} 未反向关联 PPI {code}")
+                        support_text = str(k.ppi_support_text or "").strip()
+                        linked_by_text = bool(
+                            support_text and not _is_placeholder(support_text)
+                            and ((p.code and str(p.code) in support_text)
+                                 or (p.name and str(p.name) in support_text))
+                        )
+                        if not linked_by_text:
+                            self._add("R-CONTENT-009", "ppi", p.id, code, "kcp_refs",
+                                      f"KCP {k.code} 未反向关联 PPI {code}")
                     if k.activity_ref and p.activity_ref and k.activity_ref != p.activity_ref:
                         self._add("R-CONTENT-009", "ppi", p.id, code, "kcp_refs",
                                   f"PPI {code} 与关联 KCP {k.code} 的活动不一致")
@@ -636,6 +908,7 @@ class InvariantEngine:
         for r in model.business_rules:
             code = r.code or r.id
             l5_ok = r.owning_l5_ref in act_by_id
+            owning_act = act_by_id.get(r.owning_l5_ref)
             if not l5_ok:
                 self._add("R-SHEET-006", "business_rule", r.id, code, "owning_l5_ref",
                           f"业务规则 {code} 所属 L5 活动不存在: {r.owning_l5_ref!r}")
@@ -646,14 +919,38 @@ class InvariantEngine:
             elif l5_ok and l6.l5_ref != r.owning_l5_ref:
                 self._add("R-SHEET-006", "business_rule", r.id, code, "owning_l6_ref",
                           f"业务规则 {code} 所属 L6 {l6.code} 不属于所属 L5 {r.owning_l5_ref}")
-            for ref in r.applies_to_activity_refs:
+            applies = list(r.applies_to_activity_refs or [])
+            if not applies:
+                self._add(
+                    "R-SHEET-006", "business_rule", r.id, code, "applies_to_activity_refs",
+                    f"业务规则 {code} 未指定适用活动（applies_to_activity_refs 不能为空，至少 1 个有效活动）",
+                )
+            for ref in applies:
                 if ref not in act_by_id:
                     self._add("R-SHEET-006", "business_rule", r.id, code, "applies_to_activities",
                               f"业务规则 {code} 适用的活动不存在: {ref!r}")
-            for field in ("name", "description"):
-                if not str(getattr(r, field) or "").strip():
+            for field, label in (("name", "规则名称"), ("description", "规则描述")):
+                val = str(getattr(r, field) or "").strip()
+                if not val:
                     self._add("R-SHEET-006", "business_rule", r.id, code, field,
-                              f"业务规则 {code} 的 {field} 不能为空")
+                              f"业务规则 {code} 的{label}（{field}）不能为空")
+                elif _is_placeholder(val):
+                    self._add("R-SHEET-006", "business_rule", r.id, code, field,
+                              f"业务规则 {code} 的{label}（{field}）不能是占位内容『{val}』")
+            description = str(r.description or "").strip()
+            if description and not _is_placeholder(description):
+                if not _rule_description_executable(description):
+                    self._add(
+                        "R-SHEET-006", "business_rule", r.id, code, "description",
+                        f"业务规则 {code} 的规则描述未体现可执行逻辑（须为条件→判断→动作，"
+                        "或明确计算公式/阈值/控制约束；不能是口号或流程步骤复述）",
+                    )
+                if owning_act is not None and _is_verbatim_copy(description, owning_act.description):
+                    self._add(
+                        "R-SHEET-006", "business_rule", r.id, code, "description",
+                        f"业务规则 {code} 的规则描述与所属 L5 活动 {owning_act.code} 的描述"
+                        "相同或近逐字复制，须提炼为稳定、具体到字段/业务判断的业务规则",
+                    )
 
     # -- rule group 9: flow nodes / edges ---------------------------------
     def _check_flow(self, model: FlowModel) -> None:

@@ -47,8 +47,10 @@ import copy
 import datetime as dt
 import hashlib
 import json
+import math
 import re
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -67,6 +69,7 @@ from .schema_guard import (
     normalize_merges,
     parse_a1_range,
 )
+from .support_format import _planned_effective_rows
 
 __all__ = [
     "SCENE_PLAN_SCHEMA",
@@ -91,6 +94,66 @@ SCENE_LAYOUT_SCHEMA = "flow-expert.scene-writer.layout/1.0"
 DEFAULT_GROUP_LABELS = ("流程场景", "流程场景要素", "L5活动与责任角色")
 SCENE_TAB_TITLE = "流程场景清单"
 _MARK_VARIANTS = frozenset({"✔️", "✔", "√", "✓"})
+_MARK_BASES = frozenset({"✔", "√", "✓"})
+
+
+def _is_checkmark(value: Any) -> bool:
+    """True for every supported tick variant (with or without VS16)."""
+    return norm_text(value).replace("\ufe0f", "") in _MARK_BASES
+
+
+def _normalize_scene_row_ticks(
+    values: list[str], meta_count: int, width: int,
+) -> tuple[list[str], int]:
+    """Keep every activity-cell tick as an independent canonical CHECKMARK."""
+    out = [clean_cell(v) for v in values]
+    count = 0
+    for c in range(max(meta_count, 0), min(width, len(out))):
+        if _is_checkmark(out[c]):
+            out[c] = CHECKMARK
+            count += 1
+    return out, count
+
+
+def _same_value_data_merges(rows: list[Mapping[str, Any]], meta_count: int) -> list[list[int]]:
+    """Vertical data-area merges for consecutive same-value non-empty meta cells.
+
+    Only metadata columns (0..meta_count-1) participate.  Activity columns are
+    never merged in any direction.  A group is a maximal run of adjacent scene
+    rows whose cell in the same column has identical non-empty text; empty
+    cells and differing text break groups.
+    """
+    merges: list[list[int]] = []
+    n = len(rows)
+    for c in range(max(int(meta_count), 0)):
+        i = 0
+        while i < n:
+            row_i = rows[i]
+            vals_i = row_i.get("values") or []
+            v_i = clean_cell(vals_i[c]) if c < len(vals_i) else ""
+            if not v_i.strip():
+                i += 1
+                continue
+            j = i + 1
+            while j < n:
+                prev, cur = rows[j - 1], rows[j]
+                try:
+                    if int(cur.get("sheet_row")) != int(prev.get("sheet_row")) + 1:
+                        break
+                except (TypeError, ValueError):
+                    break
+                vals_j = cur.get("values") or []
+                v_j = clean_cell(vals_j[c]) if c < len(vals_j) else ""
+                if not v_j.strip() or v_j != v_i:
+                    break
+                j += 1
+            if j - i > 1:
+                merges.append([
+                    int(row_i.get("sheet_row")) - 1, c,
+                    int(rows[j - 1].get("sheet_row")) - 1, c,
+                ])
+            i = j
+    return merges
 
 
 # ---------------------------------------------------------------------------
@@ -267,8 +330,13 @@ class SceneSheetPlan:
     def executable(self) -> bool:
         return self.ok
 
-    def desired_matrix(self) -> list[list[str]]:
-        """Expected cell strings for rows 1..needed_rows, each of length width."""
+    @property
+    def data_merges(self) -> list[list[int]]:
+        """Expected data-area vertical merges (same-value non-empty meta cells)."""
+        return _same_value_data_merges(self.rows or [], int(self.meta_col_count))
+
+    def logical_matrix(self) -> list[list[str]]:
+        """Logical cell strings before merge slaves are read back empty."""
         width = self.width
         out = [[clean_cell(x) for x in (self.row1 or [])]]
         out.append([clean_cell(x) for x in (self.header or [])])
@@ -277,8 +345,35 @@ class SceneSheetPlan:
             out.append([clean_cell(x) for x in (r.get("values") or [])])
         return [(row + [""] * width)[:width] for row in out]
 
+    @property
+    def expected_effective_rows(self) -> list[list[str]]:
+        """Data rows with merge slaves filled from their masters (same rule as support tabs)."""
+        physical = self.desired_matrix()
+        if len(physical) <= 3:
+            return []
+        eff = _planned_effective_rows(
+            physical[0], physical[1:], _expected_merges_of(self), self.width,
+        )
+        return [list(r) for r in eff[2:]]
+
+    def desired_matrix(self) -> list[list[str]]:
+        """Expected raw readback rows 1..needed_rows, each of length width.
+
+        Merged slave cells read back empty in spreadsheets, so only the
+        top-left master keeps its value; every activity/tick cell stays an
+        independent value because activity columns are never merged.
+        """
+        out = self.logical_matrix()
+        for m in self.data_merges:
+            r1, c1, r2, _c2 = m
+            for rr in range(r1 + 1, r2 + 1):
+                if 0 <= rr < len(out) and 0 <= c1 < self.width:
+                    out[rr][c1] = ""
+        return out
+
     # -- serialization -----------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
+        data_merges = self.data_merges
         d: dict[str, Any] = {
             "schema": SCENE_PLAN_SCHEMA,
             "status": self.status,
@@ -293,7 +388,9 @@ class SceneSheetPlan:
             "header": copy.deepcopy(self.header),
             "row1": copy.deepcopy(self.row1),
             "row1_groups": copy.deepcopy(self.row1_groups),
-            "merges": normalize_merges(self.merges),
+            "merges": _expected_merges_of(self),
+            "data_merges": data_merges,
+            "expected_effective_rows": self.expected_effective_rows,
             "role_row_values": copy.deepcopy(self.role_row_values),
             "header_row": int(self.header_row),
             "role_row": int(self.role_row),
@@ -315,24 +412,36 @@ class SceneSheetPlan:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "SceneSheetPlan":
         issues = list(d.get("needs_review") or d.get("issues") or [])
+        meta_count = int(d.get("meta_col_count") or 4)
+        columns = copy.deepcopy(list(d.get("columns") or []))
+        n_act = sum(1 for c in columns if c.get("kind") == "activity")
+        width = meta_count + n_act
+        rows: list[dict[str, Any]] = []
+        check_count = 0
+        for i, r in enumerate(d.get("rows") or []):
+            vals, cnt = _normalize_scene_row_ticks(
+                [clean_cell(x) for x in (r.get("values") or [])], meta_count, width,
+            )
+            check_count += cnt
+            row_out: dict[str, Any] = {"sheet_row": int(r.get("sheet_row", 4 + i)), "values": vals}
+            if r.get("scenario") is not None:
+                row_out["scenario"] = copy.deepcopy(r.get("scenario"))
+            rows.append(row_out)
+        groups = copy.deepcopy(list(d.get("row1_groups") or [])) or _row1_groups(meta_count, n_act)
+        merges = normalize_merges(
+            _compose_merges(groups, meta_count) + _same_value_data_merges(rows, meta_count)
+        )
         obj = cls(
             header=[clean_cell(x) for x in (d.get("header") or [])],
             role_row_values=[clean_cell(x) for x in (d.get("role_row_values") or [])],
-            rows=[
-                {
-                    "sheet_row": int(r.get("sheet_row", 4 + i)),
-                    "values": [clean_cell(x) for x in (r.get("values") or [])],
-                    **({"scenario": copy.deepcopy(r.get("scenario"))} if r.get("scenario") is not None else {}),
-                }
-                for i, r in enumerate(d.get("rows") or [])
-            ],
-            columns=copy.deepcopy(list(d.get("columns") or [])),
-            meta_col_count=int(d.get("meta_col_count") or 4),
+            rows=rows,
+            columns=columns,
+            meta_col_count=meta_count,
             row1=[clean_cell(x) for x in (d.get("row1") or [])],
-            row1_groups=copy.deepcopy(list(d.get("row1_groups") or [])),
-            merges=normalize_merges(d.get("merges") or []),
-            checkmark=str(d.get("checkmark") or CHECKMARK),
-            checkmark_count=int(d.get("checkmark_count") or 0),
+            row1_groups=groups,
+            merges=merges,
+            checkmark=CHECKMARK,
+            checkmark_count=check_count,
             sheet_title=str(d.get("sheet_title") or SCENE_TAB_TITLE),
             sheet_id=d.get("sheet_id"),
             header_row=int(d.get("header_row") or 2),
@@ -404,10 +513,10 @@ class SceneSheetPlan:
         p_issues: list[dict[str, Any]] = []
         p_advisories: list[dict[str, Any]] = []
         sc = _plan_scene(model, layout, config or ProjectionConfig(), p_issues, p_advisories)
-        if preserve_role_row:
-            width = len(sc.get("columns") or [])
-            live_role = [clean_cell(x) for x in (layout.get("role_row") or [])]
-            sc["role_row_values"] = (live_role + [""] * width)[:width]
+        # INC-0633: role row is always derived from the current model; the
+        # legacy preserve_role_row=True behaviour kept stale template roles
+        # and is intentionally no longer honoured.
+        preserve_role_row = False
         obj = cls._from_scene_dict(
             sc, model=model, layout=layout, base_issues=p_issues, advisories=p_advisories,
             live_row1=layout.get("row1") if layout.get("row1") is not None else sc.get("row1"),
@@ -446,15 +555,18 @@ class SceneSheetPlan:
         rows: list[dict[str, Any]] = []
         check_count = 0
         for i, r in enumerate(sc.get("rows") or []):
-            vals = [clean_cell(x) for x in (r.get("values") or [])]
-            check_count += sum(1 for x in vals if norm_text(x) in _MARK_VARIANTS)
+            vals, cnt = _normalize_scene_row_ticks(
+                [clean_cell(x) for x in (r.get("values") or [])], meta_count, width,
+            )
+            check_count += cnt
             row_out: dict[str, Any] = {"sheet_row": int(r.get("sheet_row", 4 + i)), "values": vals}
             if isinstance(r.get("scenario"), Mapping):
                 row_out["scenario"] = copy.deepcopy(dict(r["scenario"]))
             rows.append(row_out)
         groups = _row1_groups(meta_count, n_act)
         row1 = _compose_row1(groups, width, live_row1)
-        merges = _compose_merges(groups, meta_count)
+        data_merges = _same_value_data_merges(rows, meta_count)
+        merges = normalize_merges(_compose_merges(groups, meta_count) + data_merges)
         role_names: list[str] | None = None
         if model is not None:
             names: set[str] = set()
@@ -481,8 +593,8 @@ class SceneSheetPlan:
             row1=row1,
             row1_groups=groups,
             merges=merges,
-            checkmark=str(sc.get("checkmark") or CHECKMARK),
-            checkmark_count=int(sc.get("checkmark_count") if sc.get("checkmark_count") is not None else check_count),
+            checkmark=CHECKMARK,
+            checkmark_count=check_count,
             sheet_title=str(sc.get("sheet_title") or lay.get("sheet_title") or SCENE_TAB_TITLE),
             sheet_id=sc.get("sheet_id") or lay.get("sheet_id"),
             header_row=int(sc.get("header_row") or 2),
@@ -514,6 +626,275 @@ def build_scene_plan(
         model, scene_layout=scene_layout, config=config, sheet_title=sheet_title, sheet_id=sheet_id,
         preserve_role_row=preserve_role_row,
     )
+
+
+# ---------------------------------------------------------------------------
+# R-SCENE-005 / R-TPL-006: deterministic visual layout + real readback
+# ---------------------------------------------------------------------------
+
+_SCENE_FONT_FAMILY = "微软雅黑"
+_SCENE_BORDER_COLOR = "#8F959E"
+_SCENE_ROW1_BG = "#B4C6E7"
+_SCENE_HEADER_BG = "#DDEBF7"
+_SCENE_DATA_BG = "#FFFFFF"
+_SCENE_ROW_SCALE = 1.26  # adapter.set_row_height sends fixedSize=round(px*scale)
+
+
+def _text_px(text: Any, bold: bool = False) -> float:
+    """Conservative Feishu pixel width estimate for 10px-style CJK/ASCII."""
+    raw = clean_cell(text)
+    factor = 1.04 if bold else 1.0
+    return sum((12.6 if ord(ch) > 127 else 6.6) * factor for ch in raw if ch != "\n")
+
+
+def _wrapped_lines(text: Any, col_width_px: int, bold: bool = False) -> int:
+    raw = clean_cell(text)
+    if not raw:
+        return 1
+    usable = max(24.0, float(col_width_px) - 12.0)
+    total = 0
+    for seg in raw.split("\n"):
+        if not seg:
+            continue
+        total += max(1, int(math.ceil(_text_px(seg, bold=bold) / usable)))
+    return max(1, total)
+
+
+def _fit_two_line_width(
+    cells: list[tuple[str, bool]], *, min_px: int = 64, max_px: int = 420,
+) -> int:
+    """Narrowest width where content wraps to at most 2 lines (never 3)."""
+    lo, hi = int(min_px), int(max_px)
+
+    def fits(px: int) -> bool:
+        return all(_wrapped_lines(txt, px, bold=bold) <= 2 for txt, bold in cells if clean_cell(txt))
+
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if fits(mid):
+            hi = mid
+        else:
+            lo = mid + 1
+    if not fits(lo):
+        # Extremely long content still must not be silently clipped: use the
+        # max width and let wrap/height verification expose any >2 line cell.
+        return int(max_px)
+    return int(lo)
+
+
+def _scene_style_spec(row: int, col: int, name_col: int) -> dict[str, Any]:
+    border = {side: {"style": "solid", "weight": "thin", "color": _SCENE_BORDER_COLOR}
+              for side in ("top", "bottom", "left", "right")}
+    if row == 1:
+        bg, weight, align = _SCENE_ROW1_BG, "bold", "center"
+    elif row in (2, 3):
+        bg, weight, align = _SCENE_HEADER_BG, "bold", "center"
+    else:
+        bg, weight = _SCENE_DATA_BG, "normal"
+        align = "left" if col == name_col else "center"
+    return {
+        "cell_styles": {
+            "word_wrap": "auto-wrap",
+            "horizontal_alignment": align,
+            "vertical_alignment": "middle",
+            "font_family": _SCENE_FONT_FAMILY,
+            "font_size": 10,
+            "font_weight": weight,
+            "font_color": "#000000",
+            "background_color": bg,
+        },
+        "border_styles": border,
+    }
+
+
+def _scene_layout_spec(plan: SceneSheetPlan) -> dict[str, Any]:
+    width = int(plan.width)
+    needed = int(plan.needed_rows)
+    meta = int(plan.meta_col_count)
+    header = list(plan.header or [])
+    roles = list(plan.role_row_values or [])
+    rows = [list(r.get("values") or []) for r in (plan.rows or [])]
+    name_col = next((i + 1 for i, h in enumerate(header) if norm_text(h) == "流程场景名称"), 2)
+    col_widths: dict[int, int] = {}
+    for c in range(1, width + 1):
+        if c <= meta:
+            cells = [(header[c - 1] if c - 1 < len(header) else "", True)]
+            cells += [(r[c - 1] if c - 1 < len(r) else "", False) for r in rows]
+            col_widths[c] = _fit_two_line_width(cells, min_px=64, max_px=420)
+        else:
+            cells = [
+                (header[c - 1] if c - 1 < len(header) else "", True),
+                (roles[c - 1] if c - 1 < len(roles) else "", True),
+            ]
+            col_widths[c] = _fit_two_line_width(cells, min_px=96, max_px=420)
+    desired_row_heights: dict[int, int] = {1: 40}
+    for row_no in range(2, needed + 1):
+        if row_no == 2:
+            lines = max([_wrapped_lines(header[c - 1], col_widths[c], True)
+                         for c in range(1, width + 1) if c - 1 < len(header)] or [1])
+        elif row_no == 3:
+            lines = max([_wrapped_lines(roles[c - 1], col_widths[c], True)
+                         for c in range(1, width + 1) if c - 1 < len(roles)] or [1])
+        else:
+            ri = row_no - 4
+            vals = rows[ri] if 0 <= ri < len(rows) else []
+            lines = max([_wrapped_lines(vals[c - 1], col_widths[c], False)
+                         for c in range(1, width + 1) if c - 1 < len(vals)] or [1])
+        desired_row_heights[row_no] = max(40, min(120, lines * 20 + 12))
+    row_height_requests: dict[int, int] = {}
+    row_heights_readback: dict[int, int] = {}
+    for r, desired in desired_row_heights.items():
+        req = max(1, int(math.ceil(desired / _SCENE_ROW_SCALE)))
+        row_height_requests[r] = req
+        row_heights_readback[r] = int(round(req * _SCENE_ROW_SCALE))
+    return {
+        "schema": "flow-expert.scene-layout-spec/1.0",
+        "width": width,
+        "needed_rows": needed,
+        "name_col": name_col,
+        "col_widths": col_widths,
+        "desired_row_heights": desired_row_heights,
+        "row_height_requests": row_height_requests,
+        "row_heights_readback": row_heights_readback,
+    }
+
+
+def _parse_dim_ranges(items: Any, *, numeric: bool) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for item in items or []:
+        if not isinstance(item, Mapping):
+            continue
+        rg = str((item.get("rows") if numeric else item.get("cols")) or "")
+        try:
+            a, b = (rg.split(":", 1) + [rg.split(":", 1)[0]])[:2]
+            if numeric:
+                start, end = int(a), int(b)
+            else:
+                start, end = _col_num(a), _col_num(b)
+            val = int(round(float(item.get("height" if numeric else "width"))))
+        except Exception:  # noqa: BLE001
+            continue
+        for x in range(start, min(end, start + 500) + 1):
+            out[x] = val
+    return out
+
+
+def _col_num(letter: str) -> int:
+    n = 0
+    for ch in letter.strip().upper():
+        if "A" <= ch <= "Z":
+            n = n * 26 + (ord(ch) - ord("A") + 1)
+    if n <= 0:
+        raise ValueError(f"bad column letter {letter!r}")
+    return n
+
+
+def _format_supported(adapter: Any) -> bool:
+    return all(hasattr(adapter, name) for name in
+               ("set_cell_range_format", "get_cell_range_styles", "get_sheet_structure",
+                "set_row_height", "set_column_width"))
+
+
+def _read_scene_format(adapter: Any, token: str, sid: str,
+                       width: int, rows: int) -> dict[str, Any]:
+    if not all(hasattr(adapter, name) for name in ("get_cell_range_styles", "get_sheet_structure")):
+        return {"supported": False}
+    rng = f"A1:{col_letter(max(width, 1))}{max(rows, 1)}"
+    style_out = adapter.get_cell_range_styles(
+        token, sid, rng, cell_limit=max(2000, width * rows * 2),
+        max_chars=max(2_000_000, width * rows * 160),
+    )
+    if style_out.get("has_more"):
+        raise SceneWriterError(
+            f"style readback truncated for {rng}", stage="readback",
+            reason="style_readback_truncated",
+            hint="扩大 cell_limit/max_chars 后重读，不得把截断结果当完整回读",
+        )
+    ranges = style_out.get("ranges") or []
+    r0 = ranges[0] if ranges and isinstance(ranges[0], Mapping) else {}
+    row_indices = [int(x) for x in (r0.get("row_indices") or [])]
+    col_indices = [_col_num(str(x)) for x in (r0.get("col_indices") or [])]
+    cells_raw = r0.get("cells") or []
+    grid: dict[tuple[int, int], dict[str, Any]] = {}
+    for i, ri in enumerate(row_indices):
+        line = cells_raw[i] if i < len(cells_raw) else []
+        for j, ci in enumerate(col_indices):
+            cell = line[j] if j < len(line) and isinstance(line[j], Mapping) else {}
+            st = cell.get("cell_styles") if isinstance(cell.get("cell_styles"), Mapping) else {}
+            bd = cell.get("border_styles") if isinstance(cell.get("border_styles"), Mapping) else {}
+            grid[(ri, ci)] = {"cell_styles": dict(st), "border_styles": dict(bd), "value": cell.get("value")}
+    struct = adapter.get_sheet_structure(token, sid, rng=rng,
+                                         info_type="row_heights_column_widths")
+    return {
+        "supported": True,
+        "range": rng,
+        "cells": grid,
+        "row_heights": _parse_dim_ranges(struct.get("row_heights"), numeric=True),
+        "col_widths": _parse_dim_ranges(struct.get("column_widths"), numeric=False),
+        "revision": struct.get("revision"),
+    }
+
+
+def _verify_scene_format(fmt: Mapping[str, Any], spec: Mapping[str, Any]) -> dict[str, Any]:
+    if not fmt.get("supported"):
+        return {"supported": False, "ok": True, "checked_cells": 0,
+                "note": "adapter has no sheet_ai style/size readback; format not verified"}
+    width, needed = int(spec["width"]), int(spec["needed_rows"])
+    name_col = int(spec["name_col"])
+    grid = fmt.get("cells") or {}
+    mismatches: list[dict[str, Any]] = []
+    for r in range(1, needed + 1):
+        for c in range(1, width + 1):
+            exp = _scene_style_spec(r, c, name_col)
+            got = grid.get((r, c)) or {}
+            got_st = got.get("cell_styles") or {}
+            got_bd = got.get("border_styles") or {}
+            for k, v in exp["cell_styles"].items():
+                actual = got_st.get(k)
+                # Feishu readback omits font_weight for the default "normal".
+                if k == "font_weight" and actual in (None, ""):
+                    actual = "normal"
+                if actual != v:
+                    mismatches.append({"type": "style_mismatch", "cell": f"{col_letter(c)}{r}",
+                                       "field": k, "expected": v, "actual": actual})
+            for side, wanted in exp["border_styles"].items():
+                side_got = got_bd.get(side) if isinstance(got_bd.get(side), Mapping) else {}
+                for k, v in wanted.items():
+                    if side_got.get(k) != v:
+                        mismatches.append({"type": "border_mismatch", "cell": f"{col_letter(c)}{r}",
+                                           "field": f"border.{side}.{k}", "expected": v,
+                                           "actual": side_got.get(k)})
+    row_mismatches: list[dict[str, Any]] = []
+    for r, exp_h in (spec.get("row_heights_readback") or {}).items():
+        got_h = (fmt.get("row_heights") or {}).get(int(r))
+        if got_h != int(exp_h):
+            row_mismatches.append({"row": int(r), "expected": int(exp_h), "actual": got_h})
+    col_mismatches: list[dict[str, Any]] = []
+    for c, exp_w in (spec.get("col_widths") or {}).items():
+        got_w = (fmt.get("col_widths") or {}).get(int(c))
+        if got_w != int(exp_w):
+            col_mismatches.append({"col": col_letter(int(c)), "expected": int(exp_w), "actual": got_w})
+    ok = not mismatches and not row_mismatches and not col_mismatches
+    return {
+        "supported": True,
+        "ok": ok,
+        "checked_cells": width * needed,
+        "style_mismatch_count": len(mismatches),
+        "style_mismatches": mismatches[:60],
+        "row_height_mismatches": row_mismatches[:40],
+        "col_width_mismatches": col_mismatches[:40],
+        "row_heights_readback": dict(fmt.get("row_heights") or {}),
+        "col_widths_readback": dict(fmt.get("col_widths") or {}),
+        "expected_col_widths": dict(spec.get("col_widths") or {}),
+        "expected_row_heights": dict(spec.get("row_heights_readback") or {}),
+    }
+
+
+def _expected_format_cells(spec: Mapping[str, Any]) -> list[list[dict[str, Any]]]:
+    width, needed = int(spec["width"]), int(spec["needed_rows"])
+    name_col = int(spec["name_col"])
+    return [[_scene_style_spec(r, c, name_col) for c in range(1, width + 1)]
+            for r in range(1, needed + 1)]
 
 
 # ---------------------------------------------------------------------------
@@ -647,7 +1028,7 @@ def _validate_plan(
                         f"活动列 {letter} 列头 {title!r} 与模型活动「{act_title}」不一致（应形如「编号 名称」）",
                         column=letter, actual=title, expected=act_title,
                     ))
-        if not obj.preserve_role_row:
+        if True:
             role_text = norm_text(ac.get("role_text") or "")
             if not role_text:
                 out.append(_issue(
@@ -889,10 +1270,10 @@ def verify_scene_layout(live: Mapping[str, Any], plan: SceneSheetPlan) -> dict[s
 
 
 def _expected_merges_of(plan: SceneSheetPlan) -> list[list[int]]:
-    if plan.merges:
-        return normalize_merges(plan.merges)
-    groups = plan.row1_groups or _row1_groups(int(plan.meta_col_count), plan.width - int(plan.meta_col_count))
-    return _compose_merges(groups, int(plan.meta_col_count))
+    meta_count = int(plan.meta_col_count)
+    groups = plan.row1_groups or _row1_groups(meta_count, plan.width - meta_count)
+    structural = _compose_merges(groups, meta_count)
+    return normalize_merges(structural + plan.data_merges)
 
 
 # ---------------------------------------------------------------------------
@@ -1062,6 +1443,7 @@ def _plan_summary(plan: SceneSheetPlan) -> dict[str, Any]:
         "needed_rows": plan.needed_rows,
         "checkmarks": int(plan.checkmark_count),
         "merges": _expected_merges_of(plan),
+        "data_merges": plan.data_merges,
         "meta_headers": [clean_cell(x) for x in (plan.header or [])[: int(plan.meta_col_count)]],
     }
 
@@ -1173,9 +1555,16 @@ def execute_scene_plan(
     merges0 = normalize_merges(live0["merges"])
     frozen0 = [live0.get("frozen_rows"), live0.get("frozen_cols")]
     dv0 = live0["dv"]
+    layout_spec = _scene_layout_spec(sp)
+    format_enabled = _format_supported(adapter)
+    fmt0 = (_read_scene_format(adapter, scene_token, sid, width, needed_rows)
+            if format_enabled else {"supported": False})
+    fmt_pre = _verify_scene_format(fmt0, layout_spec)
+    format_needed = bool(format_enabled and not fmt_pre.get("ok"))
 
     result["grid_before"] = _grid_of(live0)
     result["sheet"] = {"token": scene_token, "sheet_id": sid, "sheet_title": title}
+    result["expected"]["layout"] = layout_spec
 
     # ---- diff: cells ----
     changes: list[dict[str, Any]] = []
@@ -1260,10 +1649,14 @@ def execute_scene_plan(
         "value_batches": len(value_batches),
         "value_ranges": [rng for b in value_batches for rng, _ in b["ranges"]],
         "value_cells": len(changes),
+        "format_required": format_needed,
+        "format_enforced": format_enabled,
+        "format_ops": (1 + needed_rows + width) if format_needed else 0,
         "planned_write_calls": (
             (1 if add_cols else 0) + (1 if add_rows else 0) + len(extra_merges)
             + len(value_batches) + (1 if deleted_cols_planned else 0) + len(missing_merges)
             + (1 if deleted_rows_planned else 0)
+            + ((1 + needed_rows + width) if format_needed else 0)
         ),
     }
     result["planned"] = planned
@@ -1271,6 +1664,7 @@ def execute_scene_plan(
     nothing_to_do = (
         not changes and not extra_merges and not missing_merges
         and add_cols == 0 and add_rows == 0 and deleted_cols_planned == 0 and deleted_rows_planned == 0
+        and not format_needed
     )
 
     if dry_run:
@@ -1284,10 +1678,14 @@ def execute_scene_plan(
     if nothing_to_do:
         # verify the live state is already exactly as planned before calling it no-op
         verify0 = verify_scene_layout(live0, sp)
+        noop_ok = bool(verify0["ok"] and (not format_enabled or fmt_pre.get("ok")))
+        rb = _readback_block(verify0, live0, live0, dv0, dv0, frozen0, frozen0)
+        rb["format"] = fmt_pre
         result.update({
-            "status": "no_op" if verify0["ok"] else "readback_mismatch",
-            "ok": bool(verify0["ok"]), "no_op": True, "write_calls": 0,
-            "readback": _readback_block(verify0, live0, live0, dv0, dv0, frozen0, frozen0),
+            "status": "no_op" if noop_ok else "readback_mismatch",
+            "ok": bool(noop_ok), "no_op": True, "write_calls": 0,
+            "readback": rb,
+            "format_verification": fmt_pre,
             "residue": {"nonempty_surplus": verify0["surplus"], "clean": verify0["residue_clean"]},
             "finished_at": _now_iso(), "grid_after": _grid_of(live0),
             "diff": {**result["diff"], "cells": [], "cell_change_count": 0,
@@ -1305,6 +1703,7 @@ def execute_scene_plan(
     write_calls = 0
     value_write_calls = 0
     writes: list[dict[str, Any]] = []
+    format_receipts: list[dict[str, Any]] = []
 
     def _delay() -> None:
         if op_delay and op_delay > 0:
@@ -1416,6 +1815,143 @@ def execute_scene_plan(
                 writes.append({"op": "merge_cells", "range": _merge_a1(m)})
                 _delay()
 
+        # 5b) INC-0633: newly added activity columns inherit the measured
+        # template-contract prototype style/width.  Receipts are writes only
+        # (Feishu has no style/width GET); they are labelled accordingly.
+        if format_needed:
+            # INC-0633 R-SCENE-005/R-TPL-006: true styles (word_wrap via
+            # sheet_ai, correct centre alignment, header/data separation),
+            # content-minimised column widths (2-line fit), and adaptive row
+            # heights.  Applies on every run (not only when columns are added)
+            # and is verified by a real style/size readback below.
+            cells_matrix = _expected_format_cells(layout_spec)
+            all_rng = f"A1:{col_letter(width)}{needed_rows}"
+            style_rec = adapter.set_cell_range_format(scene_token, sid, all_rng, cells_matrix)
+            write_calls += 1
+            data_rec = style_rec.get("data") if isinstance(style_rec, Mapping) else {}
+            data_rec = data_rec if isinstance(data_rec, Mapping) else {}
+            upd_cells = int(data_rec.get("updated_cells_count") or 0)
+            if (not isinstance(style_rec, Mapping) or style_rec.get("code") != 0
+                    or upd_cells < width * needed_rows):
+                raise SceneWriterError(
+                    f"scene_format_style_receipt_invalid: code={style_rec.get('code') if isinstance(style_rec, Mapping) else None} "
+                    f"updated_cells={upd_cells} required={width * needed_rows}",
+                    stage="format", reason="scene_style_receipt_invalid",
+                    hint="核对 sheet_ai set_cell_range 返回与表范围；未全部生效不得宣称格式完成",
+                )
+            format_receipts.append({
+                "op": "set_cell_range_format", "range": all_rng,
+                "updated_cells": upd_cells,
+                "warnings": list(data_rec.get("font_warnings") or []),
+                "readback_kind": "readback_verified_later",
+                "receipt": style_rec,
+            })
+            writes.append({"op": "set_cell_range_format", "range": all_rng,
+                           "updated_cells": upd_cells})
+            _delay()
+            # group consecutive columns with identical computed widths
+            groups: list[tuple[int, int, int]] = []
+            c = 1
+            while c <= width:
+                st_c = c
+                w_px = int(layout_spec["col_widths"][c])
+                while c + 1 <= width and int(layout_spec["col_widths"][c + 1]) == w_px:
+                    c += 1
+                groups.append((st_c, c, w_px))
+                c += 1
+            for st_c, en_c, w_px in groups:
+                w_rec = adapter.set_column_width(scene_token, sid, st_c, en_c, w_px)
+                write_calls += 1
+                if (not isinstance(w_rec, Mapping) or w_rec.get("code") not in (0, None)):
+                    raise SceneWriterError(
+                        f"scene_format_width_receipt_invalid: range={st_c}:{en_c} "
+                        f"code={w_rec.get('code') if isinstance(w_rec, Mapping) else None}",
+                        stage="format", reason="scene_width_receipt_invalid",
+                        hint="核对列宽写入回执；不得只以未检查的调用宣称完成",
+                    )
+                format_receipts.append({
+                    "op": "set_column_width", "start": st_c, "end": en_c,
+                    "width_px": w_px, "readback_kind": "readback_verified_later",
+                    "receipt": w_rec,
+                })
+                writes.append({"op": "set_column_width", "start": st_c, "end": en_c,
+                               "width_px": w_px})
+                _delay()
+            for r_no in range(1, needed_rows + 1):
+                req_h = int(layout_spec["row_height_requests"][r_no])
+                h_rec = adapter.set_row_height(scene_token, sid, r_no, r_no, req_h)
+                write_calls += 1
+                if (not isinstance(h_rec, Mapping) or h_rec.get("code") not in (0, None)):
+                    raise SceneWriterError(
+                        f"scene_format_row_height_receipt_invalid: row={r_no} "
+                        f"code={h_rec.get('code') if isinstance(h_rec, Mapping) else None}",
+                        stage="format", reason="scene_row_height_receipt_invalid",
+                        hint="核对行高写入回执与回读尺寸；不得只以调用成功宣称完成",
+                    )
+                format_receipts.append({
+                    "op": "set_row_height", "row": r_no,
+                    "requested_px": req_h,
+                    "expected_readback_px": int(layout_spec["row_heights_readback"][r_no]),
+                    "readback_kind": "readback_verified_later", "receipt": h_rec,
+                })
+                writes.append({"op": "set_row_height", "row": r_no, "requested_px": req_h})
+                _delay()
+
+        if int(ops_done.get("added_columns") or 0) > 0 and not format_enabled:
+            contract_path = Path(__file__).resolve().parent / "standards" / "template-contract.json"
+            _c = json.loads(contract_path.read_text(encoding="utf-8"))
+            _doc_c = (_c.get("document") or {})
+            _scene_c = (_doc_c.get("scene_sheet_online")
+                        or (_doc_c.get("scene_sheet_from_document_xlsx") or {}).get("scene_sheet_online") or {})
+            proto = _scene_c.get("activity_column_prototype") or {}
+            if not proto or not proto.get("style_verified"):
+                raise SceneWriterError(
+                    "scene_activity_format_contract_missing: template-contract.scene_sheet_online.activity_column_prototype required")
+            start_c = grid_cols0 + 1
+            end_c = width
+            rng = f"{col_letter(start_c)}1:{col_letter(end_c)}{max(needed_rows, 3)}"
+            # Legacy test doubles without sheet_ai readback: keep a valid
+            # legacy v2 style subset (real adapters use format_enabled above).
+            _legacy_style = dict(proto["style_verified"])
+            if "word_wrap" in _legacy_style:
+                _legacy_style = {"wrap": 2, "borderType": "FULL_BORDER",
+                                 "borderColor": "#8F959E", "hAlign": 1, "vAlign": 1,
+                                 "backColor": "#DDEBF7",
+                                 "font": {"bold": True, "fontSize": "10pt/1.5"}}
+            style_rec = adapter.set_cell_style(scene_token, sid, rng, _legacy_style)
+            write_calls += 1
+            def _find_k(obj: Any, key: str) -> Any:
+                if isinstance(obj, Mapping):
+                    if key in obj:
+                        return obj[key]
+                    for v in obj.values():
+                        r = _find_k(v, key)
+                        if r is not None:
+                            return r
+                return None
+            _code = style_rec.get("code") if isinstance(style_rec, Mapping) else None
+            _upd = int(_find_k(style_rec, "updatedCells") or 0)
+            _cols = int(_find_k(style_rec, "updatedColumns") or 0)
+            if _code != 0 or _upd <= 0 or _cols < (end_c - start_c + 1):
+                raise SceneWriterError(
+                    f"scene_activity_style_receipt_invalid: code={_code} updatedCells={_upd} updatedColumns={_cols} requiredColumns={end_c - start_c + 1}")
+            format_receipts.append({"op": "set_cell_style", "range": rng,
+                                    "style": dict(proto["style_verified"]),
+                                    "scope": "new_activity_columns",
+                                    "readback_kind": "receipt_not_readback",
+                                    "receipt": style_rec})
+            width_rec = adapter.set_column_width(scene_token, sid, start_c, end_c,
+                                                  int(proto.get("width_px") or 120))
+            write_calls += 1
+            _wcode = width_rec.get("code") if isinstance(width_rec, Mapping) else None
+            if _wcode != 0:
+                raise SceneWriterError(f"scene_activity_width_receipt_invalid: code={_wcode}")
+            format_receipts.append({"op": "set_column_width", "start": start_c, "end": end_c,
+                                    "width_px": int(proto.get("width_px") or 120),
+                                    "scope": "new_activity_columns",
+                "readback_kind": "receipt_not_readback",
+                    "receipt": width_rec})
+
         # 6) shrink trailing rows only when the entire surplus area was blank
         # in the original live snapshot. Rollback re-adds empty rows.
         if deleted_rows_planned > 0:
@@ -1443,7 +1979,9 @@ def execute_scene_plan(
             "ok": False, "no_op": False, "write_calls": write_calls,
             "value_write_calls": value_write_calls,
             "cell_writes": sum(1 for _ in attempted_cells),
-            "writes": writes, "finished_at": _now_iso(),
+            "writes": writes, "format_receipts": format_receipts,
+            "rollback_limitations": ["scene format (styles/widths/heights) is not restored by value/merge compensation"],
+            "finished_at": _now_iso(),
             "error": {"stage": "write", "type": exc.__class__.__name__, "message": str(exc)[:500],
                       "write_calls_before_error": write_calls},
             "rollback": rollback,
@@ -1467,13 +2005,18 @@ def execute_scene_plan(
     frozen1 = [live1.get("frozen_rows"), live1.get("frozen_cols")]
     dv1 = live1["dv"]
     readback_block = _readback_block(verify, live0, live1, dv0, dv1, frozen0, frozen1)
+    fmt1 = (_read_scene_format(adapter, scene_token, sid, width, needed_rows)
+            if format_enabled else {"supported": False})
+    fmt_post = _verify_scene_format(fmt1, layout_spec)
+    readback_block["format"] = fmt_post
     # shrink-policy consistency: requested deletions must be recorded honestly
     if deleted_cols_planned > 0 and int(live1["grid_cols"]) >= grid_cols0:
         readback_block["columns_deleted_note"] = (
             f"requested delete of {deleted_cols_planned} columns but grid_cols_after={live1['grid_cols']}"
         )
     ok = bool(verify["ok"] and readback_block["frozen"]["unchanged"] is True
-              and readback_block["dv"]["unchanged"] is not False)
+              and readback_block["dv"]["unchanged"] is not False
+              and (not format_enabled or fmt_post.get("ok")))
     result.update({
         "status": "applied" if ok else "readback_mismatch",
         "ok": ok, "no_op": False, "write_calls": write_calls,
@@ -1485,6 +2028,8 @@ def execute_scene_plan(
         "rows_deleted": ops_done.get("deleted_rows", 0),
         "columns_added": ops_done.get("added_columns", 0),
         "rows_added": ops_done.get("added_rows", 0),
+        "format_receipts": format_receipts,
+        "format_verification": fmt_post,
         "finished_at": _now_iso(),
     })
     return result
@@ -1589,7 +2134,16 @@ def _compensate_scene(
             actions.append({"op": "restore_deleted_empty_rows", "length": deleted_rows, "ok": True})
         except Exception as exc:  # noqa: BLE001
             actions.append({"op": "restore_deleted_empty_rows", "ok": False, "error": str(exc)[:300]})
-    # 1) restore original values for every attempted cell that now differs
+    # 1) undo added merges first so merged slave cells are writable again
+    # before original values are restored.
+    for rng in reversed(list(ops_done.get("merged") or [])):
+        try:
+            adapter.unmerge_cells(scene_token, f"{sid}!{rng}")
+            actions.append({"op": "unmerge_added_merge", "range": rng, "ok": True})
+        except Exception as exc:  # noqa: BLE001
+            actions.append({"op": "unmerge_added_merge", "range": rng, "ok": False, "error": str(exc)[:300]})
+
+    # 2) restore original values for every attempted cell that now differs
     try:
         live_now = read_scene_layout(adapter, scene_token, sheet_title=title, max_scan_rows=max_scan_rows)
         restore_changes: list[dict[str, Any]] = []
@@ -1608,13 +2162,7 @@ def _compensate_scene(
     except Exception as exc:  # noqa: BLE001
         actions.append({"op": "restore_values", "ok": False, "error": str(exc)[:300]})
 
-    # 2) undo added merges, restore unmerged merges
-    for rng in reversed(list(ops_done.get("merged") or [])):
-        try:
-            adapter.unmerge_cells(scene_token, f"{sid}!{rng}")
-            actions.append({"op": "unmerge_added_merge", "range": rng, "ok": True})
-        except Exception as exc:  # noqa: BLE001
-            actions.append({"op": "unmerge_added_merge", "range": rng, "ok": False, "error": str(exc)[:300]})
+    # 3) restore original merges that this execution removed
     for rng in reversed(list(ops_done.get("unmerged") or [])):
         try:
             adapter.merge_cells(scene_token, f"{sid}!{rng}")
@@ -1622,7 +2170,7 @@ def _compensate_scene(
         except Exception as exc:  # noqa: BLE001
             actions.append({"op": "remerge_original", "range": rng, "ok": False, "error": str(exc)[:300]})
 
-    # 3) remove dimensions that were appended by this execution (they were empty before)
+    # 4) remove dimensions that were appended by this execution (they were empty before)
     added_cols = int(ops_done.get("added_columns") or 0)
     added_rows = int(ops_done.get("added_rows") or 0)
     grid_cols0 = int(live0["grid_cols"])
@@ -1642,7 +2190,7 @@ def _compensate_scene(
         except Exception as exc:  # noqa: BLE001
             actions.append({"op": "delete_added_rows", "ok": False, "error": str(exc)[:300]})
 
-    # 4) verify restored state equals the state before execution
+    # 5) verify restored state equals the state before execution
     restored: bool | None = None
     final_digest: str | None = None
     try:

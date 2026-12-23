@@ -2,7 +2,7 @@
   "schema": "flow-expert.standards-index/2.0",
   "name": "流程专家标准库",
   "version": 2,
-  "updated_at": "2026-12-22T14:13:10+08:00",
+  "updated_at": "2026-12-23",
   "hash_algorithm": "sha256",
   "note": "唯一标准资产清单/锁：entries登记standards目录内全部受管文本资产（原规范原文/模版/业务定义/rubric/规则注册表/模板契约/兼容占位），带version+sha256+chars+bytes；external_assets登记只读模板xlsx与vendor/pelint-flow引擎。加载时由quality_standard.verify_standards_index fail-closed校验；私有URL/文档ID不随开源分发，由部署环境外部配置。",
   "entries": [
@@ -14,10 +14,10 @@
       "version": "1.0",
       "source_url": "<external-private-source-not-bundled>",
       "source_docx": "<external-private-document-id-not-bundled>",
-      "bytes": 15475,
-      "chars": 5993,
-      "sha256": "15c83a03de4fe28d888fe52700708361847736c6d613e163597ed09e617f4228",
-      "role": "固定流程文件模版文本（章节顺序/标题/模板说明/链接段；示例内容非规范规则或业务事实）",
+      "bytes": 2997,
+      "chars": 1973,
+      "sha256": "661a29936193df79b456632c425bbdfe517d62cc79bb5ca9fa5ebb1fb0d22508",
+      "role": "空白流程文件结构模板（章节/标题/表头/模板说明/链接结构；不含具体业务内容）",
       "metadata_note": "文件front matter内sha256/chars为历史元数据，滞后于实际字节；以本索引及template-contract.json记录的实际sha256为准（保留原文不改写，见template-contract gaps GAP-TPL-01）。"
     },
     {
@@ -28,11 +28,12 @@
       "version": "1.0",
       "source_url": "<external-private-source-not-bundled>",
       "source_docx": "<external-private-document-id-not-bundled>",
-      "bytes": 23306,
-      "chars": 9002,
-      "sha256": "1c74857f605e3c431d63c8933478562148abbfcb41efda5f3783f49bba17f42f",
+      "bytes": 32575,
+      "chars": 13127,
+      "sha256": "191de6914c30ca75eca44404960dc16d8c38e2158857ffafb6f5599a83629224",
       "role": "用户质量规范全文（原规范原文完整保留，不删弱；产品规则仅按显式scope_overrides做运行时范围排除）",
-      "metadata_note": "文件front matter内sha256/chars为历史元数据，滞后于实际字节；以本索引及template-contract.json记录的实际sha256为准（保留原文不改写，见template-contract gaps GAP-TPL-01）。"
+      "metadata_note": "文件front matter内sha256/chars为历史元数据，滞后于实际字节；以本索引及template-contract.json记录的实际sha256为准（保留原文不改写，见template-contract gaps GAP-TPL-01）。",
+      "updated_at": "2026-12-23"
     },
     {
       "id": "business-definition",
@@ -41,9 +42,9 @@
       "file": "business-definition.md",
       "version": "1.1",
       "source_url": "Hermes writing-workflow-8-steps §1.1/1.2 + 用户 2026-12-17 19:55 飞书实测要求（REQ-81修正）",
-      "bytes": 5110,
-      "chars": 2090,
-      "sha256": "54271b9ba85497c07ee248114783cc9975a0ea5168f1c765d112dddff9b2a818",
+      "bytes": 5083,
+      "chars": 2081,
+      "sha256": "1e507ff6af0acedf2a898db86ca2d9698b624a4afff08cbca40ac7455c3d3135",
       "role": "业务定义写法标准（方法不锁句式；含REQ-81修正）"
     },
     {
@@ -66,10 +67,11 @@
       "version": "v1.1",
       "source_url": "<external-private-source-not-bundled>",
       "source_docx": "<external-private-document-id-not-bundled>",
-      "bytes": 35459,
-      "chars": 26415,
-      "sha256": "918dad79fe3864264ab8718aa0e82d6d5a831326d61acd5dfa0724017f64046d",
-      "role": "唯一机读规则注册表：原18条Q-*原义保留 + canonical_rules规范/结构规则 + rubric机器配置 + scope_overrides（7.2固定留空）+ citation_corrections + diagram_rule_index（只引用vendor/pelint-flow实际规则+版本/hash）"
+      "bytes": 62867,
+      "chars": 44476,
+      "sha256": "8159f443778b9e738b67d4dcc14692c45190b11727f0d2804f68ed4ead4fa033",
+      "role": "唯一机读规则注册表：原18条Q-*原义保留 + canonical_rules规范/结构规则 + rubric机器配置 + scope_overrides（7.2固定留空）+ citation_corrections + diagram_rule_index（只引用vendor/pelint-flow实际规则+版本/hash）；2026-12-22追加flow_design_principles（A规则/新单源checker绑定与gap）",
+      "updated_at": "2026-12-23"
     },
     {
       "id": "template-contract",
@@ -78,10 +80,11 @@
       "file": "template-contract.json",
       "version": "1.0",
       "source_url": "<generated-from-fixed-template-assets>",
-      "bytes": 62032,
-      "chars": 53136,
-      "sha256": "552cf791c5c14a9390d00f251bc427a4f0c572f4d4ece37d3d19677b5c8f35e2",
-      "role": "唯一模板/格式契约：7章文档结构、文档表/支撑4页签/场景参考页签的实测表头与列宽/合并/DV/冻结、格式约束、7.2固定留空标记、来源sha256与gap清单"
+      "bytes": 72538,
+      "chars": 61214,
+      "sha256": "18d3562b30d79daa24debbfa0ff9b00b10b7c3f59aa9c66e276da30143bc6d44",
+      "role": "唯一模板/格式契约：7章文档结构、文档表/支撑4页签/场景参考页签的实测表头与列宽/合并/DV/冻结、格式约束、7.2固定留空标记、来源sha256与gap清单",
+      "updated_at": "2026-12-23"
     },
     {
       "id": "template-lock",
@@ -104,9 +107,9 @@
       "kind": "template_xlsx",
       "path": "flow_expert_core/assets/templates/流程文件模版.xlsx",
       "version": "user-provided-readonly",
-      "sha256": "d6a20f1117757b3c81f8d38e86d21cead3b86c1bb929fcbbc27178b9de1ea0f0",
-      "bytes": 22880,
-      "role": "固定流程文件模板原件（只读；结构与列宽来源）"
+      "sha256": "6bf04246016421ab7d7acae841317d6570b7523e4749bd203b056f89784c20eb",
+      "bytes": 8956,
+      "role": "空白流程文件结构模板（仅表头/结构/格式，不含具体业务内容）"
     },
     {
       "id": "流程支撑文件",
@@ -114,9 +117,9 @@
       "kind": "template_xlsx",
       "path": "flow_expert_core/assets/templates/流程支撑文件.xlsx",
       "version": "user-provided-readonly",
-      "sha256": "f1ca61c32e29ff01f07e7244e586c4d6c2bde25110db01fbb19e018fd566428d",
-      "bytes": 20992,
-      "role": "固定流程支撑文件模板原件（只读；页签/表头/列宽/合并/DV来源）"
+      "sha256": "79dad0309e5e50a9662959c3daf7dc4b9cc37f94c5d565eb44ca15186c55564c",
+      "bytes": 11662,
+      "role": "空白流程支撑结构模板（文件说明row1五列/格式/表头完整，数据区空白）"
     },
     {
       "id": "engine-pelint-flow",
@@ -124,8 +127,8 @@
       "kind": "engine",
       "path": "vendor/pelint-flow",
       "version": "3.2.0",
-      "sha256": "a71b4204c2eb5aa71993929a3e565eae0616cf631c4159577bded45de3cb44cf",
-      "bytes": 385206,
+      "sha256": "6085f2cf7894d371490f9bff55fb9fcf487521d83835b7ab3055d2b710c99fd4",
+      "bytes": 422731,
       "file_count": 21,
       "role": "流程图生成/审图唯一引擎；规则正文与算法保留在vendor内部，不在规范库复制"
     }

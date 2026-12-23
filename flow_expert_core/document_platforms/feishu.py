@@ -1,6 +1,6 @@
 """Feishu/Lark document-platform authorization and ownership module."""
 from __future__ import annotations
-import datetime, hashlib, http.server, json, os, secrets, threading, time
+import dataclasses, datetime, hashlib, http.server, json, os, secrets, threading, time
 import urllib.error, urllib.parse, urllib.request, webbrowser
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -256,6 +256,74 @@ def credentials_present(*, env: Any = None, env_file: Any = None) -> bool:
         return bool(cfg.app_id and cfg.app_secret)
     except Exception:  # noqa: BLE001
         return False
+
+
+# ---------------------------------------------------------------------------
+# Read-only current-user display name lookup (contact/v3/users/{open_id})
+# ---------------------------------------------------------------------------
+
+_USER_NAME_CACHE: dict[tuple[str, str, str], tuple[float, str | None]] = {}
+_USER_NAME_CACHE_LOCK = threading.Lock()
+_USER_NAME_SUCCESS_TTL = 3600.0
+_USER_NAME_FAILURE_TTL = 60.0
+
+
+def lookup_feishu_user_name(open_id: str, *, env: Mapping[str, str] | None = None,
+                            env_file: str | Path | None = None,
+                            timeout: float = 4.0) -> str | None:
+    """Resolve a Feishu user's account display name (read-only, best-effort).
+
+    Uses tenant_access_token + ``GET /contact/v3/users/{open_id}?user_id_type=open_id``.
+    Only the account display ``name`` is returned. Any missing credentials,
+    missing permission, timeout or transport error returns ``None`` quickly; no
+    secret is logged and no message is sent. Successes (and short-lived
+    failures) are cached per process keyed without the app secret.
+    """
+    oid = str(open_id or "").strip()
+    if not oid:
+        return None
+    file_path: Path | None = None
+    if env_file is not None:
+        try:
+            p = Path(str(env_file)).expanduser()
+            if p.is_file():
+                file_path = p
+        except Exception:  # noqa: BLE001
+            file_path = None
+    try:
+        from ..feishu_online import FeishuClient, config_from_env
+        cfg = config_from_env(env=env, env_file=file_path)
+    except Exception:  # noqa: BLE001 - missing credentials/config -> no resolution, never block
+        return None
+    key = (str(cfg.base_url or ""), str(cfg.app_id or ""), oid)
+    now = time.monotonic()
+    with _USER_NAME_CACHE_LOCK:
+        hit = _USER_NAME_CACHE.get(key)
+        if hit is not None:
+            ttl = _USER_NAME_SUCCESS_TTL if hit[1] else _USER_NAME_FAILURE_TTL
+            if now - hit[0] < ttl:
+                return hit[1]
+    name: str | None = None
+    try:
+        fast = dataclasses.replace(
+            cfg, timeout=min(float(cfg.timeout or timeout), float(timeout)),
+            max_retries=0, backoff_base=0.0, jitter_ratio=0.0,
+        )
+        client = FeishuClient(fast)
+        data = client.api_data(
+            "GET", "/contact/v3/users/" + urllib.parse.quote(oid, safe=""),
+            params={"user_id_type": "open_id"}, what="resolve current user display name",
+        )
+        user = data.get("user") if isinstance(data, Mapping) else None
+        if isinstance(user, Mapping):
+            raw_name = user.get("name")
+            if isinstance(raw_name, str) and raw_name.strip():
+                name = raw_name.strip()
+    except Exception:  # noqa: BLE001 - network/permission failure returns None quickly
+        name = None
+    with _USER_NAME_CACHE_LOCK:
+        _USER_NAME_CACHE[key] = (now, name)
+    return name
 
 
 def create_adapter(*, env: Any = None, env_file: Any = None) -> tuple[Any, Any]:

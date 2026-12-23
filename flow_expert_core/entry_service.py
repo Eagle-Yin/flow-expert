@@ -27,12 +27,17 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import __version__ as _PACKAGE_VERSION
 from . import doc_writer
+from .activity_codes import normalize_model_activity_codes as _normalize_model_activity_codes
+from .naming import InvalidDeliverableName as _InvalidDeliverableName
+from .naming import expected_deliverable_names as _expected_deliverable_names
+from .naming import validate_deliverable_names as _validate_deliverable_names
 from .authoring_guidance import (
     build_authoring_guidance,
     preflight_author_model,
@@ -49,6 +54,8 @@ from .collaboration_enrich import (
 )
 from .collaboration_quality import (
     REQUIRED_NON_SUPPORT_OBJECTS as _REQUIRED_NON_SUPPORT_OBJECTS,
+    build_review_context,
+    build_static_evaluation,
     evaluate_four_part_quality as _evaluate_four_part_quality,
     evaluate_non_support_quality as _evaluate_non_support_quality,
 )
@@ -70,7 +77,7 @@ from .document_platforms import (
     oauth_store_path,
 )
 from .loaders import from_baseline, from_flow2, load_model, sanitize_legacy_visible_markers
-from .model import FlowModel
+from .model import FlowModel, derive_activity_flow_graph as _derive_activity_flow_graph
 from .online_review import (
     OnlineReviewService,
     ThreadRecord,
@@ -347,6 +354,32 @@ def _policy_from_schema(schema: Mapping[str, Any] | None) -> SchemaPolicy | None
         return None
 
 
+def _runtime_support_policy(provided_schema: Mapping[str, Any] | None,
+                            base_policy: SchemaPolicy | None = None) -> SchemaPolicy:
+    """Policy for runtime support captures: only data tabs may gain merges.
+
+    The static template capture uses data_area_tabs=[] (strict config).  A
+    runtime snapshot after projecting multi-row BI groups or several L6 tasks
+    per L5 must classify those projected merges as data-area, otherwise
+    SchemaGuard reports them as protected config changes.
+    """
+    base = base_policy or _policy_from_schema(provided_schema) or SchemaPolicy()
+    fixed_title = "文件说明"
+    data_titles = tuple(
+        str(t.get("title")).strip()
+        for t in (((provided_schema or {}).get("support") or {}).get("tabs") or [])
+        if isinstance(t, Mapping) and str(t.get("title") or "").strip()
+        and str(t.get("title")).strip() != fixed_title
+    )
+    return SchemaPolicy(
+        data_area_tabs=data_titles,
+        data_start_row=base.data_start_row,
+        dv_max_rows=base.dv_max_rows,
+        require_column_widths=base.require_column_widths,
+        compare_grid_rows=base.compare_grid_rows,
+    )
+
+
 def _guard_summary(report: Any) -> dict[str, Any]:
     return {
         "ok": bool(getattr(report, "ok", False)),
@@ -436,6 +469,224 @@ def _has_object_items(value: Any) -> bool:
     return isinstance(value, list) and any(isinstance(x, Mapping) for x in value)
 
 
+# ---------------------------------------------------------------------------
+# Current-user Feishu account display name + stage extras/interfaces helpers
+# ---------------------------------------------------------------------------
+
+_OWNER_NAME_FIELDS = ("operator_name", "owner_name", "user_display_name")
+_OWNER_PLACEHOLDER_NAMES = frozenset({
+    "用户", "流程专家", "助手", "ai", "系统", "测试用户", "兵哥", "eagle's agent",
+    "eagle’s agent", "eagles agent", "eagle agent", "待补充", "待确认", "—", "–", "-",
+    "n/a", "na", "none", "null", "无", "未知", "匿名", "机器人", "bot", "assistant",
+    "测试", "test", "demo", "example", "占位", "placeholder", "process expert",
+    "测试人员", "tester", "unknown", "示例", "current user", "系统管理员",
+})
+_OWNER_PLACEHOLDER_SUBSTRINGS = (
+    "流程专家", "测试用户", "兵哥", "助手", "机器人", "eagle's agent",
+    "eagle’s agent", "eagles agent", "eagle agent", "用户",
+)
+_OWNER_AI_TOKEN_RE = re.compile(r"(?<![a-z])ai(?![a-z])", re.IGNORECASE)
+
+
+def _clean_owner_name(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.replace("\u200b", "").replace("\ufeff", "").replace("\u3000", " ").strip()
+    return re.sub(r"\s+", " ", text)
+
+
+def is_valid_owner_name(value: Any) -> bool:
+    """True only for a real account display name / verified operator name.
+
+    Rejects placeholders, product labels, robot names and nicknames (``用户``,
+    ``流程专家``, ``助手``, ``AI``, ``系统``, ``测试用户``, ``兵哥``,
+    ``Eagle's Agent``, empty/placeholder dashes ...). Never hard-codes a person.
+    """
+    name = _clean_owner_name(value)
+    if not name or len(name) > 80:
+        return False
+    low = name.casefold()
+    if low in _OWNER_PLACEHOLDER_NAMES:
+        return False
+    if any(token in low for token in _OWNER_PLACEHOLDER_SUBSTRINGS):
+        return False
+    if low in ("系统",) or low.startswith("系统管理员"):
+        return False
+    if _OWNER_AI_TOKEN_RE.search(name):
+        return False
+    if not re.search(r"[A-Za-z\u4e00-\u9fff]", name):
+        return False
+    return True
+
+
+def _owner_env_file(req: Mapping[str, Any], *, env: Mapping[str, str] | None = None,
+                    env_file: str | Path | None = None) -> Path | None:
+    fp: Path | None = None
+    if env_file is not None:
+        try:
+            fp = Path(str(env_file)).expanduser()
+        except Exception:  # noqa: BLE001
+            fp = None
+    else:
+        raw = req.get("env_file")
+        isolated = env is not None
+        src = env if isolated else os.environ
+        if raw:
+            fp = Path(str(raw)).expanduser()
+        else:
+            override = str(src.get("FLOW_EXPERT_ENV_FILE") or "").strip()
+            home = str(src.get("FLOW_EXPERT_HOME") or "").strip()
+            if override:
+                fp = Path(override).expanduser()
+            elif home:
+                fp = Path(home).expanduser() / ".env"
+            elif isolated:
+                # Explicit env mapping (tests / host injection) must stay
+                # isolated from ambient ~/.flow-expert/.env credentials.
+                fp = None
+            else:
+                fp = Path.home() / ".flow-expert" / ".env"
+    return fp
+
+
+def _merged_owner_env(req: Mapping[str, Any], *, env: Mapping[str, str] | None = None,
+                      env_file: str | Path | None = None) -> dict[str, str]:
+    """Merge dotenv + explicit env mapping + process env for identity lookup only."""
+    merged: dict[str, str] = {}
+    fp = _owner_env_file(req, env=env, env_file=env_file)
+    if fp is not None and fp.is_file():
+        try:
+            from .feishu_online import load_env_file
+            merged.update({str(k): str(v) for k, v in load_env_file(fp).items()})
+        except Exception:  # noqa: BLE001 - unreadable dotenv only means no resolved identity
+            pass
+    source = os.environ if env is None else env
+    merged.update({str(k): str(v) for k, v in source.items() if v is not None})
+    return merged
+
+
+OWNER_SOURCE_FEISHU = "feishu_account"
+OWNER_SOURCE_REQUEST = "request_explicit"
+
+
+def resolve_owner_identity(req: Mapping[str, Any], *, env: Mapping[str, str] | None = None,
+                           env_file: str | Path | None = None,
+                           lookup: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """Resolve owner name + provenance with fail-closed account authentication.
+
+    When any open_id context exists (``operator_open_id``/``owner_open_id`` or
+    ``FEISHU_OWNER_OPEN_ID``), the Feishu account lookup is the ONLY accepted
+    source: lookup failure/timeout/invalid-name returns no name and the caller
+    must block writes (never fall back to an unauthenticated self-reported
+    operator_name). Only with NO open_id context (e.g. pure CLI explicit
+    operator_name) is a verified non-placeholder explicit name accepted and
+    marked ``request_explicit``. Resolved account names are marked
+    ``feishu_account``. No open_id/credential is returned.
+    """
+    req = req if isinstance(req, Mapping) else {}
+    merged = _merged_owner_env(req, env=env, env_file=env_file)
+    lookup_env_file = _owner_env_file(req, env=env, env_file=env_file)
+    explicit = ""
+    for key in _OWNER_NAME_FIELDS:
+        candidate = _clean_owner_name(req.get(key))
+        if is_valid_owner_name(candidate):
+            explicit = candidate
+            break
+    open_id = ""
+    for key in ("operator_open_id", "owner_open_id"):
+        val = req.get(key)
+        if isinstance(val, str) and val.strip():
+            open_id = val.strip()
+            break
+    if not open_id:
+        open_id = str(merged.get("FEISHU_OWNER_OPEN_ID") or "").strip()
+    if open_id:
+        fn = lookup
+        if fn is None:
+            try:
+                from .document_platforms.feishu import lookup_feishu_user_name
+                fn = lookup_feishu_user_name
+            except Exception:  # noqa: BLE001
+                fn = None
+        if fn is not None:
+            resolved: Any = None
+            try:
+                try:
+                    resolved = fn(open_id, env=env, env_file=lookup_env_file)
+                except TypeError:
+                    resolved = fn(open_id)
+            except Exception:  # noqa: BLE001 - network/permission/timeout -> unresolved (fail closed)
+                resolved = None
+            resolved_name = _clean_owner_name(resolved)
+            if is_valid_owner_name(resolved_name):
+                return {"name": resolved_name, "source": OWNER_SOURCE_FEISHU,
+                        "open_id_context": True}
+        # open_id context exists: never trust self-reported explicit names if
+        # the verified Feishu account lookup did not return a valid real name.
+        return {"name": None, "source": "", "open_id_context": True}
+    if explicit:
+        return {"name": explicit, "source": OWNER_SOURCE_REQUEST, "open_id_context": False}
+    env_name = _clean_owner_name(merged.get("FLOW_EXPERT_OWNER_NAME"))
+    if is_valid_owner_name(env_name):
+        return {"name": env_name, "source": OWNER_SOURCE_REQUEST, "open_id_context": False}
+    return {"name": None, "source": "", "open_id_context": False}
+
+
+def resolve_owner_name(req: Mapping[str, Any], *, env: Mapping[str, str] | None = None,
+                       env_file: str | Path | None = None,
+                       lookup: Callable[..., Any] | None = None) -> str | None:
+    """Return only the resolved owner display name (or None) via resolve_owner_identity."""
+    return resolve_owner_identity(req, env=env, env_file=env_file, lookup=lookup).get("name")
+
+
+def _collect_stage_extras(*containers: Mapping[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Collect extras/diagram interfaces/upstream-downstream from stage payloads.
+
+    Reads top-level ``extras``/``diagram_confirmed_interfaces``/
+    ``upstream_downstream``, nested ``process`` and ``flowchart.extras`` (with
+    ``flowchart.diagram_confirmed_interfaces``/``flowchart.upstream_downstream``).
+    Later containers override earlier values; nothing business-specific is
+    synthesised here.
+    """
+    extras: dict[str, Any] = {}
+    upstream_downstream: dict[str, Any] = {}
+    for src in containers:
+        if not isinstance(src, Mapping):
+            continue
+        raw_extras = src.get("extras")
+        if isinstance(raw_extras, Mapping):
+            for k, v in copy.deepcopy(dict(raw_extras)).items():
+                if k == "upstream_downstream" and isinstance(v, Mapping) and not upstream_downstream:
+                    upstream_downstream = copy.deepcopy(dict(v))
+                extras[k] = v
+        if isinstance(src.get("diagram_confirmed_interfaces"), Mapping):
+            extras["diagram_confirmed_interfaces"] = copy.deepcopy(src["diagram_confirmed_interfaces"])
+        if isinstance(src.get("upstream_downstream"), Mapping) and src.get("upstream_downstream"):
+            upstream_downstream = copy.deepcopy(dict(src["upstream_downstream"]))
+        proc = src.get("process")
+        if isinstance(proc, Mapping):
+            if isinstance(proc.get("upstream_downstream"), Mapping) and proc.get("upstream_downstream"):
+                upstream_downstream = copy.deepcopy(dict(proc["upstream_downstream"]))
+            if isinstance(proc.get("extras"), Mapping):
+                for k, v in copy.deepcopy(dict(proc["extras"])).items():
+                    extras.setdefault(k, v)
+        fc = src.get("flowchart")
+        if isinstance(fc, Mapping):
+            fc_extras = fc.get("extras")
+            if isinstance(fc_extras, Mapping):
+                for k, v in copy.deepcopy(dict(fc_extras)).items():
+                    if k == "upstream_downstream" and isinstance(v, Mapping) and not upstream_downstream:
+                        upstream_downstream = copy.deepcopy(dict(v))
+                    extras[k] = v
+            if isinstance(fc.get("diagram_confirmed_interfaces"), Mapping):
+                extras["diagram_confirmed_interfaces"] = copy.deepcopy(fc["diagram_confirmed_interfaces"])
+            if isinstance(fc.get("upstream_downstream"), Mapping) and fc.get("upstream_downstream"):
+                upstream_downstream = copy.deepcopy(dict(fc["upstream_downstream"]))
+    if not upstream_downstream and isinstance(extras.get("upstream_downstream"), Mapping):
+        upstream_downstream = copy.deepcopy(dict(extras["upstream_downstream"]))
+    return extras, upstream_downstream
+
+
 def _canonical_sha256(obj: Any) -> str:
     raw = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -494,6 +745,13 @@ def _stage_quality_view(raw: Mapping[str, Any], stage_number: int) -> dict[str, 
         out["final_quality_pass"] = False
     out["deferred_note"] = ("最终阶段全量规则必须全部通过，不得带 deferred"
                             if full_rules else "deferred 规则依赖对象尚未生成，不计作 PASS；最终阶段必须全量通过")
+    if not out.get("evaluation"):
+        out.update(build_static_evaluation(
+            stage=stage_number, active_violations=out.get("active_violations") or [],
+            deferred_count=deferred_count, missing_required_objects=out.get("missing_required_objects") or [],
+            final_quality_pass=bool(out.get("final_quality_pass")),
+            error=(str(out.get("error")) if out.get("error") else None),
+        ))
     return out
 
 
@@ -601,6 +859,36 @@ def _collect_protected_tokens(cfg: Mapping[str, Any]) -> set[str]:
                 if isinstance(sub.get(sk), str):
                     out.add(sub[sk])
     return out
+
+
+def _pure_tool_quality_review_outcome(req: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Apply-side quality review outcome for the pure-tool product.
+
+    Direct ``review`` write mode remains a structured unsupported capability.
+    Inside author apply it must not turn fully written/read-back deliverables
+    into partial: report the missing model comments truthfully as a
+    non-blocking advisory and never fabricate comments or call a model.
+    """
+    if req.get("auto_quality_review", True) is False:
+        return {"ok": True, "skipped": True, "reason": "disabled_by_request"}, None
+    auto_quality = {
+        "ok": False, "skipped": True, "supported": False, "blocking": False,
+        "status": "unsupported", "mode": "write", "delivered": False, "write_calls": 0,
+        "reason": "MODEL_GENERATION_NOT_SUPPORTED",
+        "error_code": "MODEL_GENERATION_NOT_SUPPORTED",
+        "hint": "流程专家是纯工具插件，不调用模型生成逐章质检评价/评论；apply已跳过该不可用步骤。正文/流程图/场景/支撑表写入、所有权与回读独立校验，质检评论未生成，不伪称已交付。",
+    }
+    advisory = {
+        "scope": "quality_review", "code": "QUALITY_COMMENTS_NOT_SUPPORTED",
+        "blocking": False, "detail": "MODEL_GENERATION_NOT_SUPPORTED",
+        "message": "质检评论未生成：纯工具插件不调用模型；不影响正文/图/表写入回读与所有权校验。",
+    }
+    return auto_quality, advisory
+
+
+def _apply_core_delivery_ok(base_delivery_ok: bool, ownership: Mapping[str, Any]) -> bool:
+    """Mandatory delivery verdict: all real writes/readbacks/diagram + ownership."""
+    return bool(base_delivery_ok and ownership.get("ok"))
 
 
 class EntryService:
@@ -815,6 +1103,61 @@ class EntryService:
             return platform.current_user_open_id()
         except Exception:  # noqa: BLE001
             return ""
+
+    def resolve_owner_identity(self, req: Mapping[str, Any]) -> dict[str, Any]:
+        """Resolve owner display name + owner_source (feishu_account/request_explicit)."""
+        if req.get("env_file"):
+            env_file: Path | None = Path(str(req["env_file"])).expanduser()
+        else:
+            env_file = self._credential_default_file()
+        return resolve_owner_identity(req, env=self.env, env_file=env_file)
+
+    def resolve_owner_name(self, req: Mapping[str, Any]) -> str | None:
+        """Resolve 文件说明责任人 to the real current Feishu account display name."""
+        return self.resolve_owner_identity(req).get("name")
+
+    def _require_owner_identity(self, req: Mapping[str, Any]) -> dict[str, str]:
+        ident = self.resolve_owner_identity(req)
+        if ident.get("name"):
+            return {"name": str(ident["name"]), "source": str(ident.get("source") or OWNER_SOURCE_REQUEST)}
+        open_id_context = bool(ident.get("open_id_context"))
+        raw_candidates = [_clean_owner_name(req.get(k)) for k in _OWNER_NAME_FIELDS]
+        env_file: Path | None = Path(str(req["env_file"])).expanduser() if req.get("env_file") else self._credential_default_file()
+        merged_env = _merged_owner_env(req, env=self.env, env_file=env_file)
+        raw_candidates.append(_clean_owner_name(merged_env.get("FLOW_EXPERT_OWNER_NAME")))
+        provided_invalid = any(bool(x) for x in raw_candidates)
+        common = {"write_calls": 0, "online_writes": 0, "applied": False, "delivered": False,
+                  "stage_writes": 0, "stage_state_saved": False,
+                  "owner_name_resolved": False, "owner_source": None}
+        if open_id_context:
+            raise EntryError(
+                "owner_identity", "OWNER_IDENTITY_UNRESOLVED",
+                "已提供当前用户飞书 open_id 上下文，但无法通过飞书账号资料解析真实显示名（无权限/网络/超时或账号名无效）；"
+                "不得回退采信请求自报的姓名；请检查 contact 读取权限后重试；零写入",
+                error_code="OWNER_IDENTITY_UNRESOLVED", status="blocked",
+                extra={**common, "owner_name_required": True, "owner_open_id_present": True,
+                       "hint_code": "resolve_current_feishu_account_display_name"},
+            )
+        if provided_invalid:
+            raise EntryError(
+                "owner_identity", "OWNER_NAME_INVALID",
+                "当前用户飞书账号显示名无效：不得使用“用户/流程专家/助手/AI/系统/测试用户/兵哥/机器人名”等占位或昵称；"
+                "请提供已认证的真实飞书账号显示名（operator_name）或当前授权飞书用户 open_id；零写入",
+                error_code="OWNER_NAME_INVALID", status="blocked",
+                extra={**common, "owner_name_required": True, "owner_open_id_present": False,
+                       "hint_code": "provide_verified_owner_display_name"},
+            )
+        raise EntryError(
+            "owner_identity", "OWNER_NAME_REQUIRED",
+            "无法解析当前用户飞书账号显示名：请由宿主传递已认证的 operator_name/owner_name，或当前授权飞书用户 open_id"
+            "（可通过 tenant_access_token 读取 contact 用户资料）；不得回落为“用户”；零写入",
+            error_code="OWNER_NAME_REQUIRED", status="blocked",
+            extra={**common, "owner_name_required": True, "owner_open_id_present": False,
+                   "hint_code": "provide_verified_owner_display_name"},
+        )
+
+    def _require_owner_name(self, req: Mapping[str, Any]) -> str:
+        return self._require_owner_identity(req)["name"]
 
     def _comment_reader(self, adapter: Any) -> Any:
         if self.comment_reader_factory is not None:
@@ -1088,6 +1431,25 @@ class EntryService:
         return EntryError(stage, reason, hint, error_code=reason,
                           extra=payload, status="blocked" if blocked else None)
 
+    @staticmethod
+    def _validate_formal_deliverable_names(cfg: Mapping[str, Any] | None,
+                                           flow_name: object) -> None:
+        cfg = cfg if isinstance(cfg, Mapping) else {}
+        names = {
+            kind: ((cfg.get(kind) or {}).get("name") if isinstance(cfg.get(kind), Mapping) else "")
+            for kind in ("doc", "support", "scene")
+        }
+        try:
+            _validate_deliverable_names(names, flow_name)
+        except _InvalidDeliverableName as exc:
+            raise EntryError(
+                "naming", "DELIVERABLE_NAME_NONCOMPLIANT", str(exc),
+                error_code="DELIVERABLE_NAME_NONCOMPLIANT",
+                extra={"write_calls": 0, "applied": False, "delivered": False,
+                       "online_writes": 0, "naming": {"actual": names,
+                       "expected": _expected_deliverable_names(flow_name)}},
+            ) from exc
+
     def _collab_state_path(self, workflow_id: str) -> Path:
         raw = str(workflow_id or "").strip()
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", raw).strip("._-")[:48] or "flow"
@@ -1280,38 +1642,27 @@ class EntryService:
             item["outputs"] = [str(x) for x in (item.get("outputs") or [])]
             item["scenario_refs"] = [str(x) for x in (item.get("scenario_refs") or [])]
             activities.append(item)
-        by_code = {str(a.get("code")): a for a in activities if a.get("code")}
-        chart = canonical.get("flowchart") if isinstance(canonical.get("flowchart"), Mapping) else {}
-        nodes: list[dict[str, Any]] = []
-        for raw in chart.get("nodes") or []:
-            if not isinstance(raw, Mapping):
+        roles, role_ids = self._provisional_roles(activities)
+        for item in activities:
+            toks = self._role_tokens(item.get("role_text"))
+            item["role_text"] = "/".join(toks)
+            item["role_refs"] = [role_ids[t] for t in toks]
+        scene_columns = copy.deepcopy(list(canonical.get("scene_columns") or []))
+        by_code = {str(a.get("code")): a for a in activities}
+        by_id = {str(a.get("id")): a for a in activities}
+        for sc in scene_columns:
+            if not isinstance(sc, dict):
                 continue
-            code = str(raw.get("code") or raw.get("node_id") or raw.get("id") or "").strip()
-            if not code:
-                continue
-            act = by_code.get(code) or {}
-            nodes.append({
-                "id": "node-" + code, "node_id": code, "kind": "activity",
-                "name": str(raw.get("name") or act.get("name") or code),
-                "activity_ref": code,
-            })
-        if not nodes:
-            nodes = [{"id": "node-" + str(a["code"]), "node_id": str(a["code"]),
-                      "kind": "activity", "name": str(a.get("name") or ""),
-                      "activity_ref": str(a["code"])} for a in activities]
-        edges: list[dict[str, Any]] = []
-        for idx, raw in enumerate(chart.get("edges") or []):
-            if not isinstance(raw, Mapping):
-                continue
-            src = str(raw.get("from") or raw.get("source") or raw.get("source_ref") or "").strip()
-            dst = str(raw.get("to") or raw.get("target") or raw.get("target_ref") or "").strip()
-            if not src or not dst:
-                continue
-            edges.append({
-                "id": f"edge-{idx + 1}", "code": str(raw.get("code") or f"E{idx + 1}"),
-                "source_node_id": src, "target_node_id": dst, "kind": "sequence",
-                "condition": str(raw.get("condition") or ""),
-            })
+            act = by_code.get(str(sc.get("code") or sc.get("activity_code") or "")) or by_id.get(str(sc.get("activity_ref") or ""))
+            if act is not None:
+                sc["role_text"] = str(act.get("role_text") or "")
+        derived = _derive_activity_flow_graph(
+            str(req.get("process_code") or workflow_id or "FLOW"), activities)
+        nodes = copy.deepcopy(derived.get("nodes") or [])
+        edges = copy.deepcopy(derived.get("edges") or [])
+        extras, upstream_downstream = _collect_stage_extras(canonical)
+        raw_process = canonical.get("process") if isinstance(canonical.get("process"), Mapping) else {}
+        process_extras = copy.deepcopy(extras)
         data = {
             "schema_version": "flow-expert.flow-model/1.0",
             "process": {
@@ -1320,34 +1671,71 @@ class EntryService:
                 "definition": definition_text,
                 "scope": str(bd.get("scope") or ""),
                 "status": "draft",
+                "upstream_downstream": copy.deepcopy(upstream_downstream),
+                "extras": process_extras,
             },
-            "roles": [],
+            "roles": roles,
             "activities": activities,
             "scenes": copy.deepcopy(list(canonical.get("scenario_list") or [])),
-            "scene_columns": copy.deepcopy(list(canonical.get("scene_columns") or [])),
+            "scene_columns": scene_columns,
             "kcps": [], "ppis": [], "metrics": [], "l6_tasks": [], "bi_items": [],
             "business_rules": [], "flow_nodes": nodes, "flow_edges": edges,
             "assumptions_pending_confirmation": copy.deepcopy(
                 list(canonical.get("assumptions_pending_confirmation") or [])),
-            "scenario_elements": [], "extras": {},
+            "scenario_elements": [], "extras": copy.deepcopy(extras),
             "meta": {"captured_sections": ["activities"]},
         }
-        return FlowModel.from_dict(data), definition_text
+        model = FlowModel.from_dict(data)
+        _normalize_model_activity_codes(model)
+        return model, definition_text
+
+    @staticmethod
+    def _role_tokens(value: Any) -> list[str]:
+        out: list[str] = []
+        for tok in re.split(r"[、,，/;；]+", str(value or "")):
+            tok = tok.strip()
+            if tok and tok not in out:
+                out.append(tok)
+        return out
+
+    @classmethod
+    def _provisional_roles(cls, activities: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        """INC-0633 single pure derivation shared by L5/scene/diagram."""
+        names: list[str] = []
+        for a in activities:
+            for tok in cls._role_tokens(a.get("role_text")):
+                if tok not in names:
+                    names.append(tok)
+        roles = [{"id": f"stage1-role-{i + 1}", "code": f"R{i + 1}", "name": nm}
+                 for i, nm in enumerate(names)]
+        return roles, {nm: r["id"] for r, nm in zip(roles, names)}
+
+    @staticmethod
+    def _copy_url(kind: str, token: str, cfg: Mapping[str, Any] | None) -> str:
+        from .doc_render import platform_url
+        entry = (cfg or {}).get(kind) if isinstance(cfg, Mapping) else None
+        url = str((entry or {}).get("url") or "").strip() if isinstance(entry, Mapping) else ""
+        if url and token and token in url:
+            return url
+        # never accept a configured URL that points at another token (old template)
+        platform = platform_url(kind, token, url if (url and token and token in url) else None)
+        if platform:
+            return platform if (not token or token in platform) else ""
+        doc_entry = (cfg or {}).get("doc") if isinstance(cfg, Mapping) else None
+        doc_url = str((doc_entry or {}).get("url") or "").strip() if isinstance(doc_entry, Mapping) else ""
+        if doc_url and "://" in doc_url and token:
+            origin = doc_url.split("://", 1)[0] + "://" + doc_url.split("://", 1)[1].split("/", 1)[0]
+            built = f"{origin}/{'docx' if kind == 'doc' else 'sheets'}/{token}"
+            return built if token in built else ""
+        return ""
 
     @staticmethod
     def _stage1_diagram_input(model: Any, canonical: Mapping[str, Any], *,
                               role_fallback_label: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         data = model.to_dict()
         acts = [a for a in (data.get("activities") or []) if isinstance(a, Mapping)]
-        names: list[str] = []
-        for a in acts:
-            rt = str(a.get("role_text") or "").strip()
-            if not rt:
-                continue
-            for tok in re.split(r"[、,，/;；]+", rt):
-                tok = tok.strip()
-                if tok and tok not in names:
-                    names.append(tok)
+        prov, _ = EntryService._provisional_roles(acts)
+        names: list[str] = [str(r["name"]) for r in prov]
         for raw in canonical.get("roles") or []:
             if isinstance(raw, Mapping) and str(raw.get("name") or "").strip():
                 nm = str(raw["name"]).strip()
@@ -1362,8 +1750,8 @@ class EntryService:
                  for i, nm in enumerate(names)]
         role_id = {nm: r["id"] for r, nm in zip(roles, names)}
         for a in acts:
-            rt = str(a.get("role_text") or "").strip()
-            primary = re.split(r"[、,，/;；]+", rt)[0].strip() if rt else names[0]
+            toks = EntryService._role_tokens(a.get("role_text"))
+            primary = toks[0] if toks else names[0]
             if primary not in role_id:
                 primary = names[0]
             a["role_text"] = primary
@@ -1615,7 +2003,7 @@ class EntryService:
                              cfg_path: Path | None, existing: Mapping[str, Any] | None,
                              job_id: str) -> dict[str, Any]:
         tokens = dict(tokens or {})
-        self._assert_same_copy_tokens(existing, binding, tokens, require=("doc", "scene"))
+        self._assert_same_copy_tokens(existing, binding, tokens, require=("doc", "support", "scene"))
         adapter = self._make_adapter(req)
         if not self._stage_adapter_writable(adapter):
             raise self._stage_error(
@@ -1625,12 +2013,20 @@ class EntryService:
         from . import doc_render as _dr
         from . import scene_writer as _sw
         from . import document_assets as _da
+        from . import stage_audit as _sa
         from .schema_guard import col_letter
         doc = str(tokens["doc"])
         scene = str(tokens["scene"])
         support = str(tokens.get("support") or "")
         protected = _collect_protected_tokens(cfg or {})
-        if doc in protected or (scene and scene in protected):
+        if not support:
+            raise self._stage_error(
+                "collaboration", "STAGE1_SUPPORT_TOKEN_REQUIRED",
+                "阶段1需要新副本空白支撑工作簿token用于格式化挂载（不得挂载旧模板链接）；零写入",
+                extra={"collaboration_stage": "stage1", "write_calls": 0,
+                       "online_writes": 0, "applied": False, "delivered": False,
+                       "stage_state_saved": False})
+        if doc in protected or (scene and scene in protected) or (support and support in protected):
             raise self._stage_error("collaboration", "WRITE_TARGET_PROTECTED",
                                     "拒绝写入：目标 token 出现在模板/来源原件引用中；零写入", blocked=True)
         try:
@@ -1638,6 +2034,7 @@ class EntryService:
         except Exception as exc:  # noqa: BLE001
             raise self._stage_error("collaboration", "STAGE1_MODEL_INVALID",
                                     f"阶段1四部分无法投影为局部模型（{type(exc).__name__}）；零写入") from None
+        self._validate_formal_deliverable_names(cfg, getattr(getattr(model, "process", None), "name", ""))
         bd = canonical.get("business_definition") if isinstance(canonical.get("business_definition"), Mapping) else {}
         scope_text = str(bd.get("scope") or "").strip()
         if not definition_text:
@@ -1672,7 +2069,7 @@ class EntryService:
                 extra={"collaboration_stage": "stage1", "definition_plan": def_plan,
                        "write_calls": 0, "online_writes": 0, "applied": False,
                        "delivered": False, "stage_state_saved": False})
-        stage1_l5_fields = ("code", "name", "description", "inputs", "outputs")
+        stage1_l5_fields = ("code", "name", "description", "role_text", "inputs", "outputs")
         provisional = build_doc_table_plan(
             model, schema=expected_schema, actual_doc_readback=initial_readback,
             targets=("l5",), selected_fields={"l5": stage1_l5_fields})
@@ -1695,13 +2092,52 @@ class EntryService:
                        "online_writes": 0, "applied": False, "delivered": False,
                        "stage_state_saved": False}) from None
         scene_plan = _sw.build_scene_plan(
-            model, scene_layout=scene_before, preserve_role_row=True)
+            model, scene_layout=scene_before, preserve_role_row=False)
         if not scene_plan.ok:
             raise self._stage_error(
                 "collaboration", "SCENE_PLAN_NEEDS_REVIEW",
                 "阶段1场景清单写计划未通过（表头/场景/活动关系）；本次零在线写入",
                 extra={"collaboration_stage": "stage1",
                        "scene_plan": scene_plan.to_dict(),
+                       "write_calls": 0, "online_writes": 0, "applied": False,
+                       "delivered": False, "stage_state_saved": False})
+        # ---- INC-0633 stage1 template cleanliness preflight (zero writes) ----
+        flow_title = str(getattr(getattr(model, "process", None), "name", "") or "")
+        scene_url = self._copy_url("scene", scene, cfg)
+        support_url = self._copy_url("support", support, cfg)
+        pre_issues: dict[str, Any] = {}
+        try:
+            pre_xml = str((_dr._doc_ai_fetch(adapter, doc) or {}).get("content") or "")
+            pre_blocks = adapter.list_doc_blocks(doc) or []
+            doc_blank = _sa.audit_blank_document(pre_xml, pre_blocks)
+            if not doc_blank.get("ok"):
+                pre_issues["document"] = doc_blank.get("issues")
+            scene_blank = _sa.audit_blank_scene(scene_before.get("values") or [])
+            if not scene_blank.get("ok"):
+                pre_issues["scene"] = scene_blank.get("issues")
+            sup_vals: dict[str, Any] = {}
+            from .support_format import col_letter as _sf_col
+            for sh in (adapter.get_sheets(support) or []):
+                title = str(sh.get("title") or "")
+                sid = str(sh.get("sheet_id") or "")
+                gp = sh.get("grid_properties") or {}
+                cols = int(gp.get("column_count") or 1)
+                rows_n = int(gp.get("row_count") or 1)
+                try:
+                    sup_vals[title] = adapter.get_values(
+                        support, sid, f"A1:{_sf_col(cols)}{rows_n}") or []
+                except Exception:
+                    sup_vals[title] = []
+            sup_blank = _sa.audit_blank_support(sup_vals)
+            if not sup_blank.get("ok"):
+                pre_issues["support"] = sup_blank.get("issues")
+        except Exception as exc:  # noqa: BLE001
+            pre_issues["preflight_error"] = [f"{type(exc).__name__}: {str(exc)[:180]}"]
+        if pre_issues:
+            raise self._stage_error(
+                "collaboration", "TEMPLATE_RESIDUE_OR_NOT_BLANK",
+                "阶段1目标副本不是空白结构模板（禁止携带旧流程/模板旧内容）；请使用空白模板新副本；本次零在线写入",
+                extra={"collaboration_stage": "stage1", "stage1_template_preflight": pre_issues,
                        "write_calls": 0, "online_writes": 0, "applied": False,
                        "delivered": False, "stage_state_saved": False})
         # ---- apply with best-effort cross-component rollback ----
@@ -1718,6 +2154,13 @@ class EntryService:
         diagram_before = self._snapshot_diagram_slot(adapter, doc)
         diagram_embed: dict[str, Any] | None = None
         diagram_attempted = False
+        links_attempted = False
+        links_before: list[dict[str, Any]] = []
+        for _b in (pre_blocks if isinstance(locals().get("pre_blocks"), list) else []):
+            if int(_b.get("block_type") or 0) == 12:
+                _el = (_b.get("bullet") or {}).get("elements") or []
+                links_before.append({"block_id": str(_b.get("block_id") or ""),
+                                     "elements": copy.deepcopy(_el)})
         failure_info: dict[str, Any] = {}
 
         def rollback() -> dict[str, Any]:
@@ -1729,6 +2172,21 @@ class EntryService:
                 rb_actions.append({"component": "diagram", **r})
                 rb_writes += int(r.get("write_calls") or 0)
                 rb_ok = rb_ok and bool(r.get("ok"))
+            if links_attempted:
+                _lw = 0
+                _lok = True
+                for _item in links_before:
+                    try:
+                        if hasattr(adapter, "_patch_block"):
+                            adapter._patch_block(doc, _item["block_id"],
+                                                 {"update_text_elements": {"elements": copy.deepcopy(_item["elements"])}},
+                                                 "restore delivery reference link")
+                            _lw += 1
+                    except Exception:  # noqa: BLE001
+                        _lok = False
+                rb_actions.append({"component": "links", "ok": _lok, "write_calls": _lw})
+                rb_writes += _lw
+                rb_ok = rb_ok and _lok
             if defres and defres.get("actions"):
                 r = self._rollback_definition_writes(adapter, doc, defres.get("actions") or [])
                 rb_actions.append({"component": "definition", **r})
@@ -1853,23 +2311,7 @@ class EntryService:
                 fail("STAGE1_UNTOUCHED_DOC_CHANGED",
                      "阶段1写入波及了未选中的文档表（KCP/角色/KPI）；已回滚",
                      before=before_untouched, after=after_untouched)
-            # unselected L5 column cells (责任角色) must remain as baseline
-            l5_cols = next(t for t in doc_plan.tables if t.get("key") == "l5").get("columns") or []
-            role_idx = next((c["index"] - 1 for c in l5_cols if c.get("field") == "role_text"), None)
-            role_preserved = True
-            if role_idx is not None:
-                before_rows = [[str(x) for x in r] for r in (doc_writer.find_doc_table(baseline_after_align, "l5").get("rows") or [])[1:]]
-                after_rows = [[str(x) for x in r] for r in (doc_writer.find_doc_table(rb_l5, "l5").get("rows") or [])[1:]]
-                for r_idx in range(max(len(before_rows), len(after_rows))):
-                    bv = before_rows[r_idx][role_idx] if r_idx < len(before_rows) and role_idx < len(before_rows[r_idx]) else ""
-                    av = after_rows[r_idx][role_idx] if r_idx < len(after_rows) and role_idx < len(after_rows[r_idx]) else ""
-                    if bv != av:
-                        role_preserved = False
-                        break
-            if not role_preserved:
-                fail("STAGE1_L5_ROLE_COLUMN_CHANGED",
-                     "阶段1不应改写 L5 责任角色列（阶段2对象），回读发现变化；已回滚")
-            # 4) scene sheet partial (roles row preserved)
+            # 4) scene sheet: current headers + responsibility roles (no old row)
             scene_attempted = True
             scene_res = _sw.execute_scene_plan(adapter, scene, scene_plan, dry_run=False,
                                                column_policy="clear", row_policy="clear")
@@ -1882,6 +2324,19 @@ class EntryService:
                                   "write_calls": sc_writes, "issues": scene_res.get("issues"),
                                   "error": scene_res.get("error"),
                                   "rollback": scene_res.get("rollback")})
+            # 4b) rebind 3.1/7.1 links to THIS new copy (never template links)
+            links_attempted = True
+            link_res = _dr.patch_reference_links(
+                adapter, doc, flow_title=flow_title, scene_url=scene_url,
+                support_url=support_url, allow_write=True,
+                protected_tokens=protected)
+            link_writes = int(link_res.get("write_calls") or 0)
+            forward_writes += link_writes
+            if not link_res.get("ok"):
+                fail("STAGE1_LINK_SYNC_FAILED",
+                     "阶段1文档3.1/7.1与当前新副本场景/支撑链接同步失败；已回滚",
+                     link_sync={"ok": link_res.get("ok"), "readback": link_res.get("readback"),
+                                "targets": link_res.get("targets")})
             # 5) real flowchart embed into the SAME online document
             diagram_attempted = True
             try:
@@ -1919,20 +2374,107 @@ class EntryService:
                      "阶段1最终回读校验失败（表/定义/未涉及内容保持）",
                      verification=ver_final, untouched_equal=after_final_untouched == before_untouched,
                      definition=definition_final)
+            # 6b) INC-0633 single content-ownership audit (doc/scene/support/links/roles)
+            audit_issues: list[str] = []
+            try:
+                final_blocks = adapter.list_doc_blocks(doc) or []
+                final_xml = str((_dr._doc_ai_fetch(adapter, doc) or {}).get("content") or "")
+                table_rows = {
+                    kind: [[str(x) for x in row] for row in
+                           (doc_writer.find_doc_table(final_doc, kind).get("rows") or [])]
+                    for kind in ("roles", "kcp", "l5", "kpi")
+                }
+                fresh_l5 = build_doc_table_plan(
+                    model, schema=expected_schema, actual_doc_readback=final_doc, targets=("l5",))
+                activity_rows = next(
+                    (t.get("rows") for t in fresh_l5.tables if t.get("key") == "l5"), None)
+                if not activity_rows and not fresh_l5.ok:
+                    audit_issues.append("l5_expected_rows_missing")
+                doc_aud = _sa.audit_stage1_document(
+                    final_xml, final_blocks, table_rows,
+                    tokens={"doc": doc, "scene": scene, "support": support},
+                    urls={"doc": self._copy_url("doc", doc, cfg), "scene": scene_url,
+                          "support": support_url},
+                    flow_title=flow_title, definition=definition_text,
+                    scope=scope_text or "", activity_rows=activity_rows)
+                if not doc_aud.get("ok"):
+                    audit_issues.extend(f"doc:{x}" for x in (doc_aud.get("issues") or []))
+                sid_now = str(scene_res.get("sheet") .get("sheet_id") if isinstance(scene_res.get("sheet"), Mapping) else scene_before.get("sheet_id") or "")
+                gp_now = (scene_before.get("grid_properties") or {}) if isinstance(scene_before.get("grid_properties"), Mapping) else {}
+                live_scene = _sw.read_scene_layout(adapter, scene)
+                exp_scene = scene_plan.desired_matrix()
+                # desired rows: row1/row2/row3/data; live readback may pad fewer cols
+                sc_aud = _sa.audit_scene_matrix(live_scene.get("values") or [], exp_scene)
+                if not sc_aud.get("ok"):
+                    audit_issues.extend(f"scene:{x}" for x in (sc_aud.get("issues") or []))
+                sup_now: dict[str, Any] = {}
+                for sh in (adapter.get_sheets(support) or []):
+                    title_now = str(sh.get("title") or "")
+                    sid_sup = str(sh.get("sheet_id") or "")
+                    gp_sup = sh.get("grid_properties") or {}
+                    cols_sup = int(gp_sup.get("column_count") or 1)
+                    rows_sup = int(gp_sup.get("row_count") or 1)
+                    sup_now[title_now] = adapter.get_values(
+                        support, sid_sup, f"A1:{_sf_col(cols_sup)}{rows_sup}") or []
+                sup_aud = _sa.audit_blank_support(sup_now)
+                if not sup_aud.get("ok"):
+                    audit_issues.extend(f"support:{x}" for x in (sup_aud.get("issues") or []))
+                fmt_recs = scene_res.get("format_receipts") or []
+                _st = [r for r in fmt_recs if r.get("op") == "set_cell_range_format"
+                       or (r.get("op") == "set_cell_style" and r.get("scope") == "new_activity_columns")]
+                _wd = [r for r in fmt_recs if r.get("op") == "set_column_width"]
+                _rh = [r for r in fmt_recs if r.get("op") == "set_row_height"]
+                _is_new_format = any(r.get("op") == "set_cell_range_format" for r in fmt_recs)
+                if not _st or not _wd or (_is_new_format and not _rh):
+                    audit_issues.append("scene_format_receipts_missing")
+                else:
+                    def _fk(o: Any, k: str) -> Any:
+                        if isinstance(o, Mapping):
+                            if k in o: return o[k]
+                            for v in o.values():
+                                r = _fk(v, k)
+                                if r is not None: return r
+                        return None
+                    _srec = _st[-1].get("receipt") or {}
+                    _wrec = _wd[-1].get("receipt") or {}
+                    _srec_data = _srec.get("data") if isinstance(_srec.get("data"), Mapping) else {}
+                    _style_upd = int(_srec_data.get("updated_cells_count")
+                                     or _fk(_srec, "updatedCells") or 0)
+                    if _srec.get("code") != 0 or _style_upd <= 0:
+                        audit_issues.append("scene_format_style_receipt_invalid")
+                    if any((r.get("receipt") or {}).get("code") != 0 for r in _wd):
+                        audit_issues.append("scene_format_width_receipt_invalid")
+                    if any((r.get("receipt") or {}).get("code") != 0 for r in _rh):
+                        audit_issues.append("scene_format_row_height_receipt_invalid")
+                    _fmtv = scene_res.get("format_verification") or {}
+                    if _is_new_format and not _fmtv.get("ok"):
+                        audit_issues.append("scene_format_readback_mismatch")
+            except Exception as exc:  # noqa: BLE001
+                audit_issues.append(f"stage1_audit_failed:{type(exc).__name__}:{str(exc)[:160]}")
+            if audit_issues:
+                fail("STAGE1_CONTENT_AUDIT_FAILED",
+                     "阶段1最终全内容审计失败（模板残留/旧链接/角色/格式/支撑非空白）；已尽力回滚",
+                     audit_issues=audit_issues)
             summary = {
                 "schema": "flow.expert.stage-apply-result/1.0", "ok": True,
                 "status": "applied", "collaboration_stage": "stage1",
                 "applied": True, "delivered": False, "no_model_calls": True,
-                "stage_state_saved": True,
+                "stage_state_saved": False,
                 "doc_token": doc, "support_token": support, "scene_token": scene,
                 "write_calls": forward_writes, "online_writes": forward_writes,
                 "definition": {"ok": True, "write_calls": int(defres.get("write_calls") or 0),
                                "status": defres.get("status"), "verified": definition_final.get("ok")},
                 "doc_tables": {**doc_state, "verification_ok": ver_final.get("ok"),
-                               "lenient_role_column_preserved": role_preserved},
+                               "role_column_written": True},
                 "scene": {"ok": True, "status": scene_res.get("status"), "write_calls": sc_writes,
                           "readback_ok": bool((scene_res.get("readback") or {}).get("ok")),
-                          "role_row_preserved": True},
+                          "role_row_written": True,
+                          "format_receipts": scene_res.get("format_receipts"),
+                          "format_verification": scene_res.get("format_verification")},
+                "links": {"ok": True, "write_calls": link_writes,
+                          "scene_url": scene_url, "support_url": support_url},
+                "support_blank": {"ok": True, "verified": True, "support_token": support},
+                "stage1_content_audit": {"ok": True, "issues": []},
                 "diagram": {
                     "ok": True, "generator": "diagram_service.render_source_flow_diagram"
                     if self.diagram_renderer is None else "injected_diagram_renderer",
@@ -1946,7 +2488,7 @@ class EntryService:
                     "ok": True, "definition_verified": bool(definition_final.get("ok")),
                     "l5_verified": bool(ver_final.get("ok")),
                     "untouched_doc_tables_preserved": before_untouched == after_final_untouched,
-                    "l5_role_column_preserved": role_preserved,
+                    "l5_role_column_written": True,
                     "same_doc_token": True,
                     "row_alignment": row_align,
                 },
@@ -1966,6 +2508,11 @@ class EntryService:
                              cfg_path: Path | None, job_id: str) -> dict[str, Any]:
         tokens = dict(tokens or {})
         self._assert_same_copy_tokens(state, binding, tokens, require=("doc", "support", "scene"))
+        # 文件说明责任人 must be the real Feishu account display name and is
+        # resolved before ANY online write/adapter call; zero writes on failure.
+        owner_identity = self._require_owner_identity(req)
+        owner_name = owner_identity["name"]
+        owner_source = owner_identity["source"]
         adapter = self._make_adapter(req)
         if not self._stage_adapter_writable(adapter):
             raise self._stage_error(
@@ -1975,7 +2522,9 @@ class EntryService:
         from . import doc_render as _dr
         from . import scene_writer as _sw
         from . import document_assets as _da
+        from . import stage_audit as _sa
         from .schema_guard import capture_schema
+        flow_title = str(getattr(getattr(model, "process", None), "name", "") or "") if "model" in locals() else ""
         doc = str(tokens["doc"])
         support = str(tokens["support"])
         scene = str(tokens["scene"])
@@ -1999,6 +2548,7 @@ class EntryService:
         except Exception as exc:  # noqa: BLE001
             raise self._stage_error("collaboration", "STAGE2_MODEL_INVALID",
                                     f"阶段2补全内容无法装配局部模型（{type(exc).__name__}）；零写入") from None
+        self._validate_formal_deliverable_names(cfg, getattr(getattr(model, "process", None), "name", ""))
         stage1_model, _def_text = self._build_stage1_model(draft, workflow_id, req)
         work_dir = self.state_dir / "collaboration" / "apply" / self._stage_work_dir(workflow_id) / f"{job_id}-stage2"
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -2014,8 +2564,15 @@ class EntryService:
         # ---- schema / policy for support workbook + doc tables ----
         provided_schema = self._resolve_template_schema(req, cfg_path, cfg)
         if provided_schema is not None:
-            policy = _policy_from_schema(provided_schema) or SchemaPolicy()
-            schema = provided_schema
+            base_policy = _policy_from_schema(provided_schema) or SchemaPolicy()
+            # Dynamic BI/L6/business-rule merges live in the data area.  The
+            # static template capture (policy.data_area_tabs=[]) must not be
+            # used to classify the post-write support snapshot: doing so
+            # misfiles every projected merge as a protected config change.
+            # Recapture the pre-write baseline with the same data-area policy
+            # used by the phase2 writer.
+            policy = _runtime_support_policy(provided_schema, base_policy)
+            schema = capture_schema(adapter, doc, support, policy=policy)
         else:
             from .schema_guard import SchemaPolicy as _SP
             tabs_probe = adapter.get_sheets(support) or []
@@ -2085,7 +2642,8 @@ class EntryService:
         # ---- snapshots for best-effort rollback + preservation checks ----
         support_before_all = self._support_snapshot(
             adapter, support, [str(s.get("title") or "") for s in (adapter.get_sheets(support) or [])])
-        support_target_before = [s for s in support_before_all if s["title"] in support_titles]
+        support_target_before = copy.deepcopy(support_before_all)
+        support_rollback_limitations = ["width/style/freeze/DV not restorable via public API; values+merges restored"]
         diagram_before = self._snapshot_diagram_slot(adapter, doc)
         row_aligns: list[dict[str, Any]] = []
         row_originals: dict[str, int] = {}
@@ -2164,7 +2722,8 @@ class EntryService:
                 rb_actions.append({"component": "support", **r})
                 rb_writes += int(r.get("write_calls") or 0)
                 rb_ok = rb_ok and bool(r.get("ok"))
-            return {"ok": bool(rb_ok), "write_calls": rb_writes, "actions": rb_actions}
+            return {"ok": bool(rb_ok), "write_calls": rb_writes, "actions": rb_actions,
+                    "limitations": list(support_rollback_limitations)}
 
         def fail(code: str, hint: str, **detail: Any) -> None:
             rb = rollback()
@@ -2176,6 +2735,7 @@ class EntryService:
                 "rollback_write_calls": int(rb.get("write_calls") or 0),
                 "online_writes": total, "applied": False, "delivered": False,
                 "stage_state_saved": False, "rollback": rb,
+                "rollback_limitations": list(support_rollback_limitations),
                 "doc_token": doc, "support_token": support, "scene_token": scene,
             }
             raise EntryError(
@@ -2183,6 +2743,7 @@ class EntryService:
                 extra={"collaboration_stage": "stage2", "apply_result": summary,
                        "stage_state_saved": False, "applied": False, "delivered": False,
                        "write_calls": total, "online_writes": total, "rollback": rb,
+                       "rollback_limitations": list(support_rollback_limitations),
                        "rolled_back": bool(rb.get("ok"))})
 
         try:
@@ -2258,6 +2819,24 @@ class EntryService:
                                     "error": getattr(support_wr, "error", None),
                                     "pending": getattr(support_wr, "pending", None),
                                     "write_calls": support_calls})
+            # 4b) INC-0633: normalize support formatting + personalize 文件说明
+            support_fmt: dict[str, Any] = {"ok": True, "skipped": True}
+            try:
+                from .support_format import format_support_after_write
+                support_fmt = format_support_after_write(
+                    adapter, {"doc": doc, "support": support, "scene": scene}, model,
+                    allow_write=True, personalize_file_info=True,
+                    revision_date=dt.date.today().isoformat(), owner_name=owner_name)
+            except Exception as exc:  # noqa: BLE001
+                support_fmt = {"ok": False, "error": {"type": type(exc).__name__,
+                                                      "message": str(exc)[:220]}}
+            forward_writes += int(support_fmt.get("write_calls") or 0)
+            if not support_fmt.get("ok"):
+                fail("STAGE2_SUPPORT_FORMAT_FAILED",
+                     "阶段2支撑表格式化/文件说明个性化/回读未通过",
+                     support_format={"ok": support_fmt.get("ok"),
+                                     "error": support_fmt.get("error"),
+                                     "verify": support_fmt.get("verify")})
             # 5) re-render and replace the flowchart in the SAME document
             diagram_attempted = True
             try:
@@ -2316,27 +2895,84 @@ class EntryService:
             except Exception as exc:  # noqa: BLE001
                 scene_stage1_preserved = False
                 final_scene_layout = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
-            # untouched support tabs (not in plan) must remain identical
+            # non-文件说明 support tabs outside plan must remain identical;
+            # 文件说明 must now be formatted/personalized (expected change).
             support_after_all = self._support_snapshot(
                 adapter, support, [str(s.get("title") or "") for s in (adapter.get_sheets(support) or [])])
-            other_before = [s for s in support_before_all if s["title"] not in support_titles]
-            other_after = [s for s in support_after_all if s["title"] not in support_titles]
+            other_before = [s for s in support_before_all
+                            if s["title"] not in support_titles and s["title"] != "文件说明"]
+            other_after = [s for s in support_after_all
+                           if s["title"] not in support_titles and s["title"] != "文件说明"]
             other_support_preserved = other_before == other_after
+            file_info_before = next((s for s in support_before_all if s["title"] == "文件说明"), None)
+            file_info_after = next((s for s in support_after_all if s["title"] == "文件说明"), None)
+            file_info_rows = (file_info_after or {}).get("values") or []
+            file_info_personalized = bool(
+                file_info_after and file_info_before and file_info_after != file_info_before
+                and len(file_info_rows) >= 2 and all(any(str(x or "").strip() for x in r)
+                                                     for r in file_info_rows[1:4]))
+            # links must still point to this new copy (read-only verify / repair)
+            link_verify = _dr.patch_reference_links(
+                adapter, doc,
+                flow_title=str(getattr(getattr(model, "process", None), "name", "") or ""),
+                scene_url=self._copy_url("scene", scene, cfg),
+                support_url=self._copy_url("support", support, cfg),
+                allow_write=False, protected_tokens=protected)
+            _link_targets = link_verify.get("targets") or []
+            links_ok = bool(link_verify.get("ok") and len(_link_targets) == 2
+                            and all(t.get("action") == "no_op" for t in _link_targets))
+            # unified stage2 content audit: current model tables/L5/links/definition
+            s2_issues: list[str] = []
+            try:
+                s2_flow_title = str(getattr(getattr(model, "process", None), "name", "") or "")
+                s2_blocks = adapter.list_doc_blocks(doc) or []
+                s2_tables = {k: [[str(x) for x in row] for row in
+                                 (doc_writer.find_doc_table(final_doc, k).get("rows") or [])]
+                             for k in ("roles", "kcp", "l5", "kpi")}
+                fresh2 = build_doc_table_plan(model, schema=schema, actual_doc_readback=final_doc,
+                                              targets=("roles", "kcp", "l5", "kpi"))
+                exp_tables = {t.get("key"): t.get("rows") or [] for t in fresh2.tables}
+                s2doc = _sa.audit_stage1_document(
+                    str(xml_now.get("content") or ""), s2_blocks, s2_tables,
+                    tokens={"doc": doc, "scene": scene, "support": support},
+                    urls={"doc": self._copy_url("doc", doc, cfg),
+                          "scene": self._copy_url("scene", scene, cfg),
+                          "support": self._copy_url("support", support, cfg)},
+                    flow_title=s2_flow_title, definition=definition_text,
+                    scope=scope_text or "", activity_rows=exp_tables.get("l5"),
+                    expected_table_rows={k: exp_tables.get(k, []) for k in ("roles", "kcp", "kpi")})
+                if not s2doc.get("ok"):
+                    s2_issues.extend(f"doc:{x}" for x in (s2doc.get("issues") or []))
+                s2scene = _sa.audit_scene_matrix(final_scene_layout.get("values") or [],
+                                                 scene_plan.desired_matrix())
+                if not s2scene.get("ok"):
+                    s2_issues.extend(f"scene:{x}" for x in (s2scene.get("issues") or []))
+                hdr_exp = _sa.load_support_headers().get("文件说明") or []
+                if [str(x).strip() for x in ((file_info_rows[0] if file_info_rows else [])[:len(hdr_exp)])] != hdr_exp:
+                    s2_issues.append("support:file_info_header_mismatch")
+                if len(file_info_rows) < 4 or not all(any(str(x or "").strip() for x in r) for r in file_info_rows[1:4]):
+                    s2_issues.append("support:file_info_rows_empty")
+            except Exception as exc:  # noqa: BLE001
+                s2_issues.append(f"stage2_audit_failed:{type(exc).__name__}:{str(exc)[:140]}")
             if (not ver_final.get("ok") or not definition_final.get("ok")
                     or not stage1_l5_preserved or not scene_stage1_preserved
-                    or not other_support_preserved):
+                    or not other_support_preserved or not file_info_personalized
+                    or not links_ok or s2_issues):
                 fail("STAGE2_FINAL_READBACK_MISMATCH",
                      "阶段2最终回读/阶段1内容保持校验失败",
                      verification=ver_final, definition=definition_final,
                      stage1_l5_preserved=stage1_l5_preserved,
                      scene_stage1_preserved=scene_stage1_preserved,
-                     other_support_preserved=other_support_preserved)
+                     other_support_preserved=other_support_preserved,
+                     file_info_personalized=file_info_personalized,
+                     links_ok=links_ok, stage2_audit_issues=s2_issues)
             summary = {
                 "schema": "flow.expert.stage-apply-result/1.0", "ok": True,
                 "status": "applied", "collaboration_stage": "stage2",
                 "applied": True, "delivered": False, "no_model_calls": True,
                 "stage_state_saved": True,
                 "doc_token": doc, "support_token": support, "scene_token": scene,
+                "owner_name": owner_name, "owner_source": owner_source,
                 "write_calls": forward_writes, "online_writes": forward_writes,
                 "doc_tables": {"ok": True, "status": doc_wr.status,
                                "write_calls": int(d_stats.get("write_calls") or 0),
@@ -2349,7 +2985,14 @@ class EntryService:
                           "stage1_content_preserved": scene_stage1_preserved},
                 "support": {"ok": True, "status": getattr(support_wr, "status", None),
                             "write_calls": support_calls, "tabs": support_titles,
-                            "other_tabs_preserved": other_support_preserved},
+                            "other_tabs_preserved": other_support_preserved,
+                            "file_info_personalized": file_info_personalized,
+                            "format_ok": bool(support_fmt.get("ok")),
+                            "format_write_calls": int(support_fmt.get("write_calls") or 0)},
+                "links": {"ok": links_ok,
+                          "scene_url": self._copy_url("scene", scene, cfg),
+                          "support_url": self._copy_url("support", support, cfg)},
+                "stage2_content_audit": {"ok": not s2_issues, "issues": s2_issues},
                 "diagram": {
                     "ok": True, "generator": "diagram_service.render_source_flow_diagram"
                     if self.diagram_renderer is None else "injected_diagram_renderer",
@@ -2365,6 +3008,9 @@ class EntryService:
                     "stage1_l5_preserved": stage1_l5_preserved,
                     "stage1_scene_preserved": scene_stage1_preserved,
                     "other_support_tabs_preserved": other_support_preserved,
+                    "file_info_personalized": file_info_personalized,
+                    "links_bound_to_new_copy": links_ok,
+                    "stage2_content_audit_ok": not s2_issues,
                     "same_doc_token": True,
                     "row_alignment": row_aligns,
                 },
@@ -2484,7 +3130,107 @@ class EntryService:
                 )
             activities.append(activity)
         draft["activity_descriptions"] = activities
+        extras, upstream_downstream = _collect_stage_extras(payload, draft)
+        draft["extras"] = copy.deepcopy(extras)
+        if upstream_downstream or isinstance(draft.get("process"), Mapping):
+            proc = copy.deepcopy(dict(draft.get("process"))) if isinstance(draft.get("process"), Mapping) else {}
+            proc["upstream_downstream"] = copy.deepcopy(upstream_downstream)
+            draft["process"] = proc
         return draft
+
+    def _stage2_flowchart_update(self, payload: Mapping[str, Any], draft_refs: Mapping[str, Any],
+                                 workflow_id: str) -> dict[str, Any] | None:
+        """Validate/canonicalize optional stage-2 flowchart update; omission => None."""
+        fc = payload.get("flowchart")
+        if fc is None:
+            return None
+        def _bad(detail: str) -> EntryError:
+            return self._stage_error("collaboration", "STAGE2_FLOWCHART_UPDATE_INVALID",
+                                     f"阶段2可选流程图更新不合法：{detail}；未推进、零写入")
+        if not isinstance(fc, Mapping):
+            raise _bad("flowchart 必须是对象")
+        fn_raw = fc.get("flow_nodes", fc.get("nodes"))
+        fe_raw = fc.get("flow_edges", fc.get("edges"))
+        if fn_raw is None and fe_raw is None:
+            if not fc:
+                return None
+            allowed_extra_keys = {"extras", "diagram_confirmed_interfaces", "upstream_downstream", "process"}
+            if not set(fc.keys()).issubset(allowed_extra_keys):
+                raise _bad("需同时提供 flowchart.flow_nodes 与 flowchart.flow_edges")
+            ex, ud = _collect_stage_extras({"flowchart": fc})
+            if not ex and not ud:
+                return None
+            out: dict[str, Any] = {"source": "stage2_caller_interfaces"}
+            if ex:
+                out["extras"] = ex
+            if ud:
+                out["upstream_downstream"] = ud
+            return out
+        if not isinstance(fn_raw, list) or not fn_raw:
+            raise _bad("flowchart.flow_nodes 必须是非空数组")
+        if not isinstance(fe_raw, list):
+            raise _bad("flowchart.flow_edges 必须是数组")
+        acts = [a for a in (draft_refs.get("activity_descriptions") or []) if isinstance(a, Mapping)]
+        by_code = {str(a.get("code")): a for a in acts if a.get("code")}
+        by_id = {str(a.get("id")): a for a in acts if a.get("id")}
+        nodes: list[dict[str, Any]] = []
+        id_map: dict[str, str] = {}
+        seen: set[str] = set()
+        for raw in fn_raw:
+            if not isinstance(raw, Mapping):
+                raise _bad("flow_nodes 元素必须是对象")
+            node = copy.deepcopy(dict(raw))
+            raw_id = str(node.get("id") or "").strip()
+            raw_nid = str(node.get("node_id") or "").strip()
+            raw_code = str(node.get("code") or "").strip()
+            aref = str(node.get("activity_ref") or "").strip()
+            act = (by_id.get(aref) if aref in by_id else None) or by_code.get(raw_id) or by_id.get(raw_id) \
+                or by_code.get(raw_nid) or by_id.get(raw_nid) or by_code.get(raw_code) or by_code.get(aref)
+            if not raw_id and not raw_nid and act is None:
+                raise _bad("flow_nodes 元素缺少 id/node_id")
+            canonical_activity = str(act.get("code")) if act is not None else ""
+            node_ident = raw_id or canonical_activity or raw_nid
+            node_nid = canonical_activity or raw_nid or node_ident
+            if node_nid in seen:
+                raise _bad(f"flow_nodes 节点重复：{node_nid}")
+            seen.add(node_nid)
+            node["id"] = node_ident
+            node["node_id"] = node_nid
+            if act is not None:
+                node["activity_ref"] = str(act.get("id") or "")
+                if not str(node.get("kind") or "").strip():
+                    node["kind"] = "activity"
+            for alias in (raw_id, raw_nid, raw_code, aref, canonical_activity, node_ident,
+                          node_nid, str(act.get("id") or "") if act is not None else ""):
+                if alias:
+                    id_map[alias] = node_nid
+            nodes.append(node)
+        edges: list[dict[str, Any]] = []
+        for idx, raw in enumerate(fe_raw, start=1):
+            if not isinstance(raw, Mapping):
+                raise _bad("flow_edges 元素必须是对象")
+            edge = copy.deepcopy(dict(raw))
+            src = str(edge.get("source_node_id") or edge.get("source") or "").strip()
+            tgt = str(edge.get("target_node_id") or edge.get("target") or "").strip()
+            if not src or not tgt or src not in id_map or tgt not in id_map:
+                raise _bad(f"flow_edges 端点未匹配到节点：{src}->{tgt}")
+            edge["source_node_id"] = id_map[src]
+            edge["target_node_id"] = id_map[tgt]
+            if not str(edge.get("code") or "").strip():
+                edge["code"] = f"E{idx:03d}"
+            if not str(edge.get("id") or "").strip():
+                edge["id"] = str(uuid.uuid5(uuid.NAMESPACE_URL,
+                                            "flow-expert:stage2-flow-edge:" + str(workflow_id) + ":" + str(edge["code"])))
+            if not str(edge.get("kind") or "").strip():
+                edge["kind"] = "sequence"
+            edges.append(edge)
+        ex, ud = _collect_stage_extras({"flowchart": fc})
+        out = {"flow_nodes": nodes, "flow_edges": edges, "source": "stage2_caller_update"}
+        if ex:
+            out["extras"] = ex
+        if ud:
+            out["upstream_downstream"] = ud
+        return out
 
     def _project_stage2(self, draft: Mapping[str, Any], payload: Mapping[str, Any],
                         workflow_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -2580,6 +3326,30 @@ class EntryService:
             bi_out.append(item)
         canon["bi_items"] = bi_out
 
+        flow_update = self._stage2_flowchart_update(payload, draft_refs, workflow_id)
+        if flow_update is not None:
+            canon["flowchart_update"] = flow_update
+        # Preserve caller-confirmed interfaces/extras/upstream-downstream
+        # through stage 2 and the final assembly (never dropped silently).
+        merge_sources: list[Mapping[str, Any] | None] = [draft_refs, canon, payload]
+        if isinstance(flow_update, Mapping):
+            merge_sources.append({
+                "extras": flow_update.get("extras"),
+                "upstream_downstream": flow_update.get("upstream_downstream"),
+            })
+        extra_values, upstream_downstream = _collect_stage_extras(*merge_sources)
+        canon["extras"] = copy.deepcopy(extra_values)
+        draft_refs["extras"] = copy.deepcopy(extra_values)
+        proc: dict[str, Any] = {}
+        for container in (draft_refs.get("process"), canon.get("process")):
+            if isinstance(container, Mapping):
+                proc.update(copy.deepcopy(dict(container)))
+        proc["upstream_downstream"] = copy.deepcopy(upstream_downstream)
+        if (upstream_downstream or isinstance(draft_refs.get("process"), Mapping)
+                or isinstance(canon.get("process"), Mapping)):
+            canon["process"] = copy.deepcopy(proc)
+            draft_refs["process"] = copy.deepcopy(proc)
+
         if not _has_object_items(canon.get("metrics")):
             # Deterministic technical projection from caller-supplied complete PPI
             # fields (never invents business content; missing fields simply skip).
@@ -2605,43 +3375,47 @@ class EntryService:
         act_by_id = {str(a.get("id")): a for a in acts if a.get("id")}
         roles = copy.deepcopy(enriched.get("roles") or [])
         kcps = copy.deepcopy(enriched.get("kcps") or [])
-        kcp_by_act = {str(k.get("activity_ref")): k for k in kcps
-                      if isinstance(k, Mapping) and k.get("activity_ref")}
-        chart = enriched.get("flowchart") if isinstance(enriched.get("flowchart"), Mapping) else {}
-        raw_nodes = chart.get("flow_nodes") if isinstance(chart.get("flow_nodes"), list) else enriched.get("flow_nodes")
-        raw_edges = chart.get("flow_edges") if isinstance(chart.get("flow_edges"), list) else enriched.get("flow_edges")
-        flow_nodes: list[dict[str, Any]] = []
-        flow_edges: list[dict[str, Any]] = []
-        if isinstance(raw_nodes, list):
-            for raw in raw_nodes:
+        process_code = str(req.get("process_code") or req.get("workflow_id") or workflow_id or "FLOW")
+        derived = _derive_activity_flow_graph(process_code, acts, roles=roles, kcps=kcps)
+        flow_nodes = copy.deepcopy(derived.get("nodes") or [])
+        flow_edges = copy.deepcopy(derived.get("edges") or [])
+        derived_by_id = {str(n.get("node_id") or n.get("id") or ""): n for n in flow_nodes if isinstance(n, Mapping)}
+        flow_source = "deterministic_activity_order_io_binding"
+        update = enriched.get("flowchart_update")
+        if isinstance(update, Mapping) and update.get("flow_nodes"):
+            updated_nodes: list[dict[str, Any]] = []
+            for raw in update.get("flow_nodes") or []:
                 if not isinstance(raw, Mapping):
                     continue
-                node = dict(raw)
-                kind = str(node.get("kind") or "")
-                if kind == "activity" or node.get("activity_ref"):
-                    ref = str(node.get("activity_ref") or "")
-                    act = act_by_id.get(ref) or act_by_code.get(str(node.get("node_id") or ref))
-                    if act is not None:
-                        node["activity_ref"] = str(act.get("id"))
-                        if not str(node.get("name") or "").strip():
-                            node["name"] = f"{act.get('code')} {act.get('name')}"
-                        if not str(node.get("role_text") or "").strip():
-                            role_text = str(act.get("role_text") or "").split("；")[0].strip()
-                            if role_text:
-                                node["role_text"] = role_text
-                        kcp = kcp_by_act.get(str(act.get("id")))
-                        if kcp is not None and node.get("kcp_flag") and not node.get("kcp_ref"):
-                            node["kcp_ref"] = str(kcp.get("id"))
-                flow_nodes.append(node)
-        if isinstance(raw_edges, list):
-            for raw in raw_edges:
-                if isinstance(raw, Mapping):
-                    flow_edges.append(copy.deepcopy(dict(raw)))
+                node = copy.deepcopy(dict(raw))
+                base = derived_by_id.get(str(node.get("node_id") or node.get("id") or ""))
+                if base:
+                    for key in ("kind", "name", "role_text", "activity_ref", "kcp_ref"):
+                        if not str(node.get(key) or "").strip():
+                            node[key] = base.get(key)
+                    if "kcp_flag" not in node:
+                        node["kcp_flag"] = bool(base.get("kcp_flag"))
+                updated_nodes.append(node)
+            if updated_nodes:
+                flow_nodes = updated_nodes
+                flow_edges = copy.deepcopy(update.get("flow_edges") or [])
+                flow_source = "stage2_caller_update"
         captured = ["activities", "roles", "kcps", "ppis", "metrics", "l6", "l6_tasks",
                     "bi_items", "business_rules"]
         if flow_nodes:
             captured.append("flow")
-        process_code = str(req.get("process_code") or req.get("workflow_id") or workflow_id or "FLOW")
+        extras, upstream_downstream = _collect_stage_extras(draft_final, enriched)
+        if isinstance(update, Mapping):
+            upd_extras, upd_ud = _collect_stage_extras({
+                "extras": update.get("extras"),
+                "upstream_downstream": update.get("upstream_downstream"),
+            })
+            extras.update(upd_extras)
+            if upd_ud:
+                upstream_downstream = upd_ud
+        # Keep generic extras (confirmed interfaces, KCP profile, exemptions,
+        # source metadata...) on both model.extras and process.extras.
+        process_extras: dict[str, Any] = copy.deepcopy(extras)
         data = {
             "schema_version": "flow-expert.flow-model/1.0",
             "process": {
@@ -2650,6 +3424,8 @@ class EntryService:
                 "definition": str(bd.get("definition") or bd.get("purpose") or ""),
                 "scope": str(bd.get("scope") or ""),
                 "status": "active",
+                "upstream_downstream": copy.deepcopy(upstream_downstream),
+                "extras": process_extras,
             },
             "roles": roles,
             "activities": copy.deepcopy(acts),
@@ -2668,11 +3444,13 @@ class EntryService:
                 draft_final.get("assumptions_pending_confirmation")
                 or draft.get("assumptions_pending_confirmation") or []),
             "scenario_elements": copy.deepcopy(enriched.get("scenario_elements") or []),
-            "extras": {},
-            "meta": {"captured_sections": captured},
+            "extras": copy.deepcopy(extras),
+            "meta": {"captured_sections": captured, "flow_source": flow_source},
         }
         try:
-            return FlowModel.from_dict(copy.deepcopy(data))
+            model = FlowModel.from_dict(copy.deepcopy(data))
+            _normalize_model_activity_codes(model)
+            return model
         except Exception as exc:  # noqa: BLE001
             raise self._stage_error(
                 "collaboration", "STAGE3_FINAL_MODEL_INVALID",
@@ -2715,20 +3493,37 @@ class EntryService:
         auth = _stage_quality_view(_evaluate_four_part_quality(canonical), 1)
         structure_problems = list(basic.get("problems") or [])
         if structure_problems or auth.get("passed") is not True or int(auth.get("active_count") or 0) != 0:
+            err_qc = dict(basic)
+            err_qc.update({
+                "status": "draft_needs_improvement", "final_quality_pass": False,
+                "stage_quality_pass": False,
+                "active_count": auth.get("active_count"),
+                "deferred_count": auth.get("deferred_count"),
+                "deferred_by_rule": auth.get("deferred_by_rule") or {},
+                "deferred_as_pass": False, "deferred_not_pass": True,
+                "evaluation": auth.get("evaluation"),
+                "evaluation_sections": auth.get("evaluation_sections"),
+                "static_evaluation": auth.get("static_evaluation"),
+            })
             raise self._stage_error(
                 "quality_guard", "STAGE1_QUALITY_VIOLATIONS",
                 f"阶段1四部分未通过最终规则范围检查（active={auth.get('active_count')}，结构问题={len(structure_problems)}）；"
                 "deferred 不代表 PASS；未推进、零写入",
                 extra={"collaboration_stage": stages, "stage_quality": auth,
                        "structure_problems": structure_problems,
-                       "violations": list(auth.get("active_violations") or [])})
+                       "violations": list(auth.get("active_violations") or []),
+                       "qc_evaluation": err_qc, "evaluation": err_qc.get("evaluation")})
         qc_eval = dict(basic)
         qc_eval.update({
             "status": "draft_for_user_review", "final_quality_pass": False,
             "stage_quality_pass": True, "authoritative_active_count": 0,
+            "active_count": 0,
             "deferred_count": auth.get("deferred_count"),
             "deferred_by_rule": auth.get("deferred_by_rule") or {},
             "deferred_as_pass": False, "deferred_not_pass": True,
+            "evaluation": auth.get("evaluation"),
+            "evaluation_sections": auth.get("evaluation_sections"),
+            "static_evaluation": auth.get("static_evaluation"),
         })
         canonical["qc_evaluation"] = qc_eval
         canonical["authoritative_stage_quality"] = auth
@@ -2763,6 +3558,7 @@ class EntryService:
             "state_stage": state["stage"], "state_version": state["version"],
             "content_hash": state["draft_sha256"], "state_file": str(path),
             "canonical_content": canonical, "qc_evaluation": qc_eval, "stage_quality": auth,
+            "evaluation": qc_eval.get("evaluation"),
             "apply_result": apply_summary,
             "awaiting_confirmation": {
                 "stage": stages, "scope": _STAGE_CONFIRM_SCOPES[stages], "workflow_id": workflow_id,
@@ -2842,20 +3638,37 @@ class EntryService:
         missing_quality = list(raw_quality.get("missing_required_objects") or [])
         if (raw_quality.get("passed") is not True or int(qc_view.get("active_count") or 0) != 0
                 or missing_quality or raw_quality.get("error")):
+            err_qc = {
+                "schema": "flow.expert.collaboration-enrichment-qc/1.0",
+                "status": "enriched_needs_improvement", "final_quality_pass": False,
+                "stage_quality_pass": False,
+                "active_count": qc_view.get("active_count"),
+                "deferred_count": qc_view.get("deferred_count"),
+                "deferred_by_rule": qc_view.get("deferred_by_rule") or {},
+                "deferred_as_pass": False, "deferred_not_pass": True,
+                "evaluation": qc_view.get("evaluation"),
+                "evaluation_sections": qc_view.get("evaluation_sections"),
+                "static_evaluation": qc_view.get("static_evaluation"),
+            }
             raise self._stage_error(
                 "quality_guard", "STAGE2_QUALITY_VIOLATIONS",
                 f"阶段2非支撑内容未通过最终规则范围检查（active={qc_view.get('active_count')}，缺对象={len(missing_quality)}）；"
                 "deferred 不代表 PASS；未推进、零写入",
                 extra={"collaboration_stage": stages, "stage_quality": qc_view,
                        "missing_required_objects": missing_quality,
-                       "violations": list(qc_view.get("active_violations") or [])})
+                       "violations": list(qc_view.get("active_violations") or []),
+                       "qc_evaluation": err_qc, "evaluation": err_qc.get("evaluation")})
         qc_eval = {
             "schema": "flow.expert.collaboration-enrichment-qc/1.0",
             "status": "enriched_for_user_review", "final_quality_pass": False,
             "stage_quality_pass": True, "authoritative_active_count": 0,
+            "active_count": 0,
             "deferred_count": qc_view.get("deferred_count"),
             "deferred_by_rule": qc_view.get("deferred_by_rule") or {},
             "deferred_as_pass": False, "deferred_not_pass": True,
+            "evaluation": qc_view.get("evaluation"),
+            "evaluation_sections": qc_view.get("evaluation_sections"),
+            "static_evaluation": qc_view.get("static_evaluation"),
         }
         canon["qc_evaluation"] = qc_eval
         canon["authoritative_stage_quality"] = qc_view
@@ -2888,7 +3701,7 @@ class EntryService:
             "l6_tasks": len(canon.get("l6_tasks") or []), "bi_items": len(canon.get("bi_items") or []),
             "business_rules": len(canon.get("business_rules") or []),
         }
-        return {
+        out = {
             "ok": True, "status": "awaiting_user_confirmation", "stage": "author_or_update",
             "mode": "stage_apply" if apply_summary is not None else "stage_validate",
             "collaboration_stage": stages, "workflow_id": workflow_id,
@@ -2896,6 +3709,7 @@ class EntryService:
             "content_hash": state_next["draft_sha256"], "state_file": str(path),
             "canonical_content": canon, "canonical_counts": counts,
             "qc_evaluation": qc_eval, "stage_quality": qc_view,
+            "evaluation": qc_eval.get("evaluation"),
             "apply_result": apply_summary,
             "awaiting_confirmation": {
                 "stage": stages, "scope": _STAGE_CONFIRM_SCOPES[stages], "workflow_id": workflow_id,
@@ -2914,6 +3728,11 @@ class EntryService:
             "stage_state_saved": True,
             "deferred_as_pass": False, "final_quality_pass": False,
         }
+        if apply_summary and apply_summary.get("owner_name"):
+            out["owner_name"] = apply_summary.get("owner_name")
+        if apply_summary and apply_summary.get("owner_source"):
+            out["owner_source"] = apply_summary.get("owner_source")
+        return out
 
     def _submit_stage3(self, req: Mapping[str, Any], state: Mapping[str, Any],
                        path: Path, workflow_id: str, allow_write: bool,
@@ -3015,26 +3834,57 @@ class EntryService:
                 extra={"collaboration_stage": stages})
         report = QualityGuard(GuardPolicy.load_default()).check(model)
         guard = _guard_summary(report)
-        violations = [v.to_dict() for v in list(report.violations)[:50]]
+        violations_all = [v.to_dict() for v in list(report.violations)]
+        violations = violations_all[:50]
         model_hash = model.content_hash()
         if not report.ok or int(report.count or 0) != 0:
+            static3_err = build_static_evaluation(
+                stage=3, active_violations=violations_all, deferred_count=0,
+                final_quality_pass=False)
             qview = _stage_quality_view({
                 "schema": "flow.expert.stage-quality/1.0", "stage": 3, "passed": False,
                 "active_count": int(report.count or 0), "deferred_count": 0,
                 "deferred_by_rule": {}, "active_violations": violations,
                 "checked_rules": guard.get("checked_rules") or [], "model_hash": model_hash,
             }, 3)
+            qview.update(static3_err)
+            err_qc = {
+                "schema": "flow.expert.final-qc/1.0",
+                "status": "final_needs_improvement", "final_quality_pass": False,
+                "stage_quality_pass": False, "active_count": int(report.count or 0),
+                "deferred_count": 0, "deferred_by_rule": {},
+                "deferred_as_pass": False, "deferred_not_pass": True,
+                "evaluation": static3_err.get("evaluation"),
+                "evaluation_sections": static3_err.get("evaluation_sections"),
+                "static_evaluation": static3_err.get("static_evaluation"),
+            }
             raise self._stage_error(
                 "quality_guard", "STAGE3_QUALITY_VIOLATIONS",
                 f"阶段3最终全量质检失败：{report.count} 项违规；deferred 不得记作通过；未推进、零写入",
                 extra={"collaboration_stage": stages, "stage_quality": qview, "guard": guard,
-                       "violations": violations})
+                       "violations": violations, "qc_evaluation": err_qc,
+                       "evaluation": err_qc.get("evaluation")})
         final_quality = _stage_quality_view({
             "schema": "flow.expert.stage-quality/1.0", "stage": 3, "passed": True,
             "active_count": 0, "deferred_count": 0, "deferred_by_rule": {},
             "active_violations": [], "checked_rules": guard.get("checked_rules") or [],
             "model_hash": model_hash,
         }, 3)
+        static3_ok = build_static_evaluation(
+            stage=3, active_violations=[], deferred_count=0, final_quality_pass=True,
+            review_context=build_review_context(
+                model, checks={"template": bool(guard.get("ok"))}))
+        final_quality.update(static3_ok)
+        qc_eval = {
+            "schema": "flow.expert.final-qc/1.0",
+            "status": "final_for_user_review", "final_quality_pass": True,
+            "stage_quality_pass": True, "active_count": 0, "authoritative_active_count": 0,
+            "deferred_count": 0, "deferred_by_rule": {},
+            "deferred_as_pass": False, "deferred_not_pass": True,
+            "evaluation": static3_ok.get("evaluation"),
+            "evaluation_sections": static3_ok.get("evaluation_sections"),
+            "static_evaluation": static3_ok.get("static_evaluation"),
+        }
         try:
             state_s5 = _cs.submit_support_files(
                 confirmed_state, support_files=copy.deepcopy(support_files),
@@ -3046,6 +3896,7 @@ class EntryService:
         state_s5["final_model_hash"] = model_hash
         state_s5["final_model_source"] = model_source
         state_s5["final_quality"] = final_quality
+        state_s5["qc_evaluation"] = qc_eval
         state_s5["support_files_sha256"] = _canonical_sha256(support_files)
         apply_summary: dict[str, Any] | None = None
         if mode == "apply":
@@ -3059,7 +3910,11 @@ class EntryService:
             apply_req["mode"] = "apply"
             apply_req["allow_write"] = True
             try:
-                apply_res = self._op_author_impl(apply_req, True, f"{job_id}-stage3-apply")
+                # The outer _op_author_staged already holds the per-copy write
+                # lock; re-entering _op_author_impl would deadlock against our
+                # own lock (non-reentrant cross-process file lock).  Run the
+                # inner full-model apply unlocked inside the held lock.
+                apply_res = self._op_author_impl_unlocked(apply_req, True, f"{job_id}-stage3-apply")
             except EntryError as exc:
                 exc.extra.setdefault("collaboration_stage", stages)
                 exc.extra.setdefault("stage3_state_saved", False)
@@ -3077,11 +3932,13 @@ class EntryService:
                 "applied": bool(apply_res.get("applied")),
                 "write_calls": int(apply_res.get("write_calls") or 0),
                 "readbacks_ok": bool((apply_res.get("readbacks") or {}).get("doc_verify", {}).get("ok")),
+                "owner_name": apply_res.get("owner_name"),
+                "owner_source": apply_res.get("owner_source"),
             }
             state_s5["apply_result"] = apply_summary
         self._save_staged_state(state_s5, path)
         write_calls = int((apply_summary or {}).get("write_calls") or 0)
-        return {
+        out = {
             "ok": True, "status": "awaiting_user_confirmation", "stage": "author_or_update",
             "mode": "stage_apply" if mode == "apply" else "stage_validate",
             "collaboration_stage": stages, "workflow_id": workflow_id,
@@ -3092,6 +3949,7 @@ class EntryService:
                                   "final_model_source": model_source},
             "support_files_sha256": state_s5["support_files_sha256"],
             "guard": guard, "final_quality": final_quality, "stage_quality": final_quality,
+            "qc_evaluation": qc_eval, "evaluation": qc_eval.get("evaluation"),
             "apply_result": apply_summary,
             "awaiting_confirmation": {
                 "stage": stages, "scope": _STAGE_CONFIRM_SCOPES[stages], "workflow_id": workflow_id,
@@ -3111,6 +3969,11 @@ class EntryService:
             "delivered": False,
             "deferred_as_pass": False, "final_quality_pass": True,
         }
+        if apply_summary and apply_summary.get("owner_name"):
+            out["owner_name"] = apply_summary.get("owner_name")
+        if apply_summary and apply_summary.get("owner_source"):
+            out["owner_source"] = apply_summary.get("owner_source")
+        return out
 
     def _confirm_staged(self, req: Mapping[str, Any], stage: str,
                         workflow_id: str) -> dict[str, Any]:
@@ -3188,6 +4051,42 @@ class EntryService:
                                  "requested_stage": stage})
 
     def _op_author_staged(self, req: Mapping[str, Any], allow_write: bool, job_id: str) -> dict[str, Any]:
+        """Formal three-stage entry guarded by the same per-doc write lock."""
+        lock = None
+        try:
+            stage = _normalize_stage(req.get("stage"))
+            action_raw = str(req.get("action") or "submit").strip().lower()
+            action = "confirm" if action_raw in ("confirm", "confirm_stage") else action_raw
+            if stage is not None and action == "submit":
+                if self._staged_author_mode(req, stage, action, allow_write) == "apply":
+                    try:
+                        _, _, tokens, _ = self._staged_online_binding(req)
+                    except EntryError as exc:
+                        exc.extra.setdefault("write_calls", 0)
+                        exc.extra.setdefault("online_writes", 0)
+                        exc.extra.setdefault("applied", False)
+                        exc.extra.setdefault("delivered", False)
+                        exc.extra.setdefault("stage_state_saved", False)
+                        raise
+                    from .write_lock import ConcurrentWriteError as _ConcurrentWriteError
+                    from .write_lock import WriteLock as _WriteLock
+                    from .write_lock import copy_lock_key as _copy_lock_key
+                    try:
+                        lock = _WriteLock(_copy_lock_key(tokens),
+                                          owner=f"{job_id}:staged:{os.getpid()}")
+                        lock.acquire()
+                    except _ConcurrentWriteError as exc:
+                        raise self._stage_error(
+                            "write_lock", "CONCURRENT_APPLY_IN_PROGRESS",
+                            "同一测试副本正在被另一作业写入，已停止且零写入；请等待现有作业完成并读取其回执，禁止重复/并发写入",
+                            extra={"lock": exc.info, "stage_writes": 0,
+                                   "stage_state_saved": False}) from exc
+            return self._op_author_staged_unlocked(req, allow_write, job_id)
+        finally:
+            if lock is not None:
+                lock.release()
+
+    def _op_author_staged_unlocked(self, req: Mapping[str, Any], allow_write: bool, job_id: str) -> dict[str, Any]:
         raw_stage = req.get("stage")
         stage = _normalize_stage(raw_stage)
         if stage is None:
@@ -3268,6 +4167,65 @@ class EntryService:
     def _op_author_impl(self, req: Mapping[str, Any], allow_write: bool, job_id: str, *,
                         _preloaded_model: Any = None, _preloaded_config: Any = None,
                         _preloaded_schema: Any = None) -> dict[str, Any]:
+        """Formal author entry with a cross-process per-copy write lock.
+
+        Only write modes take the lock; read-only validate/dry_run never block.
+        The lock is keyed by the document token in a shared directory so
+        sessions using different state_dir/support/scene tokens still exclude
+        each other for the same document.
+        """
+        raw_mode = req.get("mode")
+        mode = ("apply" if allow_write else "dry_run") if raw_mode is None or str(raw_mode).strip() == "" else str(raw_mode).strip().lower()
+        write_mode = bool(allow_write) and mode in ("apply", "new", "revise")
+        if not write_mode:
+            return self._op_author_impl_unlocked(
+                req, allow_write, job_id, _preloaded_model=_preloaded_model,
+                _preloaded_config=_preloaded_config, _preloaded_schema=_preloaded_schema)
+        tokens: Any = None
+        try:
+            if _preloaded_config is not None:
+                _, _, tokens = self._load_testbed_config_obj(_preloaded_config)
+            elif req.get("testbed_config"):
+                _, _, tokens = self._load_testbed_config(req.get("testbed_config"), require=())
+        except Exception:
+            tokens = None
+        if not tokens:
+            return self._op_author_impl_unlocked(
+                req, allow_write, job_id, _preloaded_model=_preloaded_model,
+                _preloaded_config=_preloaded_config, _preloaded_schema=_preloaded_schema)
+        from .write_lock import ConcurrentWriteError as _ConcurrentWriteError
+        from .write_lock import WriteLock as _WriteLock
+        from .write_lock import copy_lock_key as _copy_lock_key
+        try:
+            lock = _WriteLock(_copy_lock_key(tokens), owner=f"{job_id}:{os.getpid()}")
+            lock.acquire()
+        except _ConcurrentWriteError as exc:
+            raise EntryError(
+                "write_lock", "CONCURRENT_APPLY_IN_PROGRESS",
+                "同一测试副本正在被另一作业写入，已停止且零写入；请等待现有作业完成并读取其回执，禁止重复/并发写入",
+                error_code="CONCURRENT_APPLY_IN_PROGRESS",
+                extra={"write_calls": 0, "applied": False, "delivered": False,
+                       "online_writes": 0, "lock": exc.info},
+            ) from exc
+        try:
+            return self._op_author_impl_unlocked(
+                req, allow_write, job_id, _preloaded_model=_preloaded_model,
+                _preloaded_config=_preloaded_config, _preloaded_schema=_preloaded_schema)
+        finally:
+            lock.release()
+
+    def _op_author_impl_unlocked(self, req: Mapping[str, Any], allow_write: bool, job_id: str, *,
+                        _preloaded_model: Any = None, _preloaded_config: Any = None,
+                        _preloaded_schema: Any = None) -> dict[str, Any]:
+        _t_start = time.monotonic()
+        _last_lap = [_t_start]
+        timings_ms: dict[str, int] = {}
+
+        def _lap(name: str) -> None:
+            now = time.monotonic()
+            timings_ms[name] = timings_ms.get(name, 0) + int(round((now - _last_lap[0]) * 1000))
+            _last_lap[0] = now
+
         if _preloaded_schema is not None:
             req = dict(req)
             req["template_schema"] = _preloaded_schema
@@ -3294,31 +4252,54 @@ class EntryService:
         model = (_preloaded_model if _preloaded_model is not None
                  else self._load_flow_model(req.get("model_path"),
                                             req.get("model_content") if req.get("model_content") is not None else req.get("flow_model")))
-        # Human-facing 文件说明 responsible person: the current user (or how
-        # the assistant addresses them), supplied by the runtime/config; never
-        # the product label "流程专家".
-        owner_name = str(
-            req.get("owner_name") or req.get("user_display_name")
-            or os.environ.get("FLOW_EXPERT_OWNER_NAME") or "用户"
-        ).strip() or "用户"
+        _normalize_model_activity_codes(model)
+        # Human-facing 文件说明 responsible person: the current Feishu account
+        # display name resolved from verified identity; only required for a
+        # real apply (dry-run/validate never personalise or write). Never falls
+        # back to "用户"/"流程专家"/nicknames; failure is a structured EntryError
+        # before any online write.
+        owner_name: str | None = None
+        owner_source: str | None = None
+        if mode == "apply":
+            owner_identity = self._require_owner_identity(req)
+            owner_name = owner_identity["name"]
+            owner_source = owner_identity["source"]
         preflight = preflight_author_model(model)
         if not str(getattr(getattr(model, "process", None), "definition", "") or "").strip():
             raise EntryError(
                 "quality_guard", "DEFINITION_REQUIRED",
-                "模型业务定义为空：禁止沿用模板旧正文/荣誉表彰占位交付；请从用户提供文件或初稿恢复真实业务定义后重试",
+                "模型业务定义为空：禁止沿用模板旧正文/占位内容交付；请从用户提供文件或初稿恢复真实业务定义后重试",
                 error_code="DEFINITION_REQUIRED",
                 extra={"write_calls": 0, "applied": False, "delivered": False,
                        "authoring_preflight": preflight},
             )
         report = QualityGuard(GuardPolicy.load_default()).check(model)
         guard = _guard_summary(report)
+        violations_all = [v.to_dict() for v in list(report.violations)]
         if not report.ok or report.count:
+            static_fail = build_static_evaluation(
+                stage=3, active_violations=violations_all, deferred_count=0,
+                final_quality_pass=False)
+            qc_fail = {
+                "schema": "flow.expert.final-qc/1.0",
+                "status": "final_needs_improvement", "final_quality_pass": False,
+                "stage_quality_pass": False, "active_count": int(report.count or 0),
+                "deferred_count": 0, "deferred_as_pass": False,
+                "deferred_not_pass": True,
+                "evaluation": static_fail.get("evaluation"),
+                "evaluation_sections": static_fail.get("evaluation_sections"),
+                "static_evaluation": static_fail.get("static_evaluation"),
+            }
             raise EntryError(
                 "quality_guard", "QUALITY_VIOLATIONS",
                 f"模型存在 {report.count} 项质量违规，已停止：未生成写计划、零写入；请先修复模型",
                 error_code="QUALITY_VIOLATIONS",
                 extra={"guard": guard,
-                       "violations": [v.to_dict() for v in list(report.violations)[:50]],
+                       "violations": violations_all[:50],
+                       "qc_evaluation": qc_fail,
+                       "evaluation": static_fail.get("evaluation"),
+                       "evaluation_sections": static_fail.get("evaluation_sections"),
+                       "static_evaluation": static_fail.get("static_evaluation"),
                        "write_calls": 0, "applied": False, "delivered": False,
                        "preflight": preflight, "authoring_preflight": preflight},
             )
@@ -3354,6 +4335,10 @@ class EntryService:
             cfg, tokens = self._load_testbed_config_obj(_preloaded_config)
         else:
             cfg_path, cfg, tokens = self._load_testbed_config(req.get("testbed_config"))
+        # User-confirmed naming rule: official applies must use process name +
+        # template name (e.g. XX流程文件 / XX流程场景清单 / XX流程支撑文件).
+        if mode == "apply" and allow_write:
+            self._validate_formal_deliverable_names(cfg, getattr(getattr(model, "process", None), "name", ""))
         schema = self._resolve_template_schema(req, cfg_path, cfg)
         if schema is None:
             raise EntryError("template_schema", "TEMPLATE_SCHEMA_REQUIRED",
@@ -3434,8 +4419,10 @@ class EntryService:
                     "流程图强制门禁未通过：模板3.2空白画板不得交付；真实生成/完整审图未通过或未产出可嵌入PNG，已停止，零在线写入",
                     error_code="DIAGRAM_AUDIT_NOT_READY",
                     extra={"diagram": mandatory_diagram, "write_calls": 0, "applied": False,
-                           "delivered": False, "online_writes": 0, "diagram_required": True},
+                           "delivered": False, "online_writes": 0, "diagram_required": True,
+                           "remediation_hint": "按完整图审失败规则修正业务模型（包括活动顺序、不规范的并行分叉/判断分支）；不要手调坐标或布局提示、不要读取或修改流程专家源码来绕过门禁；疑似引擎缺陷请用flow_expert_feedback登记并附job_id。"},
                 )
+        _lap("diagram_gate")
         if (self.adapter_factory is not None and callable(self.adapter_factory)) or writable_formal_adapter:
             scene_bridge_eligibility = _bridge_eligibility(
                 cfg, tokens=tokens, adapter_injected=True,
@@ -3737,6 +4724,7 @@ class EntryService:
             schema_expected_override=first_run_live_override,
             first_run_owned_pre=bool(first_run_live_override is not None),
         )
+        _lap("support_write")
         wr_summary = {
             "status": wr.status, "ok": bool(wr.ok), "dry_run": bool(wr.dry_run),
             "no_op": bool(wr.no_op), "write_calls": int(wr.write_calls or 0),
@@ -3862,6 +4850,7 @@ class EntryService:
                            "plan": plan_summary, "doc_plan": doc_plan_summary,
                            "write_calls": int(wr.write_calls or 0) + scene_bridge_write_calls,
                            "applied": False, "delivered": False})
+        _lap("scene_write")
         needs_review: list[Any] = []
         # Round17 UAT-R05..R08: every author write path must normalize support
         # formatting through the same product hook used by sync collaboration.
@@ -3880,10 +4869,12 @@ class EntryService:
             if not support_format.get("ok"):
                 needs_review.append({"scope": "support", "code": "SUPPORT_FORMAT_NOT_OK",
                                      "message": "支撑表格式修复（E列宽/wrap、BI排序、L6合并、业务规则冻结/列宽/空行）未通过回读"})
+        _lap("support_format")
         dd = execute_doc_plan(
             adapter, doc, doc_plan.to_dict(), schema, dry_run=False,
             backup_path=work_state / "doc_backup.json",
         )
+        _lap("doc_write")
         doc_apply_summary = {
             "status": dd.status, "ok": bool(dd.ok), "write_calls": len(dd.write_calls or []),
             "stats": dd.stats, "issues": dd.issues, "failed": dd.failed,
@@ -3941,20 +4932,23 @@ class EntryService:
             if not diagram_embed.get("ok"):
                 needs_review.append({"scope": "diagram", "code": "DIAGRAM_EMBED_NOT_OK",
                                      "message": "流程图 PNG 嵌入/回读校验未通过（SHA/尺寸/评论保持）"})
+        _lap("presentation")
         base_delivery_ok = bool(wr.ok and dd.ok and verify.get("ok") and doc_presentation.get("ok")
                                 and support_format.get("ok") and diagram_embed.get("ok")
                                 and (not scene_bridge_enabled or bool((scene_bridge_output or {}).get("ok"))))
         # Post-delivery handoff (real writable provider adapter only): transfer ownership
-        # to the verified human user, then run the formal online quality review
-        # so comments/@mention are part of the delivered product, not optional
-        # caller afterthoughts. Either failure makes the entry partial/fail-closed.
+        # to the verified human user. Pure-tool quality comments are model-generated
+        # and unavailable here, so they are surfaced as a non-blocking advisory instead
+        # of converting a fully written/read-back delivery into partial/applied=false.
         ownership: dict[str, Any] = {"ok": True, "skipped": True, "reason": "not_real_formal_adapter"}
         auto_quality: dict[str, Any] = {"ok": True, "skipped": True, "reason": "not_real_formal_adapter"}
+        advisories: list[dict[str, Any]] = []
+        owner_open = ""
         if base_delivery_ok and writable_formal_adapter:
             ownership = {"ok": False, "skipped": False, "reason": "owner_transfer_not_completed"}
-            auto_quality = ({"ok": True, "skipped": True, "reason": "disabled_by_request"}
-                            if req.get("auto_quality_review", True) is False
-                            else {"ok": False, "skipped": False, "reason": "quality_review_not_completed"})
+            auto_quality, quality_advisory = _pure_tool_quality_review_outcome(req)
+            if quality_advisory is not None:
+                advisories.append(quality_advisory)
             preferred_owner = self._runtime_owner_open_id(req)
             cfg_mention = cfg.get("mention_open_id")
             if not cfg_mention and isinstance(cfg.get("mention"), Mapping):
@@ -4030,47 +5024,8 @@ class EntryService:
                 needs_review.append({"scope": "ownership", "code": "OWNER_TRANSFER_NOT_DONE",
                                      "message": "真实文档所有权未归当前登录用户或回读未通过，不能视为完整交付",
                                      "detail": ownership.get("reason") or ownership.get("error")})
-            # The user-approved formal write path invokes real online review.
-            # Reuse the same official entry implementation (no duplicate logic).
-            if req.get("auto_quality_review", True) is not False:
-                rv_req = dict(req)
-                rv_req["mode"] = "write"
-                rv_req["allow_write"] = True
-                rv_req["flow_title"] = str(model_summary.get("process_name") or "")
-                rv_req["mention_open_id"] = owner_open
-                # Review state is per delivered testbed copy, not per author job:
-                # a retry/no-op apply must see existing comments and never post a
-                # second identical set just because work_state is job-scoped.
-                _cfg_parent = Path(str(req.get("testbed_config") or "")).expanduser().parent
-                _review_dir = (_cfg_parent / "quality_review") if str(req.get("testbed_config") or "").strip() else (work_state / "quality_review")
-                rv_req["evidence_dir"] = str(_review_dir)
-                rv_req["threads_path"] = str(_review_dir / "threads.json")
-                try:
-                    rv = self._op_review(rv_req, True, f"{job_id}-quality")
-                    auto_quality = {
-                        "ok": bool(rv.get("ok")), "skipped": False,
-                        "status": rv.get("status"), "mode": rv.get("mode"),
-                        "section_count": rv.get("section_count"),
-                        "active_count": rv.get("active_count"),
-                        "write_calls": rv.get("write_calls"),
-                        "delivered": rv.get("delivered", False),
-                        "issues": rv.get("issues") or rv.get("validate_issues") or [],
-                        "reason": rv.get("reason") or rv.get("error_code"),
-                        "error_code": rv.get("error_code") or rv.get("reason"),
-                        "hint": rv.get("hint"),
-                    }
-                except EntryError as exc:
-                    auto_quality = {"ok": False, "skipped": False, "reason": exc.reason,
-                                    "error_code": exc.error_code, "hint": exc.hint,
-                                    "error": (exc.message or exc.reason)[:240]}
-                except Exception as exc:  # noqa: BLE001
-                    auto_quality = {"ok": False, "skipped": False, "reason": "quality_review_exception",
-                                    "error": f"{type(exc).__name__}: {str(exc)[:240]}"}
-                if not auto_quality.get("ok"):
-                    needs_review.append({"scope": "quality_review", "code": "QUALITY_COMMENTS_NOT_DELIVERED",
-                                         "message": "流程质检评论/@用户未真实交付或回读失败，不能视为完整交付",
-                                         "detail": auto_quality.get("reason") or auto_quality.get("error")})
-        all_ok = bool(base_delivery_ok and ownership.get("ok") and auto_quality.get("ok"))
+        _lap("ownership")
+        all_ok = _apply_core_delivery_ok(base_delivery_ok, ownership)
         if not dd.ok:
             needs_review.extend(dd.issues or [dd.failed] if dd.failed else dd.issues or [])
         if dd.ok and not verify.get("ok"):
@@ -4082,6 +5037,7 @@ class EntryService:
             "mode": "apply",
             "flow": {"process_code": model_summary.get("process_code"),
                      "process_name": model_summary.get("process_name")},
+            "owner_name": owner_name, "owner_source": owner_source,
             "model": model_summary,
             "guard": guard,
             "plan": plan_summary,
@@ -4094,6 +5050,9 @@ class EntryService:
                 "diagram_embed": diagram_embed,
                 "ownership": ownership,
                 "auto_quality_review": auto_quality,
+                "advisories": advisories,
+                "observability": {"elapsed_ms": int(round((time.monotonic() - _t_start) * 1000)),
+                                   "stage_timings_ms": dict(timings_ms)},
             "readbacks": {
                 "doc_token": doc, "support_token": support, "scene_token": scene,
                 "doc_verify": verify,
@@ -4131,6 +5090,80 @@ class EntryService:
             out["reason"] = "APPLY_INCOMPLETE_OR_READBACK_MISMATCH"
             out["hint"] = "写入/回读未全部通过；查看 doc_apply/readbacks/writer；可能已部分写入，请按备份与状态核对"
             out["error_code"] = "APPLY_INCOMPLETE_OR_READBACK_MISMATCH"
+        # One-shot full apply is the real bot/default product path; expose the
+        # same deterministic single static evaluation as staged authoring
+        # (V2 one.4/two.8), independent of unavailable model review.
+        guard_ok = bool(guard.get("ok")) and int(guard.get("count") or 0) == 0
+        overall_ok = bool(guard_ok and all_ok)
+        review_ctx = build_review_context(
+            model,
+            checks={
+                "diagram": bool(mandatory_diagram.get("ok") and diagram_embed.get("ok")),
+                "template": bool(guard_ok and plan.get("ok")),
+                "readback": bool(wr.ok and dd.ok and verify.get("ok")),
+                "ownership": bool(ownership.get("ok")),
+            },
+        )
+        static_full = build_static_evaluation(
+            stage=3, active_violations=[], deferred_count=0,
+            final_quality_pass=overall_ok,
+            review_context=(review_ctx if overall_ok else None),
+            error=(None if overall_ok else "交付写入/回读/所有权校验未全部通过"))
+        out.update(static_full)
+        out["qc_evaluation"] = {
+            "schema": "flow.expert.final-qc/1.0",
+            "status": ("final_for_user_review" if overall_ok
+                       else ("apply_incomplete_needs_review" if guard_ok
+                             else "final_needs_improvement")),
+            "final_quality_pass": overall_ok, "stage_quality_pass": guard_ok,
+            "active_count": int(guard.get("count") or 0),
+            "authoritative_active_count": int(guard.get("count") or 0),
+            "deferred_count": 0, "deferred_by_rule": {},
+            "deferred_as_pass": False, "deferred_not_pass": True,
+            "evaluation": static_full.get("evaluation"),
+            "evaluation_sections": static_full.get("evaluation_sections"),
+            "static_evaluation": static_full.get("static_evaluation"),
+        }
+        # Deterministic Feishu document QA evaluation: one managed right-side
+        # comment mentioning the real user. It is not model-generated chapter
+        # text; failures are surfaced as incomplete delivery, never silent.
+        doc_qa: dict[str, Any] = {"ok": True, "skipped": True, "reason": "not_real_formal_adapter"}
+        if base_delivery_ok and writable_formal_adapter and ownership.get("ok"):
+            try:
+                from .doc_quality_review import ensure_doc_quality_comment
+                doc_qa = ensure_doc_quality_comment(
+                    self._comment_gateway(adapter), doc,
+                    str(static_full.get("evaluation") or ""),
+                    mention_open_id=owner_open)
+            except Exception as exc:  # noqa: BLE001
+                doc_qa = {"ok": False, "created": False, "readback_verified": False,
+                          "error": f"{type(exc).__name__}: {str(exc)[:240]}"}
+            if doc_qa.get("created"):
+                out["write_calls"] = int(out.get("write_calls") or 0) + 1
+            if not doc_qa.get("ok"):
+                out["needs_review"].append({
+                    "scope": "doc_quality_evaluation", "code": "DOC_QA_COMMENT_NOT_OK",
+                    "message": "飞书文档质检评价未成功写入右侧评论或未通过回读",
+                    "detail": doc_qa.get("error") or doc_qa.get("reason")})
+                out["ok"] = False
+                out["status"] = "partial"
+                out["applied"] = False
+                out["reason"] = "APPLY_INCOMPLETE_OR_READBACK_MISMATCH"
+                out["error_code"] = "APPLY_INCOMPLETE_OR_READBACK_MISMATCH"
+                out["hint"] = "飞书文档质检评价未成功写入或回读未通过；查看 doc_qa_evaluation"
+                static_full = build_static_evaluation(
+                    stage=3, active_violations=[], deferred_count=0,
+                    final_quality_pass=False,
+                    error="飞书文档质检评价未成功写入或回读未通过")
+                out.update(static_full)
+                out["qc_evaluation"].update({
+                    "status": "apply_incomplete_needs_review",
+                    "final_quality_pass": False,
+                    "evaluation": static_full.get("evaluation"),
+                    "evaluation_sections": static_full.get("evaluation_sections"),
+                    "static_evaluation": static_full.get("static_evaluation"),
+                })
+        out["doc_qa_evaluation"] = doc_qa
         return out
 
     # ------------------------------------------------------------------

@@ -1213,12 +1213,26 @@ class Lay:
                 continue
             if self.nodes[b].get("band") != "down" or a not in self.pos or b not in self.pos:
                 continue
-        _down_ext = [n for n in self.downs if n["id"] in self.pos and not self.nodes[n["id"]].get("downstream")]
+        # Shared-event fanout (A36) keeps the aligned column + uniform row
+        # pitch + group-centred hex produced by stage_down_bands.  Exclude
+        # only that group's targets/hex from the legacy 1:1 R23/R15 loop;
+        # ordinary single-target downstream calls still take this path.
+        _shared_targets = {
+            e.get("t") for e in self.ext_edges
+            if self.nodes.get(e.get("f"), {}).get("shared_fanout")
+        }
+        _down_ext = [
+            n for n in self.downs
+            if n["id"] in self.pos
+            and not self.nodes[n["id"]].get("downstream")
+            and n["id"] not in _shared_targets
+        ]
         _down_hex = []
         for e in self.ext_edges:
             if self.nodes.get(e["f"], {}).get("type") == "hex" and self.nodes.get(e["t"], {}).get("type") == "ext" \
                     and self.nodes.get(e["t"], {}).get("band") == "down" and e["f"] in self.pos \
-                    and not self.nodes.get(e["f"], {}).get("downstream"):
+                    and not self.nodes.get(e["f"], {}).get("downstream") \
+                    and not self.nodes.get(e["f"], {}).get("shared_fanout"):
                 _down_hex.append(e["f"])
         if _down_hex:
             hx = min(self.pos[h]["x"] for h in _down_hex)
@@ -1232,7 +1246,8 @@ class Lay:
             for e in self.ext_edges:
                 a, b = e.get("f"), e.get("t")
                 if self.nodes.get(a, {}).get("type") == "hex" and self.nodes.get(b, {}).get("type") == "ext" \
-                        and self.nodes.get(b, {}).get("band") == "down" and a in self.pos and b in self.pos:
+                        and self.nodes.get(b, {}).get("band") == "down" and a in self.pos and b in self.pos \
+                        and not self.nodes.get(a, {}).get("shared_fanout"):
                     self.pos[a]["y"] = self.pos[b]["y"] + (self.pos[b]["h"] - self.pos[a]["h"]) / 2.0
         # R23：下游调用事件紧跟来源活动下一列；down 外部框紧邻其右侧、同中心线（就近调用）
         for e in self.ext_edges:
@@ -1390,6 +1405,13 @@ class Lay:
             _na, _nb = self.nodes.get(_a, {}), self.nodes.get(_b, {})
             if _na.get("type") == "hex" and _nb.get("type") == "ext" and _nb.get("band") == "down" \
                     and _a in self.pos and _b in self.pos:
+                # A shared event hex may feed N parallel downstream blocks.
+                # Its blocks were placed in stage_down_bands as one aligned
+                # column with uniform row pitch; collapsing every target onto
+                # the hex centreline would overlap them (A20/A36).  The R32
+                # single-target centreline rule applies only to 1:1 hex calls.
+                if _na.get("shared_fanout"):
+                    continue
                 hp, ep = self.pos[_a], self.pos[_b]
                 ep["x"] = round(hp["x"] + hp["w"] + _STD_GAP, 1)
                 ep["y"] = round(hp["y"] + (hp["h"] - ep["h"]) / 2.0, 1)
@@ -1612,6 +1634,526 @@ class Lay:
                     changed = True
                     break
 
+    def stage_uniform_layout_norms(self):
+        """2026-12-23 17:13 user feedback: fixed horizontal spacing = half an
+        activity box width (COLW/2 = 95px) between adjacent element columns.
+
+        Round17 (all formal product diagrams) uses width-aware packed columns;
+        legacy/non-round17 diagnostics keep the pre-existing pitch-grid path so
+        their historical expectations stay untouched.
+
+        Column model (generic, no flow names / activity ids / coordinates):
+          * group column-defining elements by horizontal interval overlap on the
+            existing layout: act, evt, hex (incl. interface hexes), term, AND/gate,
+            downstream ext; annotations (FROM/TO/doc) and band-up external blocks
+            are anchored to their activity/hex and excluded from column widths;
+          * each column's width is the max width of its members
+            (act 190, hex 170, gate 56, term 124, ext 186, ...);
+          * place columns left to right with a constant outer-edge gap of
+            COLW/2 = 95px; the start term keeps its right edge on the role-column
+            right edge (N-LAYOUT-01), so the first flow column starts 95px right
+            of the role column;
+          * inside a column: activities/events/terms/exts/gates are left-aligned
+            to the column, upstream interface hexes right-align to the column
+            right edge (A52), band-down hexes left-align with their end term
+            (A51); upstream external blocks keep the existing A55 anchor relation
+            (right-aligned to the previous activity, or <=60px left of its hex);
+            TO/FROM/doc badges keep their existing relative anchors.
+        Norm 3 (fan-out vertical alignment) stays enforced in router15.
+        """
+        if not self.round17:
+            return self.stage_uniform_layout_norms_legacy()
+        old = {k: dict(v) for k, v in self.pos.items()}
+        if not old:
+            return
+        GAP = COLW / 2.0
+        ROLE_R = float(LANE_X0 + ROLEW)
+
+        def _node(k):
+            return self.nodes.get(k) or {}
+
+        def _typ(k):
+            return _node(k).get("type")
+
+        def _is_start(k):
+            v = _node(k)
+            return (_typ(k) == "term"
+                    and (k == "S" or str(v.get("label") or "").startswith("开始")))
+
+        def _in_col(k):
+            t = _typ(k)
+            if t in ("act", "evt", "hex", "term", "and", "gate"):
+                return True
+            if t == "ext":
+                return str(_node(k).get("band") or "") != "up"
+            return False
+
+        def _act_sources(k):
+            return [e["f"] for e in self.edges
+                    if e.get("f") in old and e.get("t") == k
+                    and _typ(e["f"]) == "act" and not e.get("loop")]
+
+        def _act_targets(k):
+            return [e["t"] for e in self.edges
+                    if e.get("f") == k and e.get("t") in old
+                    and _typ(e["t"]) == "act" and not e.get("loop")]
+
+        # 1) cluster column-defining elements on the pre-pack horizontal spans
+        items = []
+        for k, b in old.items():
+            if _in_col(k):
+                items.append((float(b["x"]), float(b["x"]) + float(b.get("w", 0)), k))
+        items.sort(key=lambda z: (z[0], z[1], z[2]))
+        clusters = []
+        for x0, x1, k in items:
+            if clusters and x0 < clusters[-1]["x1"] - 0.5:
+                c = clusters[-1]
+                c["members"].append(k)
+                c["x1"] = max(c["x1"], x1)
+            else:
+                clusters.append({"x0": x0, "x1": x1, "members": [k]})
+
+        # 2) pack non-start columns with constant outer-edge gap = COLW/2
+        new = {}
+        cursor = ROLE_R + GAP
+        cols = []
+        for c in clusters:
+            if any(_is_start(k) for k in c["members"]):
+                for k in c["members"]:
+                    p = dict(old[k])
+                    p["x"] = round(ROLE_R - float(p.get("w", 124.0)), 3) if _is_start(k) else p["x"]
+                    new[k] = p
+                continue
+            wmax = max(float(old[k].get("w", 0)) for k in c["members"])
+            left = round(cursor, 3)
+            right = round(left + wmax, 3)
+            for k in c["members"]:
+                p = dict(old[k])
+                w = float(p.get("w", 0))
+                n = _node(k)
+                t = _typ(k)
+                if t == "hex" and (n.get("iface") == "up" or n.get("band") == "up"):
+                    p["x"] = round(right - w, 3)
+                else:
+                    p["x"] = left
+                new[k] = p
+            cols.append({"x0": left, "x1": right, "members": list(c["members"])})
+            cursor = right + GAP
+
+        def _new_act_col_x(act):
+            return new[act]["x"]
+
+        # 3) TO / FROM jump circles and document badges: relative anchors
+        for k in old:
+            if k in new:
+                continue
+            typ = _typ(k)
+            p = dict(old[k])
+            if typ == "to":
+                src = _node(k).get("src_hex")
+                if src not in new:
+                    cand = [h for h in new if str(h).startswith("HX_" + str(src) + "_")
+                            and str(h).endswith("_" + str(_node(k).get("target")))]
+                    src = cand[0] if len(cand) == 1 else None
+                if src in new:
+                    p["x"] = round(new[src]["x"] + new[src].get("w", HEXW) + 14.0, 3)
+                new[k] = p
+            elif typ == "from":
+                att = _node(k).get("attach") or (k.split("_")[1] if "_" in k else None)
+                if att in new:
+                    p["x"] = new[att]["x"] + (old[k]["x"] - old[att]["x"])
+                new[k] = p
+            elif k.endswith("_doc") and k[:-4] in new:
+                base = k[:-4]
+                p["x"] = new[base]["x"] + (old[k]["x"] - old[base]["x"])
+                new[k] = p
+
+        # 4) upstream external blocks (band up): keep existing A55 anchor
+        for e in self.ext_edges:
+            a, b = e.get("f"), e.get("t")
+            ext = a if _typ(a) == "ext" and _node(a).get("band") == "up" else (
+                b if _typ(b) == "ext" and _node(b).get("band") == "up" else None)
+            hx = b if ext == a else a
+            if ext is None or ext not in old or hx not in new or _typ(hx) != "hex":
+                continue
+            p = dict(old[ext])
+            hb = new[hx]
+            targets = _act_targets(hx)
+            if targets:
+                A = targets[0]
+                for t0 in targets:
+                    preds = [e2["f"] for e2 in self.edges if not e2.get("loop")
+                             and e2.get("t") == t0 and e2.get("f") in new
+                             and _typ(e2["f"]) == "act"]
+                    hit = [q for q in preds if abs(new[q]["x"] + new[q].get("w", COLW)
+                                                   - (hb["x"] + hb.get("w", HEXW))) <= 1.0]
+                    if hit:
+                        A = max(hit, key=lambda q: new[q]["x"])
+                        break
+                ab = new[A]
+                cand = [e2["f"] for e2 in self.edges if not e2.get("loop")
+                        and e2.get("t") == A and e2.get("f") in new
+                        and _typ(e2["f"]) == "act"
+                        and new[e2["f"]]["x"] + new[e2["f"]].get("w", COLW) <= ab["x"] + 1.0
+                        and new[e2["f"]]["x"] + new[e2["f"]].get("w", COLW) <= hb["x"] - 1.0]
+                if cand:
+                    P = max(cand, key=lambda q: new[q]["x"] + new[q].get("w", COLW))
+                    p["x"] = round(new[P]["x"] + new[P].get("w", COLW) - float(p.get("w", UP_W)), 3)
+                else:
+                    old_gap = old[hx]["x"] - (old[ext]["x"] + old[ext].get("w", 0))
+                    gap = old_gap if 0.0 <= old_gap <= 60.0 else 30.0
+                    p["x"] = round(hb["x"] - gap - float(p.get("w", UP_W)), 3)
+            else:
+                old_gap = old[hx]["x"] - (old[ext]["x"] + old[ext].get("w", 0))
+                gap = old_gap if 0.0 <= old_gap <= 60.0 else 30.0
+                p["x"] = round(hb["x"] - gap - float(p.get("w", UP_W)), 3)
+            new[ext] = p
+
+        # 5) any remaining positioned node: keep relative offset around its
+        # nearest anchor column (covers unexpected lightweight decorations).
+        for k in old:
+            if k in new:
+                continue
+            p = dict(old[k])
+            # shift by the delta of the nearest packed column to the left
+            best = None
+            for c in cols:
+                for m in c["members"]:
+                    if old[m]["x"] <= old[k]["x"]:
+                        d = old[k]["x"] - old[m]["x"]
+                        cand = (d, new[m]["x"])
+                        if best is None or cand[0] < best[0]:
+                            best = cand
+            if best is not None:
+                p["x"] = round(best[1] + best[0], 3)
+            new[k] = p
+
+        for k in old:
+            if k not in new:
+                new[k] = dict(old[k])
+        self.pos = new
+        self.W = int(max(p["x"] + p.get("w", 0) for p in self.pos.values()) + PAD_R + 40)
+        self.ncols = len(cols) + 1
+
+    def stage_uniform_layout_norms_legacy(self):
+        """Deterministic, data-agnostic layout norms post-pass.
+
+        Norm 1 (start alignment): the start term's right edge sits on the right
+        edge of the left role column (lane_x0 + rolew), for any role width.
+        Norm 2 (uniform horizontal rhythm): every consecutive activity column is
+        placed on one uniform pitch of UNIFORM_ACT_STEP sub-columns of PITCH.
+        Event/gateway columns therefore live in the single sub-column between
+        consecutive activity columns instead of silently widening some
+        activity-to-activity gaps (the historical 320/640 mix).  An activity
+        pitch is at least 2 sub-columns so one event/gateway element column of
+        the template widths (hex 170 / gate 56) always fits between activities.
+        Norm 3 (fan-out alignment) is enforced on routes in router15; here we
+        only keep non-activity elements anchored to their re-spaced activities:
+        event hexes follow their source activity + 1 sub-column, gates sit one
+        standard PITCH left of their target activity centre, terms centre in
+        their target column, upstream/downstream interface elements keep their
+        existing relational alignment (up hex right-aligned to the incoming
+        activity, down hex left-aligned to the matching end term, external
+        blocks keep their original edge gap to the paired hex).
+
+        Everything is derived from topology/type/relations; no flow names,
+        activity ids or absolute sample coordinates are used.
+        """
+        old = {k: dict(v) for k, v in self.pos.items()}
+        if not old:
+            return
+
+        def _col(x):
+            return int(round((float(x) - X0) / float(PITCH)))
+
+        def _node(k):
+            return self.nodes.get(k) or {}
+
+        def _typ(k):
+            return _node(k).get("type")
+
+        def _cy(b):
+            return b["y"] + b["h"] / 2.0
+
+        # --- activity columns -> uniform pitch (in sub-columns of PITCH) ---
+        act_keys = [k for k in old if _typ(k) == "act"]
+        if not act_keys:
+            return
+        old_act_cols = sorted({_col(old[k]["x"]) for k in act_keys})
+        first_col = old_act_cols[0]
+        old_gaps = [old_act_cols[i + 1] - old_act_cols[i]
+                    for i in range(len(old_act_cols) - 1)]
+        already_uniform = bool(old_gaps) and len(set(old_gaps)) == 1 and old_gaps[0] >= 1
+        max_gap = max(old_gaps or [1])
+        step = int(old_gaps[0]) if already_uniform else max(2, int(max_gap))
+        if already_uniform:
+            # Already on a single rhythm: keep the columns exactly in place
+            # (minimal-change; existing uniform 320 or 640 layouts are legal).
+            new_act_col = {c: c for c in old_act_cols}
+        else:
+            new_act_col = {c: first_col + i * step for i, c in enumerate(old_act_cols)}
+
+        # activity node -> exact new column
+        new = {}
+        for k in act_keys:
+            p = dict(old[k])
+            p["x"] = X0 + new_act_col[_col(old[k]["x"])] * PITCH
+            new[k] = p
+
+        def _act_new_x(k):
+            return new[k]["x"]
+
+        # helpers to map an old grid column to the new uniform grid when the
+        # node has no activity-relation anchor (purely relative fallback).
+        def _map_grid_col(c):
+            if c in new_act_col:
+                return new_act_col[c]
+            if c < old_act_cols[0]:
+                return new_act_col[old_act_cols[0]] - (old_act_cols[0] - c) * step
+            if c > old_act_cols[-1]:
+                return new_act_col[old_act_cols[-1]] + (c - old_act_cols[-1]) * step
+            for i in range(len(old_act_cols) - 1):
+                a, b = old_act_cols[i], old_act_cols[i + 1]
+                if a < c < b:
+                    span = b - a
+                    base = new_act_col[a]
+                    tgt = new_act_col[b]
+                    # integer sub-column strictly between two activity columns
+                    nc = base + max(1, int(round((c - a) * (tgt - base) / float(span))))
+                    return min(tgt - 1, nc)
+            return new_act_col[old_act_cols[-1]]
+
+        def _act_sources(k):
+            return [e["f"] for e in self.edges
+                    if e.get("f") in old and e.get("t") == k
+                    and _typ(e["f"]) == "act" and not e.get("loop")]
+
+        def _act_targets(k):
+            return [e["t"] for e in self.edges
+                    if e.get("f") == k and e.get("t") in old
+                    and _typ(e["t"]) == "act" and not e.get("loop")]
+
+        def _old_grid_x(k):
+            return float(old[k]["x"])
+
+        # --- terms (start / end / terminal) ---
+        for k in old:
+            if _typ(k) != "term":
+                continue
+            n = _node(k)
+            p = dict(old[k])
+            lab = str(n.get("label") or "")
+            if k == "S" or lab.startswith("开始"):
+                # Norm 1: start right edge == role column right edge.
+                p["x"] = round(LANE_X0 + ROLEW - float(p.get("w", 124.0)), 3)
+            else:
+                off = (COLW - float(p.get("w", 124.0))) / 2.0
+                old_col = int(round((old[k]["x"] - off - X0) / float(PITCH)))
+                preds = _act_sources(k)
+                if preds:
+                    src_col = min(_col(old[x]["x"]) for x in preds)
+                    new_col = new_act_col[src_col] + (old_col - src_col)
+                else:
+                    new_col = _map_grid_col(old_col)
+                p["x"] = X0 + new_col * PITCH + off
+            new[k] = p
+
+        # --- gates / AND join symbols ---
+        for k in old:
+            if _typ(k) not in ("and", "gate"):
+                continue
+            p = dict(old[k])
+            tgs = _act_targets(k)
+            if tgs:
+                tx = min(_act_new_x(t) for t in tgs)
+                p["x"] = round(tx + COLW / 2.0 - PITCH - float(p.get("w", 56.0)) / 2.0, 3)
+            else:
+                # fallback: preserve generic relative offset around mapped grid
+                old_col = int(round((old[k]["x"] + float(p.get("w", 56.0)) / 2.0
+                                     - COLW / 2.0 - X0) / float(PITCH)))
+                p["x"] = X0 + _map_grid_col(old_col) * PITCH + (COLW - float(p.get("w", 56.0))) / 2.0
+            new[k] = p
+
+        # --- regular / interface hexes ---
+        def _end_term_for_hex(h):
+            hn = _node(h)
+            lab = str(hn.get("label") or "")
+            if hn.get("shared_fanout"):
+                srcs = _act_sources(h)
+                cands = []
+                for t in new:
+                    if _typ(t) != "term":
+                        continue
+                    tl = str(_node(t).get("label") or "")
+                    if not tl.startswith("结束"):
+                        continue
+                    if any(e.get("f") in srcs and e.get("t") == t and not e.get("loop")
+                           for e in self.edges):
+                        cands.append(t)
+                if not cands:
+                    cands = [t for t in new if _typ(t) == "term"
+                             and str(_node(t).get("label") or "").startswith("结束")]
+                return min(cands, key=lambda t: new[t]["x"]) if cands else None
+            for t in new:
+                if _typ(t) == "term" and lab:
+                    tl = str(_node(t).get("label") or "")
+                    m = re.match(r"结束[（(](.+)[）)]", tl)
+                    if m and m.group(1) == lab:
+                        return t
+            return None
+
+        # first pass: all hexes except band-down (which may anchor to terms)
+        for k in old:
+            if _typ(k) != "hex":
+                continue
+            n = _node(k)
+            if n.get("band") == "down" or n.get("iface") == "down":
+                continue
+            p = dict(old[k])
+            if n.get("iface") == "up" or n.get("band") == "up":
+                tg = _act_targets(k)
+                if tg:
+                    t0 = tg[0]
+                    preds = [e["f"] for e in self.edges if e.get("t") == t0
+                             and e.get("f") in new and _typ(e["f"]) == "act"
+                             and not e.get("loop")]
+                    if preds:
+                        pb = new[max(preds, key=lambda q: old[q]["x"])]
+                        p["x"] = round(pb["x"] + pb.get("w", COLW) - float(p.get("w", HEXW)), 3)
+                    else:
+                        p["x"] = X0 + _map_grid_col(_col(old[k]["x"])) * PITCH
+                else:
+                    p["x"] = X0 + _map_grid_col(_col(old[k]["x"])) * PITCH
+            elif n.get("start_branch_event") or n.get("start_split"):
+                old_col = int(round((old[k]["x"] - X0) / float(PITCH)))
+                if old_col >= first_col:
+                    new_col = new_act_col[old_act_cols[0]] if old_col == first_col else _map_grid_col(old_col)
+                else:
+                    # left of the first activity column: keep its relative slot
+                    new_col = max(0, new_act_col[old_act_cols[0]] - (first_col - old_col))
+                p["x"] = X0 + new_col * PITCH + (old[k]["x"] - (X0 + old_col * PITCH))
+            else:
+                preds = _act_sources(k)
+                if preds:
+                    src_cols = [_col(old[x]["x"]) for x in preds]
+                    src_new = new_act_col[min(src_cols)]
+                    old_col = _col(old[k]["x"])
+                    delta = max(1, old_col - min(src_cols))
+                    new_col = src_new + delta
+                else:
+                    new_col = _map_grid_col(_col(old[k]["x"]))
+                p["x"] = X0 + new_col * PITCH
+            new[k] = p
+
+        # band-down hexes: left-aligned with matching end term (A51), else
+        # relative to their source activity column.
+        for k in old:
+            if _typ(k) != "hex":
+                continue
+            n = _node(k)
+            if not (n.get("band") == "down" or n.get("iface") == "down"):
+                continue
+            p = dict(old[k])
+            et = _end_term_for_hex(k)
+            if et is not None:
+                p["x"] = new[et]["x"]
+            else:
+                p["x"] = X0 + _map_grid_col(_col(old[k]["x"])) * PITCH
+            new[k] = p
+
+        # --- TO / FROM jump circles and document badges: relative anchors ---
+        for k in old:
+            typ = _typ(k)
+            if typ == "to":
+                p = dict(old[k])
+                src = _node(k).get("src_hex")
+                if src not in new:
+                    cand = [h for h in new if str(h).startswith("HX_" + str(src) + "_")
+                            and str(h).endswith("_" + str(_node(k).get("target")))]
+                    src = cand[0] if len(cand) == 1 else None
+                if src in new:
+                    p["x"] = round(new[src]["x"] + new[src].get("w", HEXW) + 14.0, 3)
+                new[k] = p
+            elif typ == "from":
+                p = dict(old[k])
+                att = _node(k).get("attach") or (k.split("_")[1] if "_" in k else None)
+                if att in new:
+                    p["x"] = new[att]["x"] + (old[k]["x"] - old[att]["x"])
+                new[k] = p
+            elif k.endswith("_doc") and k[:-4] in new:
+                p = dict(old[k])
+                base = k[:-4]
+                p["x"] = new[base]["x"] + (old[k]["x"] - old[base]["x"])
+                new[k] = p
+
+        # --- external interface blocks ---
+        # band-down ext: follow the paired hex delta (keeps edge gap / alignment).
+        for e in self.ext_edges:
+            a, b = e.get("f"), e.get("t")
+            if _typ(a) == "hex" and _typ(b) == "ext" and b in old and a in new:
+                p = dict(old[b])
+                p["x"] = round(old[b]["x"] + (new[a]["x"] - old[a]["x"]), 3)
+                new[b] = p
+            elif _typ(b) == "hex" and _typ(a) == "ext" and a in old and b in new:
+                p = dict(old[a])
+                p["x"] = round(old[a]["x"] + (new[b]["x"] - old[b]["x"]), 3)
+                new[a] = p
+        # band-up ext: recompute the upstream anchor relation on new positions
+        for e in self.ext_edges:
+            a, b = e.get("f"), e.get("t")
+            ext = a if _typ(a) == "ext" and _node(a).get("band") == "up" else (
+                b if _typ(b) == "ext" and _node(b).get("band") == "up" else None)
+            hx = b if ext == a else a
+            if ext is None or hx not in new or ext not in old:
+                continue
+            if _typ(hx) != "hex":
+                continue
+            p = dict(old[ext])
+            hb = new[hx]
+            targets = _act_targets(hx)
+            if not targets:
+                p["x"] = round(old[ext]["x"] + (new[hx]["x"] - old[hx]["x"]), 3)
+                new[ext] = p
+                continue
+            A = targets[0]
+            for t0 in targets:
+                preds = [e2["f"] for e2 in self.edges if not e2.get("loop")
+                         and e2.get("t") == t0 and e2.get("f") in new
+                         and _typ(e2["f"]) == "act"]
+                hit = [q for q in preds if abs(new[q]["x"] + new[q].get("w", COLW)
+                                               - (hb["x"] + hb.get("w", HEXW))) <= 1.0]
+                if hit:
+                    A = max(hit, key=lambda q: new[q]["x"])
+                    break
+            ab = new[A]
+            cand = [e2["f"] for e2 in self.edges if not e2.get("loop")
+                    and e2.get("t") == A and e2.get("f") in new
+                    and _typ(e2["f"]) == "act"
+                    and new[e2["f"]]["x"] + new[e2["f"]].get("w", COLW) <= ab["x"] + 1.0
+                    and new[e2["f"]]["x"] + new[e2["f"]].get("w", COLW) <= hb["x"] - 1.0]
+            if cand:
+                P = max(cand, key=lambda q: new[q]["x"] + new[q].get("w", COLW))
+                p["x"] = round(new[P]["x"] + new[P].get("w", COLW) - float(p.get("w", UP_W)), 3)
+            else:
+                p["x"] = round(hb["x"] - 30.0 - float(p.get("w", UP_W)), 3)
+            new[ext] = p
+        # any remaining ext: shift by nearest relation fallback (preserve grid)
+        for k in old:
+            if _typ(k) != "ext" or k in new:
+                continue
+            p = dict(old[k])
+            p["x"] = old[k]["x"] + (X0 + _map_grid_col(_col(old[k]["x"])) * PITCH - (X0 + _col(old[k]["x"]) * PITCH))
+            new[k] = p
+
+        # nodes present in pos but not matched (e.g. lightweight extras): keep
+        for k in old:
+            if k not in new:
+                new[k] = dict(old[k])
+
+        self.pos = new
+        self.W = int(max(p["x"] + p.get("w", 0) for p in self.pos.values()) + PAD_R + 40)
+        self.ncols = max(self.layer.values()) + 1 if self.layer else self.ncols
+
     def run(self):
         """按阶段顺序推进；返回与旧 layout() 相同的 8 元组。"""
         self.stage_prep()
@@ -1641,6 +2183,7 @@ class Lay:
             self.stage_lane_localize()
         else:
             self.stage_top_band_close_align()
+        self.stage_uniform_layout_norms()
         geo = dict(w=self.W, h=self.H, ncols=self.ncols, lane_bottom=self.lane_bottom,
                    lanes=self.lanes, x0=X0, pitch=PITCH, colw=COLW,
                    lane_y0=LANE_Y0, lane_h=LANE_H)

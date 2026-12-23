@@ -187,9 +187,13 @@ def canonicalize_initial_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
         codes = [str(c) for c in (a.get("scenario_codes") or [])]
         a["id"] = aid
         a["seq"] = activities.index(a) + 1
-        a["description"] = ("触发：" + str(a.get("trigger") or "") + "\n动作：" + str(a.get("action") or "")
-                            + "\n判定条件：" + str(a.get("judgment_condition") or "") + "\n完成标准："
-                            + str(a.get("completion_standard") or ""))
+        _desc = ("触发：" + str(a.get("trigger") or "") + "\n动作：" + str(a.get("action") or "")
+                 + "\n完成标准：" + str(a.get("completion_standard") or "")
+                 + "\n判定条件：" + str(a.get("judgment_condition") or ""))
+        _time_limit = str(a.get("time_limit") or "").strip()
+        if _time_limit:
+            _desc += "\n时限：" + _time_limit
+        a["description"] = _desc
         a["inputs"] = [str(x) for x in (a.get("inputs") or [])]
         a["outputs"] = [str(x) for x in (a.get("outputs") or [])]
         a["scenario_refs"] = [scene_id[c] for c in codes if c in scene_id]

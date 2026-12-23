@@ -14,7 +14,7 @@ from fg_common import *          # noqa: F401,F403  常量与工具
 from fg_layout import Lay, layout
 from fg_render import render, svg_edges
 from fg_common import route_mjs
-from router15 import route_all
+from router15 import route_all, align_fanout_verticals
 
 
 def _round17_post_routes(routes, pos, nodes, edges):
@@ -473,6 +473,7 @@ def main():
     if _round17:
         canon = _round17_finalize_routes(canon, pos, nodes, edges)
         canon = _round17_fix_crossings(canon, pos, nodes, edges)
+        canon = align_fanout_verticals(canon, pos, nodes)
     json.dump({"routes": canon}, open(os.path.join(outdir, "avoid_routes2.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
     png, routes = render(nodes, edges, loop_edges, froms, pos, geo, outdir, groups, round17=_round17)

@@ -19,13 +19,13 @@
   "activities": [
     {
       "id": "selftest-act-a",
-      "code": "001",
+      "code": "01",
       "name": "处理事项",
       "seq": 1,
       "role_refs": ["selftest-role-a"],
       "role_text": "经办角色",
-      "description": "触发：收到完整申请后启动办理。\n动作：核验申请材料并登记办理结果。\n完成标准：办结归档并留存记录。\n判定条件：材料齐备转归档，不齐备退回补正。\n时限：自收到申请起 1 个工作日内完成。",
-      "inputs": ["申请材料"],
+      "description": "触发：收到完整申请后启动办理。\n动作：核验申请材料并登记办理结果。\n完成标准：办结归档并留存记录。\n判定条件：材料齐备转归档，不齐备退回补正。\n时限：自收到申请起 1 个工作日内完成。\n【结束规则】办理完成并归档。",
+      "inputs": ["申请材料", "【开始事件】收到完整申请"],
       "outputs": ["办理结果"],
       "scenario_refs": ["selftest-scene-a"]
     }
@@ -45,7 +45,7 @@
     {
       "code": "S1",
       "activity_ref": "selftest-act-a",
-      "title": "001 处理事项"
+      "title": "01 处理事项"
     }
   ],
   "kcps": [
@@ -107,12 +107,12 @@
   "l6_tasks": [
     {
       "id": "selftest-l6-a",
-      "code": "L6-1",
+      "code": "01-01",
       "seq": 1,
       "l5_ref": "selftest-act-a",
       "l5_name": "处理事项",
-      "task_name": "办理任务",
-      "task_description": "核验材料并登记办理结果。",
+      "task_name": "核对申请材料",
+      "task_description": "逐项比对申请材料清单，确认齐全后在台账中登记受理编号与办理日期。",
       "responsible_role_ref": "selftest-role-a",
       "responsible_role_text": "经办角色",
       "notify_role_refs": [],

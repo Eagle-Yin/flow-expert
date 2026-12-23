@@ -720,7 +720,10 @@ def sod_check(model: Any, policy: Any, exemptions: Iterable[Mapping[str, Any]] |
 
     for prev, cur in zip(acts, acts[1:]):
         pset, cset = set(prev.role_refs or []), set(cur.role_refs or [])
-        if pset and pset == cset:
+        # Multi-role collaborative activities (2+ roles, dashed group) are
+        # exempt from the consecutive same-role prohibition.
+        collab_policy = bool((getattr(model, "extras", None) or {}).get("collaboration_role_sets_exempt"))
+        if pset and pset == cset and not (collab_policy and len(pset) > 1):
             item = {"rule_id": "R-SCENE-004", "object_type": "activity", "object_code": cur.code,
                     "field": "role_refs", "pair": [prev.code, cur.code], "role": cur.role_text,
                     "message": f"相邻活动 {prev.code} {prev.name} 与 {cur.code} {cur.name} 责任角色相同：{cur.role_text}"}
