@@ -79,13 +79,24 @@ if (-not $Target) {
 }
 if ($Target -notin @("doubao", "dsh", "hermes")) { Write-Host "[ERROR] 宿主必须是 doubao、dsh 或 hermes。"; exit 2 }
 
+function Invoke-PythonCheck([string]$exe, [string[]]$extra, [string]$code) {
+    $previous = $ErrorActionPreference
+    try {
+        # Windows PowerShell 5 can turn native stderr (for example Python's
+        # traceback for a missing optional module) into a terminating error
+        # when ErrorActionPreference is Stop.  Probe failures are data here,
+        # not unhandled exceptions, so the caller can print actionable guidance.
+        $ErrorActionPreference = "Continue"
+        & $exe @extra -c $code 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch { return $false } finally { $ErrorActionPreference = $previous }
+}
+
 function Test-PythonCandidate([string]$exe, [string[]]$extra) {
     if (-not $exe) { return $null }
-    try {
-        $all = @($extra) + @("-c", "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 4)")
-        & $exe @all 2>$null | Out-Null
-        if ($LASTEXITCODE -eq 0) { return [pscustomobject]@{ Exe = $exe; Extra = @($extra) } }
-    } catch { }
+    if (Invoke-PythonCheck -exe $exe -extra $extra -code "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 4)") {
+        return [pscustomobject]@{ Exe = $exe; Extra = @($extra) }
+    }
     return $null
 }
 
@@ -150,8 +161,7 @@ if ($CheckDependenciesOnly) {
         Write-Host "[DEPENDENCY_MISSING] Python 3.10+ is required. Install with: winget install -e --id Python.Python.3.13 --scope user ; or https://www.python.org/downloads/windows/ ; then rerun this script."
         exit 2
     }
-    & $found.Exe @($found.Extra) -c "import PIL" 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Invoke-PythonCheck -exe $found.Exe -extra $found.Extra -code "import PIL")) {
         Write-Host "[DEPENDENCY_MISSING] Pillow is required. Run: & '$($found.Exe)' $($found.Extra -join ' ') -m pip install --upgrade Pillow"
         exit 3
     }
@@ -176,12 +186,10 @@ $runExtra = @($found.Extra)
 if (Test-Path $VenvPy) { $runPy = $VenvPy; $runExtra = @() }
 & $runPy @runExtra -c "import sys; raise SystemExit(0 if sys.version_info >= (3,10) else 4)" 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "[DEPENDENCY_MISSING] Python 环境不可用（版本低于3.10或损坏）。请安装官方 Python 3.10+ 后重跑。"; exit 2 }
-& $runPy @runExtra -c "import PIL" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
+if (-not (Invoke-PythonCheck -exe $runPy -extra $runExtra -code "import PIL")) {
     Write-Host "[依赖] 缺少 Pillow（流程图渲染必需），正在安装到流程专家私有Python环境..."
     & $runPy @runExtra -m pip install --upgrade --disable-pip-version-check "Pillow>=9.0"
-    & $runPy @runExtra -c "import PIL" 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Invoke-PythonCheck -exe $runPy -extra $runExtra -code "import PIL")) {
         Write-Host "[DEPENDENCY_MISSING] Pillow 自动安装失败。请检查网络后重跑，或手动执行："
         Write-Host "  & '$runPy' $($runExtra -join ' ') -m pip install --upgrade Pillow"
         exit 3
