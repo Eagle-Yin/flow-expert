@@ -304,14 +304,8 @@ def _assert_installed_package_matches_source(
         testcase.assertIn(release_rel, by_release_path, f"release.json files missing {release_rel}")
         testcase.assertEqual(by_release_path[release_rel]["sha256"], sha)
         testcase.assertEqual(by_release_path[release_rel]["bytes"], len(source_bytes))
-        if forbidden_install_path:
-            # Bundled runtime assets include binary templates/images/fonts;
-            # they still compare byte-for-byte above, but have no text in
-            # which an install prefix could be substituted.
-            try:
-                text = installed_bytes.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
+        if forbidden_install_path and Path(rel).suffix.lower() != ".xlsx":
+            text = installed_bytes.decode("utf-8")
             testcase.assertNotIn(forbidden_install_path, text, f"{rel} must stay install-prefix independent")
     testcase.assertEqual(rc.verify_portable_plugin(installed_root, portable_meta), [])
     testcase.assertEqual(rc.portable_plugin_manifest(installed_root)["digest"], portable_meta["digest"])
@@ -471,6 +465,27 @@ def _assert_portable_binding(
         testcase.assertTrue(Path(data["connector_config"]).is_file())
         testcase.assertTrue(Path(data["connector_launcher"]).is_file())
     return data
+
+
+class BundledStandardsMirrorTests(unittest.TestCase):
+    def test_bundled_standards_tree_matches_core_standards_byte_for_byte(self):
+        canonical = ROOT / "flow_expert_core" / "standards"
+        bundled = PKG_SRC / "flow_expert_core" / "standards"
+        canonical_files = {
+            p.relative_to(canonical).as_posix(): p.read_bytes()
+            for p in canonical.rglob("*") if p.is_file()
+        }
+        bundled_files = {
+            p.relative_to(bundled).as_posix(): p.read_bytes()
+            for p in bundled.rglob("*") if p.is_file()
+        }
+        self.assertTrue(canonical_files)
+        self.assertEqual(set(bundled_files), set(canonical_files))
+        for rel, expected in sorted(canonical_files.items()):
+            self.assertEqual(
+                bundled_files[rel], expected,
+                f"bundled plugin standards drifted from canonical core copy: {rel}",
+            )
 
 
 class PortablePluginInstallTests(unittest.TestCase):

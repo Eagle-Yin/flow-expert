@@ -10,8 +10,8 @@
     "flow_template_md": {
       "path": "flow_expert_core/standards/flow-template.md",
       "version": "1.0",
-      "sha256": "661a29936193df79b456632c425bbdfe517d62cc79bb5ca9fa5ebb1fb0d22508",
-      "bytes": 2997,
+      "sha256": "0432efa5717e24541012a838bdd298dd52d6dfcf483119d4b2649609df8f2410",
+      "bytes": 2403,
       "role": "固定流程文件模版文本（章节顺序/标题/模板说明）"
     },
     "process_document_xlsx": {
