@@ -12,8 +12,8 @@ SCHEMA = "flow-expert.release/1.0"
 
 PORTABLE_PLUGIN_ROOT = "plugins/flow-expert-agent-plugin"
 PORTABLE_PLUGIN_NAME = "flow-expert"
-PORTABLE_PLUGIN_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json"
-PORTABLE_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json"
+PORTABLE_PLUGIN_PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+PORTABLE_PLUGIN_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
 PORTABLE_PLUGIN_REQUIRED_FILES = (
     "plugin.json",
     "mcp.json",
@@ -22,6 +22,11 @@ PORTABLE_PLUGIN_REQUIRED_FILES = (
     "com.doubao/cli.json",
     "server/flow_expert_mcp.py",
     "server/README.md",
+    "flow_expert_core/__init__.py",
+    "flow_expert_core/mcp_server.py",
+    "flow_expert_core/surface_contract.json",
+    "vendor/pelint-flow/flowgen.py",
+    "vendor/pelint-flow/flowaudit.py",
 )
 PORTABLE_PLUGIN_ALLOWED_MCP_ENV_KEYS = frozenset(
     {"PYTHONUTF8", "PYTHONIOENCODING", "PYTHONDONTWRITEBYTECODE"}

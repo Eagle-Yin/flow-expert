@@ -1,16 +1,18 @@
 # Flow Expert portable Agent Plugin · 服务入口与接线说明
 
-本目录只含一个**薄包装入口** `flow_expert_mcp.py`：它把现有工作区根目录加入 `sys.path` 后调用 `flow_expert_core.mcp_server.main()`，不实现第二套核心逻辑。所有工具语义、规则、模板、写入回读与守卫都来自同一套 `flow_expert_core`。
+本目录只含一个**薄包装入口** `flow_expert_mcp.py`：它把合适的核心父目录加入 `sys.path` 后调用 `flow_expert_core.mcp_server.main()`，不实现第二套核心逻辑。所有工具语义、规则、模板、写入回读与守卫都来自同一套 `flow_expert_core`。发行用的标准插件包在插件根目录内携带 `flow_expert_core/` 与 `vendor/` 运行闭包，因此宿主只安装本插件子目录也可独立启动；这些文件与工作区运行闭包逐文件同源，由发行契约测试校验哈希。
 
 ## 包结构
 
 ```text
 plugins/flow-expert-agent-plugin/
-├─ plugin.json                          # Agent Plugins 1.1.0 插件清单（豆包展示信息在 extensions.com.doubao）
-├─ mcp.json                             # Agent Plugins 1.1.0 MCP 声明（本地 stdio）
+├─ plugin.json                          # Agent Plugins 1.0.0 插件清单（豆包展示信息在 extensions.com.doubao）
+├─ mcp.json                             # Agent Plugins 1.0.0 MCP 声明（本地 stdio）
 ├─ skills/flow-expert/SKILL.md          # Agent Skills 技能说明（name 与目录一致）
 ├─ skills/flow-expert/references/       # 精简规则/边界摘要（只引用版本身份，不复制核心资产）
 ├─ com.doubao/cli.json                  # 豆包 PC CLI 连接器模板（未启用，待阶段 4 核对官方 schema）
+├─ flow_expert_core/                    # 与工作区同源的运行闭包（随标准插件包提交，供独立安装）
+├─ vendor/                              # 自研图引擎闭包（随标准插件包提交，供独立安装）
 └─ server/
    ├─ flow_expert_mcp.py                # 薄 stdio MCP 入口 → flow_expert_core.mcp_server
    └─ README.md                         # 本说明
@@ -42,10 +44,10 @@ Python 需支持 `from __future__ import annotations` 与 `X | Y` 类型标注�
 
 ## 挂接现有服务
 
-1. 包位于现有工作区 `<root>/plugins/flow-expert-agent-plugin/` 时，入口自动由 `parents[3]` 找到 `<root>/flow_expert_core` 并导入 `mcp_server`；也可由宿主把 `<root>` 放进 `PYTHONPATH`，入口在找不到本地目录时仍尝试直接导入已安装的 `flow_expert_core`。
+1. 入口先尝试 `parents[3]`（现有工作区布局 `<root>/plugins/flow-expert-agent-plugin/` 的 `<root>/flow_expert_core`），再尝试 `parents[1]`（独立安装 `<root>/server/flow_expert_mcp.py` 的 `<root>/flow_expert_core`）。发行包已携带运行闭包；也可由宿主把核心父目录放进 `PYTHONPATH`，入口在找不到本地目录时仍尝试直接导入已安装的 `flow_expert_core`。
 2. 宿主按 `mcp.json` 拉起进程后，通过标准 MCP stdio 握手（`initialize` → `tools/list` → `tools/call`）使用工具；工具名与参数 schema 以实际 `tools/list` 为准，不在本包复制第二份工具目录。
 3. 工具调用最终委托给现有 `flow_expert_core.cli` / `flow_expert_core.mcp_server`，与 DSH 插件、CLI 共用同一套规则、模板、写入守卫与回执。
-4. 未来若把核心与包一起打包为独立发行目录，只需把 `flow_expert_core/` 放在 `<root>/flow_expert_core/`、入口放在 `<root>/server/flow_expert_mcp.py`，本入口无需改业务逻辑。
+4. 独立发行目录布局为 `<root>/flow_expert_core/`、`<root>/vendor/` 与 `<root>/server/flow_expert_mcp.py`；本入口无需改业务逻辑，标准插件包已按该布局内置运行闭包。
 
 ## 写通道与凭据边界
 
@@ -60,4 +62,4 @@ Python 需支持 `from __future__ import annotations` 与 `X | Y` 类型标注�
 3. **DiagramPort 自研图插件接线（阶段 2）**：本包不实现图算法；阶段 2 确认核心 `DiagramPort` 唯一调用既有自研流程图插件并启用完整规则集（base A01–A53 + Round17 A54–A63，动态读取版本清单），真实出图/审图/嵌入回读证据齐全。
 4. **豆包 PC CLI 连接器（阶段 4）**：`com.doubao/cli.json` 仅为占位模板，字段（`install`/`auth`/`status`/`statusMatchRegex`）需按豆包官方 CLI 连接器最新 schema 核对，并解决官方分发/包安装方式（研究记录提示 Linux 仅支持包管理器安装且 CLI 扩展目前仅豆包电脑版适用）后才能启用；当前不得作为可用连接器发布。
 5. **宿主真机验证（阶段 4）**：DSH、Hermes、豆包（含飞书侧）及 macOS/Linux 的真实装载、宿主自动模型读 Skill 调工具、写入回读/出图/封板证据均待逐格实测；当前仅为标准包骨架与静态/本地入口实测，不是平台验收通过。
-6. **资产同源打包（阶段 4）**：发行包需带齐核心实际使用的规范/模板/规则/图引擎资产并校验 hash；当前骨架不复制这些资产，运行时仍指向工作区核心。
+6. **资产同源打包（阶段 4）**：标准插件包现已携带与工作区运行闭包逐文件同源的 `flow_expert_core/` 与 `vendor/`（含规范/模板/规则/图引擎资产），由 `verify_portable_plugin` 必选文件检查与发行契约测试的哈希一致性检查守卫；Windows 独立副本的 MCP 握手/工具列表/状态调用已实测，macOS/Linux 宿主仍待真机验证。

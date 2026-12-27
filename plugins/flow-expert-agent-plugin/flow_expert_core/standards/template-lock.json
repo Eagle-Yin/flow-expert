@@ -1,0 +1,22 @@
+{
+  "_compat_note": "DEPRECATED / COMPAT ONLY (2026-12-22): 本文件仅为兼容 tests/flow_expert_core/fixtures/standard_manifest.json 等既有引用而保留，不再作为模板/标准资产锁或格式事实源。唯一资产锁=flow_expert_core/standards/index.json；唯一模板格式契约=flow_expert_core/standards/template-contract.json。禁止新增对本文件的依赖；阶段2在fixture同步后删除。",
+  "_note": "通用模板/标准锁：仅保存资产名称、类型、本地文件哈希与外部来源占位；发布版不包含个人/租户 wiki URL、文档 token 或私有对象 ID。用户私有来源由部署环境单独提供。",
+  "流程文件模版": {
+    "wiki": "<external-private-source-not-bundled>",
+    "token": "<external-private-document-id-not-bundled>",
+    "obj_type": "docx",
+    "used_by": "external deployment configuration (not bundled)"
+  },
+  "流程支撑文件": {
+    "wiki": "<external-private-source-not-bundled>",
+    "token": "<external-private-document-id-not-bundled>",
+    "obj_type": "sheet",
+    "used_by": "external deployment configuration (not bundled)"
+  },
+  "流程质量管理参考规范": {
+    "wiki": "<external-private-source-not-bundled>",
+    "token": "<external-private-document-id-not-bundled>",
+    "obj_type": "docx",
+    "used_by": "external deployment configuration (not bundled)"
+  }
+}

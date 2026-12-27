@@ -5,6 +5,7 @@
 // callback, port or bridge exists here.
 import path from 'node:path'
 import fs from 'node:fs'
+import os from 'node:os'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -17,7 +18,33 @@ export const VERSION = '0.2.1'
 // installed flow_expert_core instead of a developer checkout.
 const INSTALL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const WORKSPACE = process.env.FLOW_EXPERT_WORKSPACE || INSTALL_ROOT
-const PYTHON = process.env.FLOW_EXPERT_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+// On Windows a bare "python" may resolve to the Microsoft Store execution
+// alias rather than an interpreter. Prefer an explicit override, then the
+// Python shipped with the DSH host runtime, before falling back to PATH.
+function resolvePython() {
+  const configured = (process.env.FLOW_EXPERT_PYTHON || process.env.DSH_PYTHON || '').trim()
+  if (configured) return configured
+  if (process.platform !== 'win32') return 'python3'
+  const runtimeRoots = [
+    process.env.DSH_HOME ? path.join(process.env.DSH_HOME, 'dsh-runtimes') : '',
+    path.join(os.homedir(), '.dsh', 'dsh-runtimes'),
+  ].filter(Boolean)
+  for (const root of runtimeRoots) {
+    const primary = path.join(root, 'dsh-primary-runtime', 'dependencies', 'python', 'python.exe')
+    if (fs.existsSync(primary)) return primary
+    try {
+      for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const candidate = path.join(root, entry.name, 'dependencies', 'python', 'python.exe')
+        if (fs.existsSync(candidate)) return candidate
+      }
+    } catch {
+      // Runtime directory may not exist in a source-only checkout.
+    }
+  }
+  return 'python'
+}
+const PYTHON = resolvePython()
 
 // Canonical surface text lives in flow_expert_core/surface_contract.json and is
 // shared by MCP, DSH plugin, portable SKILL.md and installer SKILL.md.
@@ -78,7 +105,7 @@ const STATE_JOB_ENV = {
   state_dir: { type: 'string', description: '作业/审计状态目录；省略使用产品默认 ~/.flow-expert/state 或 FLOW_EXPERT_STATE_DIR。' },
   job_id: { type: 'string', description: '可选固定作业 ID（字母/数字/._-）；用于 status 查询。' },
   env_file: { type: 'string', description: '可选飞书凭据 .env 路径；省略时读取显式 FLOW_EXPERT_ENV_FILE 或 ~/.flow-expert/.env。' },
-  timeout_ms: { type: 'integer', minimum: 1000, maximum: 900000, description: '可选 CLI 子进程超时毫秒；默认 author_or_update/sync_collaboration 900000，review 只读 180000、写 900000。长写作业不得被短默认超时中断。' },
+  timeout_ms: { type: 'integer', description: '可选 CLI 子进程超时毫秒，有效范围 1000–900000（超出上限按 900000 处理）；默认 author_or_update/sync_collaboration 900000，review 只读 180000、写 900000。长写作业不得被短默认超时中断。' },
 }
 
 const AUTHOR_PARAMS = {
@@ -86,7 +113,7 @@ const AUTHOR_PARAMS = {
   additionalProperties: false,
   properties: {
     model_path: { type: 'string', description: 'FlowModel 或闭合模型 JSON 文件路径；由调用方显式提供。' },
-    model_content: { type: ['object', 'string'], description: '调用方直接提供的已完成 FlowModel/闭合模型 JSON 内容（对象或 JSON 字符串）；与 model_path 二选一。' },
+    model_content: { oneOf: [{ type: 'object' }, { type: 'string' }], description: '调用方直接提供的已完成 FlowModel/闭合模型 JSON 内容（对象或 JSON 字符串）；与 model_path 二选一。' },
     testbed_config: { type: 'string', description: '新副本 config.json（含 doc/support/scene token）；写必须满足新副本守卫。' },
     template_schema: { type: 'string', description: '可选模板 SchemaGuard capture 路径；默认 config 同目录 schema_expected.json。' },
     mode: { type: 'string', enum: ['validate_only', 'dry_run', 'apply', 'new', 'revise'], description: surfaceText(DSH_SURFACE.author_mode) },
@@ -110,7 +137,7 @@ const SYNC_PARAMS = {
     template_schema: { type: 'string', description: '可选模板 schema 路径。' },
     seed_state_dir: { type: 'string', description: '可选：首次基线种子 state 目录（只读来源，种子写入自己的 state_dir）。' },
     sync_state_dir: { type: 'string', description: '可选 sync 快照/账本目录。' },
-    base_revision: { type: ['string', 'integer'], description: '可选乐观并发 base doc revision。' },
+    base_revision: { oneOf: [{ type: 'string' }, { type: 'integer' }], description: '可选乐观并发 base doc revision。' },
     base_snapshot_hash: { type: 'string', description: '可选乐观并发 base snapshot hash。' },
     allow_write: { type: 'boolean', default: false, description: surfaceText(DSH_SURFACE.sync_allow_write) },
     ...STATE_JOB_ENV,

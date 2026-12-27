@@ -64,6 +64,169 @@ def _run_installer(pkg: Path, prefix: Path, hermes_home: Path):
     return cp
 
 
+class HostCompatibilityTests(unittest.TestCase):
+    @staticmethod
+    def _run_plugin_js(script, extra_env=None):
+        node = shutil.which("node")
+        if not node:
+            raise unittest.SkipTest("node is required to exercise the DSH plugin module")
+        env = dict(os.environ)
+        env["FE_PLUGIN_INDEX"] = str(ROOT / "plugins" / "dsh-flow-expert" / "index.js")
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.run(
+            [node, "--input-type=module", "-e", script],
+            cwd=str(ROOT), env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=60,
+        )
+
+    def test_dsh_plugin_has_no_host_version_ceiling(self):
+        package = json.loads((ROOT / "plugins" / "dsh-flow-expert" / "package.json").read_text(encoding="utf-8"))
+        self.assertNotIn("engines", package)
+        self.assertEqual(package.get("dsh", {}).get("bundle", {}).get("patch"), "./cordis.patch.yml")
+
+    def test_dsh_plugin_registers_only_host_supported_schemas(self):
+        script = r"""
+import { pathToFileURL } from 'node:url'
+const mod = await import(pathToFileURL(process.env.FE_PLUGIN_INDEX).href)
+const tools = []
+const prompts = []
+const effects = []
+mod.apply({
+  effect(fn) { effects.push(typeof fn()) },
+  systemPrompt: { section(spec) { prompts.push(spec); return () => {} } },
+  tools: { register(tool) { tools.push(tool); return () => {} } },
+})
+const allowed = new Set(['type', 'description', 'default', 'title', 'enum', 'const',
+  'properties', 'required', 'additionalProperties', 'items', 'oneOf', 'examples',
+  'deprecated', 'readOnly', 'writeOnly'])
+const types = new Set(['array', 'object', 'string', 'integer', 'number', 'boolean', 'null'])
+function check(schema, at) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error(at + ' must be an object schema')
+  for (const key of Object.keys(schema)) {
+    if (!allowed.has(key)) throw new Error(at + '.' + key + ' is outside the DSH schema subset')
+  }
+  if (schema.type !== undefined && (typeof schema.type !== 'string' || !types.has(schema.type))) {
+    throw new Error(at + '.type must be a single supported type string')
+  }
+  for (const [name, child] of Object.entries(schema.properties || {})) check(child, at + '.properties.' + name)
+  if (schema.items !== undefined) check(schema.items, at + '.items')
+  for (const [i, branch] of (schema.oneOf || []).entries()) check(branch, at + '.oneOf[' + i + ']')
+}
+for (const tool of tools) {
+  check(tool.parameters, tool.name + '.parameters')
+  check(tool.output.schema, tool.name + '.output.schema')
+}
+const names = tools.map(t => t.name).sort()
+const expected = ['flow_expert_author_or_update', 'flow_expert_feedback', 'flow_expert_finalize',
+  'flow_expert_review', 'flow_expert_sync_collaboration']
+if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error('unexpected tool set: ' + names.join(','))
+if (prompts.length !== 1 || effects.some(kind => kind !== 'function')) throw new Error('unexpected plugin registration side effects')
+console.log(JSON.stringify({ ok: true, tools: names, promptSections: prompts.length }))
+"""
+        cp = self._run_plugin_js(script)
+        self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
+        result = json.loads(cp.stdout.strip().splitlines()[-1])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["promptSections"], 1)
+        self.assertEqual(len(result["tools"]), 5)
+
+    @unittest.skipUnless(os.name == "nt", "Windows Python execution-alias behavior")
+    def test_dsh_plugin_uses_host_bundled_python_when_path_has_store_alias(self):
+        bundled = Path.home() / ".dsh" / "dsh-runtimes" / "dsh-primary-runtime" / "dependencies" / "python" / "python.exe"
+        if not bundled.is_file():
+            self.skipTest("bundled DSH Python runtime is not installed on this test host")
+        script = r"""
+import { pathToFileURL } from 'node:url'
+const mod = await import(pathToFileURL(process.env.FE_PLUGIN_INDEX).href)
+const tools = {}
+mod.apply({
+  effect(fn) { fn() },
+  systemPrompt: { section() { return () => {} } },
+  tools: { register(tool) { tools[tool.name] = tool; return () => {} } },
+})
+const result = await tools.flow_expert_feedback.execute({ action: 'list' }, { signal: null })
+if (!result || result.ok !== true || result.action !== 'list' || !Number.isInteger(result.total)) {
+  throw new Error('bundled Python did not execute feedback list: ' + JSON.stringify(result))
+}
+console.log(JSON.stringify({ ok: true, action: result.action, total: result.total }))
+"""
+        with tempfile.TemporaryDirectory(prefix="fe-no-runtime-") as td:
+            env = {"DSH_HOME": td}
+            for name in ("FLOW_EXPERT_PYTHON", "DSH_PYTHON"):
+                os.environ.pop(name, None)
+            cp = self._run_plugin_js(script, env)
+        self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
+        result = json.loads(cp.stdout.strip().splitlines()[-1])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["action"], "list")
+
+    def test_portable_plugin_uses_agent_plugins_v1_contract(self):
+        from deploy.release_contract import PORTABLE_PLUGIN_ROOT, verify_portable_plugin
+
+        plugin_root = ROOT / PORTABLE_PLUGIN_ROOT
+        plugin = json.loads((plugin_root / "plugin.json").read_text(encoding="utf-8"))
+        mcp = json.loads((plugin_root / "mcp.json").read_text(encoding="utf-8"))
+        self.assertEqual(plugin["$schema"], "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json")
+        self.assertEqual(mcp["$schema"], "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json")
+        self.assertNotIn("displayName", plugin)
+        self.assertEqual(verify_portable_plugin(plugin_root), [])
+
+    def test_portable_plugin_bundles_runtime_payload_identically(self):
+        from deploy.release_contract import PORTABLE_PLUGIN_ROOT, portable_plugin_files, sha256_file
+
+        plugin_root = ROOT / PORTABLE_PLUGIN_ROOT
+        expected = {
+            p.relative_to(ROOT).as_posix(): p
+            for p in build_release._runtime_source_paths(ROOT)
+            if p.relative_to(ROOT).parts[0] in ("flow_expert_core", "vendor")
+        }
+        actual = {
+            p.relative_to(plugin_root).as_posix(): p
+            for p in portable_plugin_files(plugin_root)
+            if p.relative_to(plugin_root).parts[0] in ("flow_expert_core", "vendor")
+        }
+        self.assertEqual(set(actual), set(expected))
+        for rel, source in expected.items():
+            self.assertEqual(sha256_file(actual[rel]), sha256_file(source), f"bundled payload drifted: {rel}")
+
+    def test_standalone_plugin_copy_starts_mcp_without_repo_root(self):
+        from deploy.release_contract import PORTABLE_PLUGIN_ROOT
+
+        with tempfile.TemporaryDirectory(prefix="fe-standalone-plugin-") as td:
+            standalone = Path(td) / "flow-expert"
+            shutil.copytree(ROOT / PORTABLE_PLUGIN_ROOT, standalone)
+            env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP")}
+            env.update({
+                "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1",
+                "FLOW_EXPERT_STATE_DIR": str(Path(td) / "state"),
+            })
+            requests = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "protocolVersion": "2024-11-05", "capabilities": {},
+                    "clientInfo": {"name": "release-contract-test", "version": "0.1"}}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                 "params": {"name": "flow_expert_status", "arguments": {"state_dir": str(Path(td) / "state")}}},
+            ]
+            proc = subprocess.run(
+                [sys.executable, "-B", "-X", "utf8", str(standalone / "server" / "flow_expert_mcp.py")],
+                cwd=str(standalone), env=env, input="\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n",
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout[-1000:] + proc.stderr[-1000:])
+            replies = {r["id"]: r for r in (json.loads(line) for line in proc.stdout.splitlines() if line.strip())}
+            self.assertEqual(replies[1]["result"]["serverInfo"], {"name": "flow-expert", "version": "0.2.1"})
+            self.assertEqual(
+                [t["name"] for t in replies[2]["result"]["tools"]],
+                ["flow_expert_status", "flow_expert_selftest", "flow_expert_intent", "flow_expert_feedback"],
+            )
+            status = json.loads(replies[3]["result"]["content"][0]["text"])
+            self.assertTrue(status["ok"], status)
+            self.assertEqual(status["version"], "0.2.1")
+
+
 class ReleaseBuildTests(unittest.TestCase):
     def test_deterministic_runtime_build_and_dirty_gate(self):
         with tempfile.TemporaryDirectory(prefix="fe-release-") as td:

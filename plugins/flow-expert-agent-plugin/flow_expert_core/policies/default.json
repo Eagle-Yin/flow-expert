@@ -1,0 +1,72 @@
+{
+  "schema": "flow-expert.guard-policy/1.0",
+  "required_l5_segments": [
+    "触发",
+    "动作",
+    "完成标准",
+    "判定条件",
+    "时限"
+  ],
+  "enforce_required_segments": true,
+  "activity_code_pattern": "(?<![\\d,.\\-])(\\d{3})(?![\\d,.\\-])",
+  "role_separator": "/",
+  "role_list_separators": "[/、,，]",
+  "stage1_role_fallback_label": "待确认角色",
+  "l6_placeholder_values": [
+    "无",
+    "暂无",
+    "不适用",
+    "/",
+    "—",
+    "-",
+    "N/A",
+    "NA",
+    "无内容"
+  ],
+  "l6_empty_fields": {
+    "现状问题描述": "current_issue",
+    "流程设计建议": "design_suggestion",
+    "备注": "remark"
+  },
+  "enums": {
+    "l6.online": [
+      "是",
+      "否"
+    ],
+    "l6.ai": [
+      "是",
+      "否"
+    ],
+    "business_rule.is_it": [
+      "是",
+      "否"
+    ],
+    "bi.editable": [
+      "是",
+      "否"
+    ],
+    "bi.required": [
+      "是",
+      "否"
+    ]
+  },
+  "dv_bindings": {
+    "字段格式": "bi.field_format",
+    "是否可编辑": "bi.editable",
+    "编辑方式": "bi.edit_method",
+    "是否必填": "bi.required",
+    "新增/引用": "bi.source_type",
+    "新增·引用": "bi.source_type",
+    "是否线上化": "l6.online",
+    "是否AI": "l6.ai",
+    "是否IT实现": "business_rule.is_it"
+  },
+  "require_kcp_ppi": true,
+  "require_ppi_metric": true,
+  "require_ppi_kcp": true,
+  "require_control_text": true,
+  "require_bi_coverage": true,
+  "require_flow_activity_nodes": true,
+  "sod_incompatible": [],
+  "_organization_policy_note": "通用默认不包含特定岗位/业务SOD；组织用 FLOW_EXPERT_ORG_POLICY 指向外部策略JSON叠加。示例见 policies/organizations/finance_sod_example.json。"
+}

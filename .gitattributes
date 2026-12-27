@@ -1,0 +1,6 @@
+# Canonical line endings: runtime payload must hash identically on Windows and Linux.
+.gitattributes text eol=lf
+flow_expert_core/** text=auto eol=lf
+vendor/** text=auto eol=lf
+plugins/flow-expert-agent-plugin/flow_expert_core/** text=auto eol=lf
+plugins/flow-expert-agent-plugin/vendor/** text=auto eol=lf

@@ -305,7 +305,13 @@ def _assert_installed_package_matches_source(
         testcase.assertEqual(by_release_path[release_rel]["sha256"], sha)
         testcase.assertEqual(by_release_path[release_rel]["bytes"], len(source_bytes))
         if forbidden_install_path:
-            text = installed_bytes.decode("utf-8")
+            # Bundled runtime assets include binary templates/images/fonts;
+            # they still compare byte-for-byte above, but have no text in
+            # which an install prefix could be substituted.
+            try:
+                text = installed_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
             testcase.assertNotIn(forbidden_install_path, text, f"{rel} must stay install-prefix independent")
     testcase.assertEqual(rc.verify_portable_plugin(installed_root, portable_meta), [])
     testcase.assertEqual(rc.portable_plugin_manifest(installed_root)["digest"], portable_meta["digest"])
