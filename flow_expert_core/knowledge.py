@@ -515,9 +515,9 @@ class KnowledgeBase:
         low = str(name or "").strip().lower()
         if not low:
             return True
-        markers = ("ai", "assistant", "bot", "qwen", "deepseek", "model", "gpt", "auto")
+        markers = ("ai", "assistant", "bot", "model", "auto")
         tokens = re.split(r"[\s_\-/]+", low)
-        return any(t in markers for t in tokens) or low.startswith(("ai", "gpt", "qwen", "deepseek", "bot"))
+        return any(t in markers for t in tokens) or low.startswith(("ai", "bot"))
 
     def normalize_snapshot(self, snapshot: Mapping[str, Any]) -> dict[str, Any]:
         """Validate that a snapshot is final & human-confirmed; return canonical fields."""

@@ -27,6 +27,11 @@ from typing import Any, Mapping
 
 from flow_expert_core import flow_engine_fork as fef
 from flow_expert_core import flow_engine8 as fe8
+from flow_expert_core.diagram_presentation import (
+    evaluate_diagram_presentation,
+    has_edge_annotations_from_labels,
+    present_classes_from_layout,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VENDOR_ENGINE_DIR = REPO_ROOT / "vendor" / "pelint-flow"
@@ -321,8 +326,19 @@ def adapt_source_flow_model(model: Any) -> dict[str, Any]:
             raise ValueError(f"DIAGRAM_UNSUPPORTED_EDGE_KIND: {kind} requires explicit mapping")
         outs[src].append(dst)
         ins[dst].append(src)
-        edges_view.append({"id": str(e.get("code") or e.get("id") or f"{src}->{dst}"),
-                           "from": src, "to": dst, "kind": kind})
+        edge_view = {"id": str(e.get("code") or e.get("id") or f"{src}->{dst}"),
+                     "from": src, "to": dst, "kind": kind}
+        # A caller-authored flowchart's edge conditions are process semantics,
+        # not layout hints.  Preserve them for the explicit-graph compiler so
+        # decision outcomes can be rendered on real branch events.  Leave
+        # legacy/deterministic models on their existing adapter contract.
+        if str((d.get("meta") or {}).get("flow_source") or "") in (
+                "caller_explicit_flowchart", "stage2_caller_update"):
+            for key in ("condition", "label"):
+                value = str(e.get(key) or "").strip()
+                if value:
+                    edge_view[key] = value
+        edges_view.append(edge_view)
     roots = [c for c in node_ids if not ins[c]]
     leaves = [c for c in node_ids if not outs[c]]
     if not roots or not leaves:
@@ -1179,8 +1195,11 @@ def _compile_engine_native_graph(d: Mapping[str, Any], *, engine_dir: Any = None
         elif kind == "end":
             label = name or key
             m = re.match(r"^(?:流程)?结束[（(](.+)[）)]$", label)
-            if m:
-                label = f"结束（{m.group(1)}）"
+            inner = m.group(1).strip() if m else label.strip()
+            if inner in ("结束", "流程", "流程结束", "结束节点", "流程结束节点"):
+                label = "结束"
+            elif m:
+                label = f"结束（{inner}）"
             elif not label.startswith("开始"):
                 label = f"结束（{label}）"
             if spec_id == "S":
@@ -1601,12 +1620,37 @@ def render_source_flow_diagram(model: Any, outdir: str | Path, *,
     """Invoke the inherited standalone engine on its complete rule set.
 
     ready_for_embed requires every rule in the versioned diagram rule index
-    (base + round17 = full) to pass AND a real generated PNG to be readable.
+    (base + round17 = full) to pass and the delivered bitmap to be the
+    complete, unmodified original PNG at the renderer's registered native
+    scale.  Online document width and projected type size are advisory only.
     """
     wd = Path(outdir)
     wd.mkdir(parents=True, exist_ok=True)
     d_view = model.to_dict() if callable(getattr(model, "to_dict", None)) else dict(model)
+    # Generic diagram options are read from the model's ``extras`` exactly once
+    # and validated fail-closed for every engine route.  An unknown policy or
+    # malformed hint must never be silently downgraded to the default render.
+    _raw_extras = (d_view.get("extras") if isinstance(d_view, Mapping) else None) or {}
+    if not isinstance(_raw_extras, Mapping):
+        raise ValueError("extras must be a mapping")
+    _raw_policy = _raw_extras.get("diagram_activity_label_policy")
+    label_policy = "with_code" if _raw_policy in (None, "") else str(_raw_policy)
+    if label_policy not in ("with_code", "name_only"):
+        raise ValueError("diagram_activity_label_policy must be with_code|name_only")
+    _raw_min_layers = _raw_extras.get("diagram_layout_min_layers")
+    if _raw_min_layers in (None, ""):
+        _raw_min_layers = {}
+    if not isinstance(_raw_min_layers, Mapping):
+        raise ValueError("diagram_layout_min_layers must be a mapping of node id to non-negative integer")
+    raw_min_layers: dict[str, int] = {}
+    for _k, _v in _raw_min_layers.items():
+        if isinstance(_v, bool) or not isinstance(_v, int) or _v < 0:
+            raise ValueError("diagram_layout_min_layers[%r] must be a non-negative integer" % (_k,))
+        raw_min_layers[str(_k)] = _v
     if _uses_explicit_engine_graph(d_view):
+        if label_policy != "with_code" or raw_min_layers:
+            raise ValueError("DIAGRAM_NATIVE_OPTIONS_UNSUPPORTED: explicit engine graph cannot honor "
+                             "diagram_activity_label_policy/diagram_layout_min_layers")
         spec, manifest, adaptation, validation = _compile_engine_native_graph(
             d_view, engine_dir=engine_dir)
         comp = fe8.EightCompileResult(spec=spec, manifest=manifest, validation=validation)
@@ -1616,7 +1660,6 @@ def render_source_flow_diagram(model: Any, outdir: str | Path, *,
             "scenes": list(d_view.get("scenes") or []),
         }
         engine_mode = "flow_engine8_native_graph"
-        label_policy = "with_code"
         min_layers = {}
     elif _uses_full_canonical_graph(d_view):
         if any(str(n.get("kind") or n.get("type") or "") in ("term", "evt", "and", "hex", "ext")
@@ -1629,26 +1672,44 @@ def render_source_flow_diagram(model: Any, outdir: str | Path, *,
                                               "source_kind": "canonical-full-graph",
                                               "canonical_engine": "flow_engine8"})
             engine_mode = "flow_engine8_canonical"
-        comp = fe8.compile_model8(adapted, engine_dir=engine_dir)
-        label_policy = str((adapted.get("extras") or {}).get("diagram_activity_label_policy") or "with_code")
-        min_layers = {}
+        display_map = (adapted.get("adaptation") or {}).get("display_codes_by_source_code") or {}
+        display_map = dict(display_map)
+        min_layers = {display_map.get(str(k), str(k)): v for k, v in raw_min_layers.items()}
+        comp = fe8.compile_model8(adapted, engine_dir=engine_dir,
+                                  activity_label_policy=label_policy,
+                                  min_layer_hints=min_layers)
     else:
         adapted = adapt_source_flow_model(model)
         _reorder_lanes_for_crossings(adapted)
-        extras = (model.get("extras") if isinstance(model, Mapping) else getattr(model, "extras", None)) or {}
-        label_policy = str(extras.get("diagram_activity_label_policy") or "with_code")
-        min_layers = dict(extras.get("diagram_layout_min_layers") or {})
         display_map = (adapted.get("adaptation") or {}).get("display_codes_by_source_code") or {}
-        min_layers = {display_map.get(str(k), str(k)): v for k, v in min_layers.items()}
-        # Let the mature AltCompiler insert the start scene event when the
-        # first activity fans out to multiple roots (A60/UAT-R20); forcing
-        # direct_start=True would draw illegal direct multi-way fanout.
-        comp = fef.compile_model(adapted, engine_dir=engine_dir,
-                                 activity_label_policy=label_policy,
-                                 min_layer_hints=min_layers, direct_start=False)
-        engine_mode = "flow_engine_fork_alt"
-        _inject_collaboration_groups(comp.spec, model, adapted)
-        _assert_multi_role_groups_materialized(comp.spec, model, adapted)
+        min_layers = {display_map.get(str(k), str(k)): v for k, v in raw_min_layers.items()}
+        flow_source = str((d_view.get("meta") or {}).get("flow_source") or "")
+        if flow_source in ("caller_explicit_flowchart", "stage2_caller_update"):
+            # Callers may supply only activity nodes plus an explicit branching
+            # graph.  The legacy adapter used to discard edge conditions and
+            # feed that graph to an engine that could not render real choice
+            # outcomes from it.  Compile the same canonical graph with the
+            # faithful engine in branch-only mode: only real multi-outcome
+            # branches become condition events; ordinary sequence conditions
+            # remain on their existing edges.  Output is still gated by every
+            # base + round17 rule, presentation checks, and readback.
+            comp = fe8.compile_model8(adapted, engine_dir=engine_dir,
+                                      activity_label_policy=label_policy,
+                                      min_layer_hints=min_layers,
+                                      condition_mode="branch_only")
+            engine_mode = "flow_engine8_explicit_activity_graph"
+            _inject_collaboration_groups(comp.spec, model, adapted)
+            _assert_multi_role_groups_materialized(comp.spec, model, adapted)
+        else:
+            # Let the mature AltCompiler insert the start scene event when the
+            # first activity fans out to multiple roots (A60/UAT-R20); forcing
+            # direct_start=True would draw illegal direct multi-way fanout.
+            comp = fef.compile_model(adapted, engine_dir=engine_dir,
+                                     activity_label_policy=label_policy,
+                                     min_layer_hints=min_layers, direct_start=False)
+            engine_mode = "flow_engine_fork_alt"
+            _inject_collaboration_groups(comp.spec, model, adapted)
+            _assert_multi_role_groups_materialized(comp.spec, model, adapted)
     spec_path, manifest_path = wd / "flow.spec.json", wd / "flow.manifest.json"
     write_json(spec_path, comp.spec)
     write_json(manifest_path, comp.manifest)
@@ -1668,9 +1729,41 @@ def render_source_flow_diagram(model: Any, outdir: str | Path, *,
         primary = pngs[0] if pngs else None
     engine = fef.resolve_engine_dir(engine_dir)
     readiness_failures = list(full_audit.get("failures") or []) + list(png_eval.get("errors") or [])
+    # Geometry rules and hashes alone do not prove artifact integrity.  Fail
+    # closed if the bitmap is unreadable, blank, clipped or not at the
+    # renderer's registered native scale.  Fit-width type metrics are recorded
+    # only as advisory diagnostics and never make a complete original fail.
+    if primary is None:
+        presentation = {
+            "ok": False, "errors": ["PRESENTATION_PNG_MISSING"],
+            "metrics": {},
+        }
+    else:
+        try:
+            layout_file = out_dir / "routes_all.json"
+            layout_data = json.loads(layout_file.read_text(encoding="utf-8")) if layout_file.is_file() else None
+            labels_file = out_dir / "labels.json"
+            has_edge_annotations = has_edge_annotations_from_labels(labels_file)
+            present = present_classes_from_layout(layout_data, has_edge_annotations=has_edge_annotations)
+            presentation = evaluate_diagram_presentation(
+                primary, layout=layout_data, present_classes=present,
+                viewport_px=None)
+        except Exception as exc:  # unknown renderer layout/policy must block, not green
+            presentation = {
+                "ok": False,
+                "errors": [f"PRESENTATION_CHECK_ERROR:{type(exc).__name__}:{exc}"],
+                "metrics": {},
+            }
+    presentation_ok = bool(presentation.get("ok"))
+    readiness_failures += [f"PRESENTATION:{e}" for e in (presentation.get("errors") or [])]
+    # ``ok`` and ``ready_for_embed`` both require the complete original
+    # artifact.  presentation_ok here means artifact integrity only; projected
+    # font size and width never participate in readiness.
+    ready = bool(ready and presentation_ok)
+    structurally_ready = bool(ready)
     out = {
         "schema": "flow.expert.diagram-engine-result/1.0",
-        "ok": ready, "ready_for_embed": ready,
+        "ok": structurally_ready, "ready_for_embed": ready,
         "engine_version": (engine / "VERSION").read_text(encoding="utf-8").strip() if (engine / "VERSION").is_file() else None,
         "compile": {"ok": True, "validation": comp.validation, "spec_path": str(spec_path),
                     "spec_sha256": sha256_file(spec_path), "manifest_path": str(manifest_path)},
@@ -1695,6 +1788,8 @@ def render_source_flow_diagram(model: Any, outdir: str | Path, *,
         "png_ok": png_ok,
         "png_errors": list(png_eval.get("errors") or []),
         "png_info": standard or (png_info(primary) if primary else None),
+        "presentation_ok": presentation_ok,
+        "presentation": presentation,
         "readiness_failures": readiness_failures,
         "png_path": str(primary) if primary else None,
         "png_sha256": sha256_file(primary) if primary else None,

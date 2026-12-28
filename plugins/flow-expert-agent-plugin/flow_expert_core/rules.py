@@ -12,7 +12,7 @@ RULE_CATALOG: dict[str, dict[str, str]] = {
     "R-SHEET-004": {"domain": "支撑表", "title": "BI 的 L5 活动与场景清单、活动说明一致；序号/顺序连续；字段分类/说明/格式/编辑方式/必填/来源等实质完整（下拉需有选项）", "severity": "error"},
     "R-SHEET-005": {"domain": "支撑表", "title": "L6 覆盖全部 L5；编号为两位L5编号-两位顺序号且唯一连续；任务名/描述非空且不照抄 L5；责任角色在角色表且属于对应活动；L/M/N 无内容留空", "severity": "error"},
     "R-SHEET-006": {"domain": "支撑表", "title": "业务规则/KCP/PPI 引用的活动编号存在且名称一致、归属与适用活动有效、描述可执行不复述流程，无悬空引用", "severity": "error"},
-    "R-SHEET-007": {"domain": "支撑表", "title": "文件说明拟制/修订责任人=当前用户飞书账号显示名（3行同一真实责任人；禁用户/流程专家/助手/AI/系统/机器人名/昵称/空占位；无法解析阻断）", "severity": "error"},
+    "R-SHEET-007": {"domain": "支撑表", "title": "文件说明拟制/修订责任人=当前用户在线文档账号显示名（3行同一真实责任人；禁用户/流程专家/助手/AI/系统/机器人名/昵称/空占位；无法解析阻断）", "severity": "error"},
     "R-SCENE-002": {"domain": "场景清单", "title": "场景清单无空白行/空白列，活动列头为「编号 活动名称」", "severity": "error"},
     "R-SCENE-003": {"domain": "场景清单", "title": "场景 MECE：勾选集合非空且两两不同，覆盖全部 L5，矩阵一致", "severity": "error"},
     "R-SCENE-004": {"domain": "场景清单", "title": "SOD：同角色不得连续负责2个及以上独立活动（多角色协同虚线框豁免）；不相容职责由配置驱动", "severity": "error"},
@@ -27,7 +27,7 @@ RULE_CATALOG: dict[str, dict[str, str]] = {
     "R-COLLAB-007": {"domain": "人机协同与刷新", "title": "动态实体 UUID 主键唯一", "severity": "error"},
     "R-FLOW-009": {"domain": "流程图", "title": "流程图节点/连线与活动、角色、KCP 同源可解析", "severity": "error"},
     "R-QA-001": {"domain": "质检评价", "title": "【已停止/superseded】逐章批注/每章一条评论的旧口径不再执行；现行为纯工具静态单条总评", "severity": "warning"},
-    "R-QA-002": {"domain": "质检评价", "title": "【已停止/superseded】每章1条 active 评论与幂等评论口径不再执行；不写飞书评论", "severity": "warning"},
+    "R-QA-002": {"domain": "质检评价", "title": "【已停止/superseded】每章1条 active 评论与幂等评论口径不再执行；不写平台评论", "severity": "warning"},
     "R-QA-003": {"domain": "质检评价", "title": "用户修改/阶段确认后更新同一条静态总评；仅真实用户/业务负责人确认后封板", "severity": "error"},
     "R-QA-004": {"domain": "质检评价", "title": "规则事实（QualityGuard/章节一致性）为唯一权威；单条静态总评只展开问题章节、合规合并结论、7.2不评、无Q/R编码、50-100字参考且不截断丢项、不得覆盖规则结论或伪称通过", "severity": "error"},
 }

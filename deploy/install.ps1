@@ -8,9 +8,16 @@ param(
     [ValidateSet("", "doubao", "dsh", "hermes")][string]$Target = "",
     [string]$Repo = "Eagle-Yin/flow-expert",
     [string]$Version = "",
+    [string]$Tag = "",
+    [string]$ExpectedSha256 = "",
     [switch]$NoWait,
     [switch]$CheckDependenciesOnly
 )
+# render_release_assets.py replaces these three release literals together.  The
+# checked-in template is deliberately unpinned; a published installer is not.
+$PinnedVersion = ""
+$PinnedTag = ""
+$PinnedSha256 = ""
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $env:PYTHONUTF8 = "1"
@@ -56,6 +63,13 @@ function Invoke-ApiWithRetry([string]$uri, [hashtable]$headers) {
 
 if (-not $Target -and $env:FLOW_EXPERT_TARGET) { $Target = $env:FLOW_EXPERT_TARGET.ToLowerInvariant() }
 if (-not $Version -and $env:FLOW_EXPERT_VERSION) { $Version = $env:FLOW_EXPERT_VERSION }
+if ($PinnedVersion) {
+    # A rendered installer ignores ambient overrides: its release identity is
+    # immutable input from the reviewed asset receipt, never "latest".
+    $Version = $PinnedVersion
+    $Tag = $PinnedTag
+    $ExpectedSha256 = $PinnedSha256
+}
 if (-not $Version) { $Version = "latest" }
 
 Write-Host ""
@@ -209,13 +223,20 @@ try {
         }
         $ZipPath = $localItem.FullName
     } else {
-        if ($Version -eq "latest") {
+        if (-not $Tag) {
+            if ($Version -ne "latest") { $Tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" } }
+        }
+        if (-not $Tag -and $ExpectedSha256) { throw "固定校验发行版缺少tag，拒绝下载。" }
+        $pinnedAssetName = if ($ExpectedSha256) { "flow-expert-$Version.zip" } else { "" }
+        if ($ExpectedSha256 -notmatch '^[0-9a-f]{64}$') {
+            if ($ExpectedSha256) { throw "固定SHA256格式无效，拒绝下载。" }
+        }
+        if ($Version -eq "latest" -and -not $Tag) {
             $apiUrl = "https://api.github.com/repos/$Repo/releases/latest"
             Write-Host "[下载] 解析GitHub最新Release：$Repo"
         } else {
-            $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
-            $apiUrl = "https://api.github.com/repos/$Repo/releases/tags/$tag"
-            Write-Host "[下载] 解析GitHub Release：$tag"
+            $apiUrl = "https://api.github.com/repos/$Repo/releases/tags/$Tag"
+            Write-Host "[下载] 解析GitHub Release：$Tag"
         }
         $headers = @{ "User-Agent" = "flow-expert-install"; "Accept" = "application/vnd.github+json" }
         $release = Invoke-ApiWithRetry $apiUrl $headers
@@ -223,22 +244,36 @@ try {
         New-Item -ItemType Directory -Force -Path $TempRoot | Out-Null
         $zipAsset = $null
         foreach ($a in $release.assets) {
-            if ($a.name -like "flow-expert-*.zip") { $zipAsset = $a; break }
+            if ($pinnedAssetName) {
+                if ($a.name -eq $pinnedAssetName) { $zipAsset = $a; break }
+            } elseif ($a.name -like "flow-expert-*.zip") { $zipAsset = $a; break }
         }
-        if (-not $zipAsset) { throw "GitHub Release中未找到flow-expert zip资产。" }
+        if (-not $zipAsset) { throw "GitHub Release中未找到预期的flow-expert zip资产。" }
         $sha = ""
-        if ($zipAsset.digest -and $zipAsset.digest.ToLowerInvariant().StartsWith("sha256:")) {
-            $sha = $zipAsset.digest.Substring(7).ToLowerInvariant()
-        }
-        if (-not $sha) {
-            $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
-            if ($sumsAsset) {
-                $sumsTmp = Join-Path $TempRoot "SHA256SUMS.txt"
-                Invoke-DownloadWithRetry $sumsAsset.browser_download_url $sumsTmp
-                $sumsText = Get-Content -LiteralPath $sumsTmp -Raw -Encoding UTF8
-                foreach ($line in ($sumsText -split "`r?`n")) {
-                    $parts = ($line.Trim() -split "\s+")
-                    if ($parts.Length -ge 2 -and $parts[1].TrimStart("*") -eq $zipAsset.name) { $sha = $parts[0].ToLowerInvariant(); break }
+        if ($ExpectedSha256) {
+            # The expected digest is embedded in the rendered installer.  The
+            # release's own digest/checksum is untrusted metadata and may only
+            # be used for an additional mismatch check.
+            $sha = $ExpectedSha256.ToLowerInvariant()
+            if ($zipAsset.digest -and $zipAsset.digest.ToLowerInvariant().StartsWith("sha256:")) {
+                if ($zipAsset.digest.Substring(7).ToLowerInvariant() -ne $sha) {
+                    throw "GitHub资产digest与已审核固定SHA256不一致，拒绝下载。"
+                }
+            }
+        } else {
+            if ($zipAsset.digest -and $zipAsset.digest.ToLowerInvariant().StartsWith("sha256:")) {
+                $sha = $zipAsset.digest.Substring(7).ToLowerInvariant()
+            }
+            if (-not $sha) {
+                $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS.txt" } | Select-Object -First 1
+                if ($sumsAsset) {
+                    $sumsTmp = Join-Path $TempRoot "SHA256SUMS.txt"
+                    Invoke-DownloadWithRetry $sumsAsset.browser_download_url $sumsTmp
+                    $sumsText = Get-Content -LiteralPath $sumsTmp -Raw -Encoding UTF8
+                    foreach ($line in ($sumsText -split "`r?`n")) {
+                        $parts = ($line.Trim() -split "\s+")
+                        if ($parts.Length -ge 2 -and $parts[1].TrimStart("*") -eq $zipAsset.name) { $sha = $parts[0].ToLowerInvariant(); break }
+                    }
                 }
             }
         }

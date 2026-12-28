@@ -1,0 +1,130 @@
+name: flow-expert-native-release
+
+# Manual only. This workflow builds the single authoritative archive once on a
+# GitHub-hosted runner.  The protected public-release reviewer inspects and
+# approves that candidate's recorded digest before the publish job may start.
+# No locally-built digest is supplied as an input or compared with CI bytes.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Git tag to build
+        required: true
+      version:
+        description: Release version (also the archive version)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      archive: ${{ steps.build.outputs.archive }}
+      digest: ${{ steps.build.outputs.digest }}
+      asset_name: ${{ steps.render.outputs.asset_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the single authoritative candidate from the requested tag
+        id: build
+        env:
+          PYTHONUTF8: "1"
+          REVIEWED_TAG: ${{ inputs.tag }}
+          REVIEWED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$REVIEWED_TAG^{commit}")"
+          OUT="$RUNNER_TEMP/release-dist"
+          python tools/release/build_release.py --repo "$GITHUB_WORKSPACE" --out "$OUT" --version "$REVIEWED_VERSION" > "$RUNNER_TEMP/build.json"
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "build.json").read_text(encoding="utf-8"))
+          assert result.get("ok") is True and result.get("publishable") is True, result
+          assert not result.get("publication_blockers"), result
+          archive = Path(result["archive"]).resolve()
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          assert len(digest) == 64, digest
+          assert digest == result["archive_sha256"], "build manifest digest mismatch"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+              stream.write("## Candidate awaiting protected publication approval\n\n")
+              stream.write(f"- build_id: `{result['build_id']}`\n")
+              stream.write(f"- archive_sha256: `{digest}`\n")
+              stream.write(f"- git_commit: `{result['git_commit']}`\n")
+              stream.write(f"- asset: `{archive.name}`\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+              stream.write(f"archive={archive}\ndigest={digest}\n")
+          PY
+      - name: Render installers and stage the canonical asset; never publish here
+        id: render
+        env:
+          REVIEWED_VERSION: ${{ inputs.version }}
+          BUILT_SHA256: ${{ steps.build.outputs.digest }}
+          REVIEWED_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          ASSETS="$RUNNER_TEMP/release-assets"
+          python tools/release/render_release_assets.py --archive "${{ steps.build.outputs.archive }}" --out "$ASSETS" --version "$REVIEWED_VERSION" --repo "$GITHUB_REPOSITORY" --tag "$REVIEWED_TAG" --sha256 "$BUILT_SHA256"
+          CANONICAL_ASSET="$(python - "$ASSETS" "${{ steps.build.outputs.archive }}" "$BUILT_SHA256" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from tools.release.render_release_assets import stage_archive
+          out = Path(sys.argv[1])
+          receipt = json.loads((out / "release-assets-receipt.json").read_text(encoding="utf-8"))
+          print(stage_archive(Path(sys.argv[2]), out, receipt, sys.argv[3]))
+          PY
+          )"
+          test "$CANONICAL_ASSET" = "flow-expert-$REVIEWED_VERSION.zip"
+          test "$(sha256sum "$ASSETS/$CANONICAL_ASSET" | awk '{print $1}')" = "$BUILT_SHA256"
+          echo "asset_name=$CANONICAL_ASSET" >> "$GITHUB_OUTPUT"
+      - name: Native GitHub provenance attestation for the exact archive
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/release-assets/${{ steps.render.outputs.asset_name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/release-assets
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: candidate
+    runs-on: ubuntu-latest
+    environment: public-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate
+          path: release-assets
+      - name: Publish only the same attested archive after protected approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_VERSION: ${{ inputs.version }}
+          REVIEWED_TAG: ${{ inputs.tag }}
+          EXPECTED_DIGEST: ${{ needs.candidate.outputs.digest }}
+          ASSET_NAME: ${{ needs.candidate.outputs.asset_name }}
+        run: |
+          set -euo pipefail
+          test -f "release-assets/$ASSET_NAME"
+          python - "$ASSET_NAME" "$EXPECTED_DIGEST" <<'PY'
+          import json, sys
+          response = json.loads(open("release-assets/release-assets-receipt.json", encoding="utf-8").read())
+          assert response["asset"] == sys.argv[1], response
+          assert response["sha256"] == sys.argv[2].lower(), response
+          PY
+          test "$(sha256sum "release-assets/$ASSET_NAME" | awk '{print $1}')" = "$EXPECTED_DIGEST"
+          gh release create "$REVIEWED_TAG" "release-assets/$ASSET_NAME" release-assets/bootstrap.sh release-assets/install.ps1 release-assets/SHA256SUMS.txt release-assets/release-assets-receipt.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "流程专家 Flow Expert $REVIEWED_TAG" --notes-file release-assets/release-notes.md

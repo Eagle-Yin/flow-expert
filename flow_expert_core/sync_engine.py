@@ -883,8 +883,7 @@ def merge_observed_edits(
                 role_code = f"R{len(model.roles) + 1:02d}"
             role_id = _new_entity_id(model, "role", role_code, role_text, seed)
             auto_role = Role(id=role_id, code=role_code, name=role_text,
-                             duties=[f"承担「{name}」活动的责任角色（协同同步随新增活动登记，具体职责待业务确认）。"],
-                             positions=["待确认"], authorization_rules=[f"授权范围待业务确认：仅限与「{name}」相关的活动操作。"],
+                             duties=[], positions=[], authorization_rules=[],
                              provenance={"source": "sync_new_activity_role", "activity_code": code})
             # place the new lane next to the activity it hands over to (keeps diagram routing clean)
             insert_at = len(model.roles)
@@ -942,38 +941,19 @@ def merge_observed_edits(
         add_edit(scope="scene", type="activity_added", target=new_id, code=code, name=name,
                  role_text=role_text, header=header, row=ch.get("row"), column=col, uuid=new_id,
                  flow_wire=wire, auto_role=(auto_role.name if auto_role is not None else None))
-        # minimal L6 task + BI row for the new activity (clearly marked placeholders for business confirmation)
-        from .model import L6Task, BiItem
-
+        # Pure tool boundary: register only the activity structure and report
+        # missing business content.  Never invent duties, authorizations, L6
+        # steps or BI fields on behalf of the business owner.
         l6_code = f"{code}-01"
-        l6_id = _new_entity_id(model, "l6_task", l6_code, name, seed)
-        l6_task = L6Task(id=l6_id, code=l6_code, seq=len(model.l6_tasks) + 1, l5_ref=new_id, l5_name=name,
-                         business_scenario="", scenario_refs=list(new_act.scenario_refs),
-                         task_name=f"执行{name}", task_description=(
-                             f"按「{name}」活动要求执行并留存业务记录与审计证据（协同同步为新活动生成的最小 L6 任务，具体步骤待业务确认）。"),
-                         responsible_role_ref=(new_act.role_refs[0] if new_act.role_refs else ""),
-                         responsible_role_text=role_text, notify_rule="无需知会", notify_role_refs=[],
-                         notify_role_text="", online="是", ai="否", current_issue="",
-                         design_suggestion="", remark="",
-                         provenance={"source": "sync_new_activity_l6_placeholder"})
-        model.l6_tasks.append(l6_task)
-        registry.ensure("l6_task", l6_id, code=l6_code, name=l6_task.task_name)
-        bi_seq = max([int(getattr(b, "seq", 0) or 0) for b in model.bi_items] + [0]) + 1
-        bi_id = _new_entity_id(model, "bi_item", f"BI#{bi_seq}", name, seed)
-        bi_row = BiItem(id=bi_id, seq=bi_seq, l5_ref=new_id, l5_name=name, page=f"{name}业务记录",
-                        category="基本信息", field_name=f"{name}单据编号", field_desc=f"{name}业务单据唯一编号",
-                        field_format="文本", editable="否", edit_method="不可编辑", required="是",
-                        source_type="新增", source="系统生成", remark="",
-                        provenance={"source": "sync_new_activity_bi_placeholder"})
-        model.bi_items.append(bi_row)
-        registry.ensure("bi_item", bi_id, code=f"BI#{bi_seq}", name=bi_row.field_name)
         needs_review.append({
-            "type": "placeholder_derived_for_new_activity", "scope": "new_activity", "activity_id": new_id,
+            "type": "new_activity_content_required", "scope": "new_activity", "activity_id": new_id,
             "activity_code": code, "objects": ["role", "l6_task", "bi_item"],
-            "role_created": bool(auto_role is not None), "l6_code": l6_code,
-            "message": (f"新增活动 {code} {name}：已生成最小 L6 {l6_code}、最小 BI 占位行"
-                        + (f"并登记新角色「{auto_role.name}」" if auto_role is not None else "")
-                        + "（职责/授权/步骤为占位，待业务确认）→ 列待确认，不阻断主链"),
+            "content_generated": False, "role_created": bool(auto_role is not None),
+            "missing": ["role.duties", "role.authorization_rules", "l6_tasks", "bi_items"],
+            "l6_code": l6_code,
+            "message": (f"新增活动 {code} {name}：仅登记活动结构"
+                        + (f"和线上列已写明的角色名「{auto_role.name}」" if auto_role is not None else "")
+                        + "；职责、授权、L6 工作步骤和 BI 字段须由宿主/业务负责人提供，当前列为缺口。"),
         })
 
     # A3. columns removed -> cascade delete activity
@@ -3236,7 +3216,7 @@ def apply_sync(
     # cascade summary
     cascade_summary = list(final_merge["cascades"])
     consistent = bool(not new_invariants and not readback_errors and not [
-        n for n in final_needs_review if n.get("type") not in ("l6_coverage_missing", "placeholder_derived_for_new_activity")
+        n for n in final_needs_review if n.get("type") not in ("l6_coverage_missing",)
     ])
     # ChangeLog entry
     entry = append_entry(sd, {

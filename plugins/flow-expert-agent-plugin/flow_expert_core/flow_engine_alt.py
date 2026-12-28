@@ -436,15 +436,17 @@ class AltCompiler:
                         warnings.append("term %s: no short label policy; label length %d may overflow A10" % (raw_id, len(chart)))
                 if ntype == "end":
                     m = re.match(r"^(?:流程)?结束[（(](.+)[）)]$", chart)
-                    if m:
-                        chart = "结束（%s）" % m.group(1)
+                    inner = (m.group(1).strip() if m else chart.strip())
+                    if inner in ("结束", "流程", "流程结束", "结束节点", "流程结束节点"):
+                        chart = "结束"
+                    elif m:
+                        chart = "结束（%s）" % inner
                     elif not chart.startswith("结束"):
                         chart = "结束（%s）" % (chart or raw_id)
                     elif not re.match(r"^结束[（(].+[）)]$", chart):
-                        # Generic synthetic end anchor (e.g. a bare "结束") still needs
-                        # the engine's 结束（scene） form so downstream interface hexes
-                        # can be left-aligned to their semantic end node (A51).
-                        chart = "结束（%s）" % chart
+                        # A bare generic end label is the implicit "结束"
+                        # scene; both the downstream hex and A51 use that key.
+                        chart = "结束"
                 node = {"id": raw_id, "type": "term", "lane": lane_of.get(raw_id) or lanes[0], "label": chart}
                 sub = "pause" if (ntype == "pause" or original.startswith("暂停")) else ("terminate" if ntype in ("terminate", "pause", "suspend") else ntype)
                 add_node(node, dict(entry, spec_id=raw_id, engine_type="term", transform=transform,

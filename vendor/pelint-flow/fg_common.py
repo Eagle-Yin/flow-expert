@@ -17,13 +17,22 @@ except ImportError:
 # ---------- 几何常量（规范 §对齐：列距恒定、同列 x/w 全等） ----------
 X0, PITCH, COLW, COLH = 220, 320, 190, 84
 LANE_X0, ROLEW, LANE_H, LANE_Y0 = 40, 180, 200, 320
-HEXW, HEXH, HEXTIP = 170, 74, 22          # 场景/事件六边形（承载条件文本）
-ACT_FSZ = 22
-ACT_NUM_FSZ = 16                        # 活动数字编号字号（框外左上角，2026-12-08 定）
+HEXW, HEXH, HEXTIP = 170, 110, 22          # 场景/事件六边形（承载条件文本）
+ACT_FSZ = 24
+ACT_NUM_FSZ = 24                        # 活动数字编号字号（框外左上角，2026-12-08 定）
+# Typography is a geometry contract shared by layout, rendering and A10.
+# A term is a stadium (radius = height/2), not a rectangle: a glyph box near
+# the rounded cap has less usable width than a glyph on the centre line.
+# Multi-line terms get extra vertical breathing room so their first/last line
+# stays comfortably inside the straight part of the stadium.  Extended
+# interface blocks reserve both the 9px double-rule inset and a 5px ink gap.
+TERM_FSZ, TERM_LH, TERM_MIN_W, TERM_MIN_H = 24, 29, 124, 56
+TERM_MULTILINE_VPAD, TERM_INSET = 36, 4
+EXT_FSZ, EXT_LH, EXT_INSET = 24, 29, 28
 MBW = 96                                  # 列间净空的一半（走线通道）
 BAND_H = 116                              # 顶部上下游接口带高
-UP_H, UP_W, UP_X = 56, 186, 30
-DOWN_H, DOWN_W = 86, 186
+UP_H, UP_W, UP_X = 160, 186, 30
+DOWN_H, DOWN_W = 132, 186
 PAD_R = 70
 SCALE = 2
 
@@ -57,6 +66,83 @@ def wrap_px(text, f, maxw):
     if cur:
         lines.append(cur)
     return lines or [""]
+
+
+def wrap_px_balanced(text, f, maxw):
+    """按实际测宽折行，并在不增加行数的前提下把各行尽量排匀。
+
+    节点文字居中时，贪心折行常留下单字尾行。这里保留原文换行段，
+    用二分找到能维持原行数的最小行宽：行数与布局/A10 的度量完全一致，
+    只改善行长分布，不改变字体、画布、节点尺寸或文字内容。
+    """
+    out = []
+    for para in str(text).split("\n"):
+        greedy = wrap_px(para, f, maxw)
+        if len(greedy) <= 1:
+            out.extend(greedy)
+            continue
+        lo, hi = 0.0, float(maxw)
+        for _ in range(24):
+            mid = (lo + hi) / 2.0
+            if len(wrap_px(para, f, mid)) <= len(greedy):
+                hi = mid
+            else:
+                lo = mid
+        out.extend(wrap_px(para, f, hi))
+    return out or [""]
+
+
+def capsule_inner_width(w, h, nlines, lh=TERM_LH):
+    """Usable width of a horizontal stadium at the outer line's ink band.
+
+    The renderer anchors every line at its centre and uses PIL's
+    rounded_rectangle(radius=h/2).  For n lines the outermost glyph band
+    reaches y = n*line_height/2 from the centre.  The stadium is the
+    Minkowski sum of its horizontal core (w-h) and two radius-h/2 caps.
+    Return zero for an invalid capsule (narrower than its caps or too short).
+    """
+    w, h = float(w), float(h)
+    if w < h or nlines < 1:
+        return 0.0
+    r = h / 2.0
+    y = nlines * float(lh) / 2.0
+    if y >= r:
+        return 0.0
+    return max(0.0, (w - h) + 2.0 * math.sqrt(r * r - y * y))
+
+
+def term_box_layout(label, measure_font=None):
+    """Return the smallest deterministic stadium that contains every line.
+
+    Layout, renderer and regression tests share this one policy.  Grow width
+    in four-pixel steps; for each width iterate the line count to a fixed
+    point.  Lines use the existing balanced wrapper, so the line count is the
+    same as greedy wrapping but orphan glyphs are avoided.  The fit test
+    subtracts a real geometric inset, not merely line-height padding.
+    """
+    f = measure_font or font(TERM_FSZ, True)
+    text = str(label)
+    for w in range(TERM_MIN_W, 8193, 4):
+        n, seen = 1, set()
+        for _ in range(24):
+            h = float(TERM_MIN_H if n == 1 else n * TERM_LH + TERM_MULTILINE_VPAD)
+            if w < h:
+                break
+            avail = capsule_inner_width(w, h, n)
+            if avail <= TERM_INSET:
+                break
+            maxw = math.floor(avail - TERM_INSET)
+            lines = wrap_px_balanced(text, f, maxw)
+            n2 = len(lines)
+            if n2 == n:
+                if max((f.getlength(t) for t in lines), default=0.0) <= maxw:
+                    return {"w": w, "h": h, "lines": lines}
+                break
+            if n2 in seen:
+                break
+            seen.add(n)
+            n = n2
+    raise ValueError("TERM_TEXT_TOO_LONG: cannot fit terminal label in a capsule")
 
 
 def _topo_layer(n, layer, visiting, preds):

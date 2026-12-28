@@ -33,11 +33,14 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from . import __version__ as _PACKAGE_VERSION
+from . import runtime_provenance as _runtime_provenance
 from . import doc_writer
 from .activity_codes import normalize_model_activity_codes as _normalize_model_activity_codes
 from .naming import InvalidDeliverableName as _InvalidDeliverableName
 from .naming import expected_deliverable_names as _expected_deliverable_names
 from .naming import validate_deliverable_names as _validate_deliverable_names
+from .owner_policy import clean_owner_name as _clean_owner_name
+from .owner_policy import is_valid_owner_name
 from .authoring_guidance import (
     build_authoring_guidance,
     preflight_author_model,
@@ -77,7 +80,11 @@ from .document_platforms import (
     oauth_store_path,
 )
 from .loaders import from_baseline, from_flow2, load_model, sanitize_legacy_visible_markers
-from .model import FlowModel, derive_activity_flow_graph as _derive_activity_flow_graph
+from .model import (
+    FlowModel,
+    activity_flow_graph_from_flowchart as _activity_flow_graph_from_flowchart,
+    derive_activity_flow_graph as _derive_activity_flow_graph,
+)
 from .online_review import (
     OnlineReviewService,
     ThreadRecord,
@@ -474,49 +481,6 @@ def _has_object_items(value: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 _OWNER_NAME_FIELDS = ("operator_name", "owner_name", "user_display_name")
-_OWNER_PLACEHOLDER_NAMES = frozenset({
-    "用户", "流程专家", "助手", "ai", "系统", "测试用户", "兵哥", "eagle's agent",
-    "eagle’s agent", "eagles agent", "eagle agent", "待补充", "待确认", "—", "–", "-",
-    "n/a", "na", "none", "null", "无", "未知", "匿名", "机器人", "bot", "assistant",
-    "测试", "test", "demo", "example", "占位", "placeholder", "process expert",
-    "测试人员", "tester", "unknown", "示例", "current user", "系统管理员",
-})
-_OWNER_PLACEHOLDER_SUBSTRINGS = (
-    "流程专家", "测试用户", "兵哥", "助手", "机器人", "eagle's agent",
-    "eagle’s agent", "eagles agent", "eagle agent", "用户",
-)
-_OWNER_AI_TOKEN_RE = re.compile(r"(?<![a-z])ai(?![a-z])", re.IGNORECASE)
-
-
-def _clean_owner_name(value: Any) -> str:
-    if not isinstance(value, str):
-        return ""
-    text = value.replace("\u200b", "").replace("\ufeff", "").replace("\u3000", " ").strip()
-    return re.sub(r"\s+", " ", text)
-
-
-def is_valid_owner_name(value: Any) -> bool:
-    """True only for a real account display name / verified operator name.
-
-    Rejects placeholders, product labels, robot names and nicknames (``用户``,
-    ``流程专家``, ``助手``, ``AI``, ``系统``, ``测试用户``, ``兵哥``,
-    ``Eagle's Agent``, empty/placeholder dashes ...). Never hard-codes a person.
-    """
-    name = _clean_owner_name(value)
-    if not name or len(name) > 80:
-        return False
-    low = name.casefold()
-    if low in _OWNER_PLACEHOLDER_NAMES:
-        return False
-    if any(token in low for token in _OWNER_PLACEHOLDER_SUBSTRINGS):
-        return False
-    if low in ("系统",) or low.startswith("系统管理员"):
-        return False
-    if _OWNER_AI_TOKEN_RE.search(name):
-        return False
-    if not re.search(r"[A-Za-z\u4e00-\u9fff]", name):
-        return False
-    return True
 
 
 def _owner_env_file(req: Mapping[str, Any], *, env: Mapping[str, str] | None = None,
@@ -1104,6 +1068,72 @@ class EntryService:
         except Exception:  # noqa: BLE001
             return ""
 
+    def _preferred_owner_open_id(self, req: Mapping[str, Any], cfg: Mapping[str, Any] | None,
+                                 adapter: Any = None) -> str:
+        """Prefer the current requester; config mention is only a fallback.
+
+        Comment mentions may name a different person. They must never displace
+        the authenticated requester when deciding who receives edit access.
+        """
+        preferred = self._runtime_owner_open_id(req, adapter)
+        if preferred:
+            return preferred
+        cfg_mention = (cfg or {}).get("mention_open_id")
+        if not cfg_mention and isinstance((cfg or {}).get("mention"), Mapping):
+            cfg_mention = (cfg or {}).get("mention", {}).get("open_id")
+        return str(cfg_mention or "").strip()
+
+    def _ensure_staged_user_edit_access(self, req: Mapping[str, Any], adapter: Any,
+                                        cfg: Mapping[str, Any] | None,
+                                        resources: Mapping[str, tuple[str, str]]) -> dict[str, Any]:
+        """Make every generated stage resource editable by the verified human.
+
+        Only real writable provider adapters are touched; injected unit-test
+        adapters keep their legacy call sequences. No content is modified here,
+        and a missing identity/permission can never fall through to a write.
+        """
+        if not is_formal_writable_adapter(adapter):
+            return {"ok": True, "skipped": True, "reason": "not_real_formal_adapter",
+                    "write_calls": 0, "readback_verified": False, "resources": {}}
+        env_file = (Path(str(req["env_file"])).expanduser()
+                    if req.get("env_file") else self._credential_default_file())
+        platform = active_document_platform(
+            env_file=env_file if env_file and Path(env_file).is_file() else None,
+            store_path=oauth_store_path(),
+        )
+        preferred = self._preferred_owner_open_id(req, cfg, adapter)
+        owner_open, identity_source = platform.resolve_current_user(
+            adapter, preferred or str(getattr(platform, "configured_user_open_id", "") or ""))
+        if not owner_open:
+            return {"ok": False, "reason": "USER_AUTHORIZATION_REQUIRED",
+                    "identity_source": identity_source, "write_calls": 0,
+                    "readback_verified": False, "resources": {}}
+        ensure = getattr(platform, "ensure_document_edit_access", None)
+        if not callable(ensure):
+            return {"ok": False, "reason": "EDIT_ACCESS_CAPABILITY_UNAVAILABLE",
+                    "identity_source": identity_source, "write_calls": 0,
+                    "readback_verified": False, "resources": {}}
+        by_res: dict[str, Any] = {}
+        for name, (rtype, rtoken) in resources.items():
+            try:
+                by_res[name] = {"resource_type": rtype,
+                                **ensure(adapter, rtype, str(rtoken), owner_open)}
+            except Exception as exc:  # noqa: BLE001
+                # Transport errors can embed the raw member id in the request
+                # path; a reason is also caller-defined and not a safe output
+                # channel. Expose only the fixed status and exception class.
+                by_res[name] = {"ok": False, "resource_type": rtype,
+                                 "reason": "EDIT_ACCESS_API_FAILED", "write_calls": 0,
+                                 "readback_verified": False, "error_type": type(exc).__name__}
+        ok = bool(by_res) and all(bool(v.get("ok")) and bool(v.get("readback_verified")) for v in by_res.values())
+        return {"ok": ok, "skipped": False,
+                "authorization_source": identity_source,
+                "target_sha256": hashlib.sha256(owner_open.encode("utf-8")).hexdigest()[:12],
+                "write_calls": sum(int(v.get("write_calls") or 0) for v in by_res.values()),
+                "readback_verified": ok, "resources": by_res,
+                "reason": None if ok else next((str(v.get("reason")) for v in by_res.values()
+                                                if not v.get("ok")), "EDIT_ACCESS_READBACK_FAILED")}
+
     def resolve_owner_identity(self, req: Mapping[str, Any]) -> dict[str, Any]:
         """Resolve owner display name + owner_source (feishu_account/request_explicit)."""
         if req.get("env_file"):
@@ -1132,7 +1162,7 @@ class EntryService:
         if open_id_context:
             raise EntryError(
                 "owner_identity", "OWNER_IDENTITY_UNRESOLVED",
-                "已提供当前用户飞书 open_id 上下文，但无法通过飞书账号资料解析真实显示名（无权限/网络/超时或账号名无效）；"
+                "已提供当前用户在线文档平台 open_id 上下文，但无法通过在线文档账号资料解析真实显示名（无权限/网络/超时或账号名无效）；"
                 "不得回退采信请求自报的姓名；请检查 contact 读取权限后重试；零写入",
                 error_code="OWNER_IDENTITY_UNRESOLVED", status="blocked",
                 extra={**common, "owner_name_required": True, "owner_open_id_present": True,
@@ -1141,15 +1171,15 @@ class EntryService:
         if provided_invalid:
             raise EntryError(
                 "owner_identity", "OWNER_NAME_INVALID",
-                "当前用户飞书账号显示名无效：不得使用“用户/流程专家/助手/AI/系统/测试用户/兵哥/机器人名”等占位或昵称；"
-                "请提供已认证的真实飞书账号显示名（operator_name）或当前授权飞书用户 open_id；零写入",
+                "当前用户在线文档账号显示名无效：不得使用“用户/流程专家/助手/AI/系统/测试用户/机器人名”等占位标签，或部署配置禁止的昵称；"
+                "请提供已认证的真实在线文档账号显示名（operator_name）或当前授权在线文档平台用户 open_id；零写入",
                 error_code="OWNER_NAME_INVALID", status="blocked",
                 extra={**common, "owner_name_required": True, "owner_open_id_present": False,
                        "hint_code": "provide_verified_owner_display_name"},
             )
         raise EntryError(
             "owner_identity", "OWNER_NAME_REQUIRED",
-            "无法解析当前用户飞书账号显示名：请由宿主传递已认证的 operator_name/owner_name，或当前授权飞书用户 open_id"
+            "无法解析当前用户在线文档账号显示名：请由宿主传递已认证的 operator_name/owner_name，或当前授权在线文档平台用户 open_id"
             "（可通过 tenant_access_token 读取 contact 用户资料）；不得回落为“用户”；零写入",
             error_code="OWNER_NAME_REQUIRED", status="blocked",
             extra={**common, "owner_name_required": True, "owner_open_id_present": False,
@@ -1656,8 +1686,10 @@ class EntryService:
             act = by_code.get(str(sc.get("code") or sc.get("activity_code") or "")) or by_id.get(str(sc.get("activity_ref") or ""))
             if act is not None:
                 sc["role_text"] = str(act.get("role_text") or "")
-        derived = _derive_activity_flow_graph(
-            str(req.get("process_code") or workflow_id or "FLOW"), activities)
+        process_code = str(req.get("process_code") or workflow_id or "FLOW")
+        explicit = _activity_flow_graph_from_flowchart(
+            process_code, activities, canonical.get("flowchart"), roles=roles)
+        derived = explicit if explicit is not None else _derive_activity_flow_graph(process_code, activities)
         nodes = copy.deepcopy(derived.get("nodes") or [])
         edges = copy.deepcopy(derived.get("edges") or [])
         extras, upstream_downstream = _collect_stage_extras(canonical)
@@ -1666,7 +1698,7 @@ class EntryService:
         data = {
             "schema_version": "flow-expert.flow-model/1.0",
             "process": {
-                "code": str(req.get("process_code") or workflow_id or "FLOW"),
+                "code": process_code,
                 "name": str(bd.get("name") or workflow_id or ""),
                 "definition": definition_text,
                 "scope": str(bd.get("scope") or ""),
@@ -1683,7 +1715,7 @@ class EntryService:
             "assumptions_pending_confirmation": copy.deepcopy(
                 list(canonical.get("assumptions_pending_confirmation") or [])),
             "scenario_elements": [], "extras": copy.deepcopy(extras),
-            "meta": {"captured_sections": ["activities"]},
+            "meta": {"captured_sections": ["activities"], "flow_source": derived.get("derivation", "")},
         }
         model = FlowModel.from_dict(data)
         _normalize_model_activity_codes(model)
@@ -1762,40 +1794,96 @@ class EntryService:
 
     def _run_stage_diagram(self, diagram_input: Mapping[str, Any], outdir: Path) -> dict[str, Any]:
         try:
+            from .diagram_presentation import render_original_once
             if self.diagram_renderer is not None:
-                res = self.diagram_renderer(copy.deepcopy(dict(diagram_input)), outdir)
+                render_once = self.diagram_renderer
             else:
                 from .diagram_service import render_source_flow_diagram
-                res = render_source_flow_diagram(copy.deepcopy(dict(diagram_input)), outdir)
+                render_once = render_source_flow_diagram
+            res = render_original_once(render_once, dict(diagram_input), outdir)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "ready_for_embed": False, "reason": "DIAGRAM_RENDER_FAILED",
                     "error": f"{type(exc).__name__}: {str(exc)[:260]}"}
         if not isinstance(res, Mapping):
             return {"ok": False, "ready_for_embed": False, "reason": "DIAGRAM_RESULT_INVALID"}
         png_path = str(res.get("png_path") or "")
+        # Hash the artifact ourselves.  A renderer-declared digest is only a
+        # claim: an injected renderer or a file replaced after rendering must
+        # never be accepted as the diagram that was actually reviewed.
+        actual_sha: str | None = None
+        if png_path and Path(png_path).is_file():
+            try:
+                actual_sha = hashlib.sha256(Path(png_path).read_bytes()).hexdigest()
+            except OSError:
+                actual_sha = None
+        declared_sha = res.get("png_sha256")
+        hash_declared = isinstance(declared_sha, str) and bool(declared_sha.strip())
+        hash_ok = bool(hash_declared and actual_sha and declared_sha.strip().lower() == actual_sha)
         # Flowchart is a core deliverable: a renderer must return a real PNG
         # that passed the complete current rule set and is ready for embedding.
         # A generic ok=true or a partial audit is never sufficient.
+        presentation = res.get("presentation") if isinstance(res.get("presentation"), Mapping) else {}
+        # A renderer's generic ok/ready flag is not proof of a complete
+        # original artifact.  The entry gate requires explicit full-rule, PNG,
+        # artifact-integrity and byte-hash verdicts, and preserves diagnostics
+        # instead of reducing every refusal to one opaque reason.  Projected
+        # font size at online document width is advisory and never gates entry.
         ready = bool(
-            res.get("ready_for_embed")
-            and res.get("real_full_pass")
-            and res.get("full_rules_pass")
-            and res.get("png_ok", True)
+            res.get("ready_for_embed") is True
+            and res.get("real_full_pass") is True
+            and res.get("full_rules_pass") is True
+            and res.get("png_ok") is True
+            and res.get("presentation_ok") is True
+            and presentation.get("ok") is True
+            and isinstance(res.get("png_path"), str) and res.get("png_path")
+            and Path(str(res.get("png_path"))).is_file()
+            and hash_ok
         )
+        failures: list[str] = []
+        for key in ("ready_for_embed", "real_full_pass", "full_rules_pass", "png_ok",
+                    "presentation_ok", "png_path", "presentation"):
+            value = res.get(key)
+            if key == "presentation":
+                if not isinstance(value, Mapping):
+                    failures.append("presentation")
+                elif value.get("ok") is not True:
+                    failures.append("presentation.ok")
+            elif value is not True and not (key == "png_path" and isinstance(value, str) and value):
+                failures.append(key)
+        if png_path and not Path(png_path).is_file():
+            failures.append("png_missing_on_disk")
+        if not hash_declared:
+            failures.append("png_sha256")
+        elif actual_sha and declared_sha.strip().lower() != actual_sha:
+            failures.append("png_sha256_mismatch")
+        diagnostics = {
+            "presentation_ok": res.get("presentation_ok"),
+            "presentation": res.get("presentation"),
+            "readiness_failures": res.get("readiness_failures"),
+            "remediation": (presentation.get("remediation") if isinstance(presentation, Mapping) else None),
+            "failures": failures,
+            "png_sha256": actual_sha,
+            "declared_png_sha256": declared_sha if hash_declared else None,
+            "auto_policy": res.get("auto_policy"),
+        }
         if not ready or not png_path or not Path(png_path).is_file():
+            if not diagnostics["failures"]:
+                diagnostics["failures"] = ["DIAGRAM_READINESS_UNSPECIFIED"]
             return {
                 "ok": False, "ready_for_embed": ready, "reason": "DIAGRAM_NOT_READY",
-                "png_path": png_path, "png_sha256": res.get("png_sha256"),
+                "png_path": png_path, "png_sha256": actual_sha,
                 "engine_version": res.get("engine_version"),
                 "audit": {k: res.get(k) for k in ("real_pass53", "real_full_pass",
                                                   "full_rules_pass", "flowaudit")},
+                "diagnostics": diagnostics, **diagnostics,
             }
         return {
             "ok": True, "ready_for_embed": True, "png_path": png_path,
-            "png_sha256": res.get("png_sha256") or "",
+            "png_sha256": actual_sha,
             "engine_version": res.get("engine_version"),
             "audit": {k: res.get(k) for k in ("real_pass53", "real_full_pass",
                                               "full_rules_pass", "flowaudit")},
+            "diagnostics": diagnostics, **diagnostics,
         }
 
     @staticmethod
@@ -2140,8 +2228,24 @@ class EntryService:
                 extra={"collaboration_stage": "stage1", "stage1_template_preflight": pre_issues,
                        "write_calls": 0, "online_writes": 0, "applied": False,
                        "delivered": False, "stage_state_saved": False})
+        # ---- make the user an editor before any content can be generated ----
+        user_edit_access = self._ensure_staged_user_edit_access(
+            req, adapter, cfg, {"doc": ("docx", doc), "support": ("sheet", support),
+                                "scene": ("sheet", scene)})
+        if not user_edit_access.get("ok"):
+            raise self._stage_error(
+                "collaboration", "STAGE1_USER_EDIT_ACCESS_UNCONFIRMED",
+                "阶段1无法确认已验证用户对新副本具备可编辑权限；已停止，不写入任何流程内容",
+                blocked=True,
+                extra={"collaboration_stage": "stage1", "user_edit_access": user_edit_access,
+                       "write_calls": int(user_edit_access.get("write_calls") or 0),
+                       "online_writes": int(user_edit_access.get("write_calls") or 0),
+                       "stage_writes": int(user_edit_access.get("write_calls") or 0),
+                       "permission_write_calls": int(user_edit_access.get("write_calls") or 0),
+                       "content_write_calls": 0, "applied": False, "delivered": False,
+                       "stage_state_saved": False})
         # ---- apply with best-effort cross-component rollback ----
-        forward_writes = 0
+        forward_writes = int(user_edit_access.get("write_calls") or 0)
         row_align: dict[str, Any] | None = None
         row_align_original = 0
         row_align_original_rows: list[list[str]] = []
@@ -2246,6 +2350,7 @@ class EntryService:
                 "online_writes": total, "applied": False, "delivered": False,
                 "stage_state_saved": False, "rollback": rb,
                 "doc_token": doc, "support_token": support, "scene_token": scene,
+                "user_edit_access": user_edit_access,
             }
             raise EntryError(
                 "collaboration", code, hint, error_code=code,
@@ -2343,7 +2448,8 @@ class EntryService:
                 diagram_embed = _da.embed_image_file(
                     adapter, doc, diagram["png_path"],
                     flow_title=str(getattr(getattr(model, "process", None), "name", "") or ""),
-                    evidence_dir=work_dir / "diagram_embed")
+                    evidence_dir=work_dir / "diagram_embed",
+                    expected_sha256=str(diagram.get("png_sha256") or ""))
             except Exception as exc:  # noqa: BLE001
                 fail("STAGE1_DIAGRAM_EMBED_FAILED",
                      f"阶段1流程图嵌入失败（{type(exc).__name__}）；已尽力回滚",
@@ -2356,6 +2462,15 @@ class EntryService:
                 fail("STAGE1_DIAGRAM_EMBED_VERIFY_FAILED",
                      "阶段1流程图嵌入后回读校验未通过（图/评论保持）；已尽力回滚",
                      diagram_embed=diagram_embed)
+            _expected_png_sha = str(diagram.get("png_sha256") or "").strip().lower()
+            _embed_png_sha = str(((diagram_embed.get("png") or {}).get("sha256")) or "").strip().lower()
+            _download_png_sha = str(((diagram_embed.get("download") or {}).get("sha256")) or "").strip().lower()
+            if (not _expected_png_sha or _embed_png_sha != _expected_png_sha
+                    or _download_png_sha != _expected_png_sha):
+                fail("STAGE1_DIAGRAM_EMBED_HASH_MISMATCH",
+                     "阶段1嵌图证据与已审流程图哈希不一致；已尽力回滚",
+                     expected_png_sha256=_expected_png_sha, embed_png_sha256=_embed_png_sha,
+                     downloaded_png_sha256=_download_png_sha)
             # 6) final independent readback checks
             final_doc = read_doc_document(adapter, doc)
             ver_final = verify_doc_readback(doc_plan, final_doc)
@@ -2461,6 +2576,7 @@ class EntryService:
                 "applied": True, "delivered": False, "no_model_calls": True,
                 "stage_state_saved": False,
                 "doc_token": doc, "support_token": support, "scene_token": scene,
+                "user_edit_access": user_edit_access,
                 "write_calls": forward_writes, "online_writes": forward_writes,
                 "definition": {"ok": True, "write_calls": int(defres.get("write_calls") or 0),
                                "status": defres.get("status"), "verified": definition_final.get("ok")},
@@ -2480,6 +2596,7 @@ class EntryService:
                     if self.diagram_renderer is None else "injected_diagram_renderer",
                     "ready_for_embed": True, "png_sha256": diagram.get("png_sha256"),
                     "engine_version": diagram.get("engine_version"),
+                    "auto_policy": diagram.get("auto_policy"),
                     "roles": diagram_roles, "embed_ok": bool(diagram_embed.get("ok")),
                     "embed_verdict": diagram_embed.get("verdict"),
                     "actions": embed_actions,
@@ -2657,7 +2774,23 @@ class EntryService:
         support_attempted = False
         diagram_embed: dict[str, Any] | None = None
         diagram_attempted = False
-        forward_writes = 0
+        # ---- restore edit access before each later-stage content write ----
+        user_edit_access = self._ensure_staged_user_edit_access(
+            req, adapter, cfg, {"doc": ("docx", doc), "support": ("sheet", support),
+                                "scene": ("sheet", scene)})
+        if not user_edit_access.get("ok"):
+            raise self._stage_error(
+                "collaboration", "STAGE2_USER_EDIT_ACCESS_UNCONFIRMED",
+                "阶段2无法确认已验证用户对新副本具备可编辑权限；已停止，不写入任何流程内容",
+                blocked=True,
+                extra={"collaboration_stage": "stage2", "user_edit_access": user_edit_access,
+                       "write_calls": int(user_edit_access.get("write_calls") or 0),
+                       "online_writes": int(user_edit_access.get("write_calls") or 0),
+                       "stage_writes": int(user_edit_access.get("write_calls") or 0),
+                       "permission_write_calls": int(user_edit_access.get("write_calls") or 0),
+                       "content_write_calls": 0, "applied": False, "delivered": False,
+                       "stage_state_saved": False})
+        forward_writes = int(user_edit_access.get("write_calls") or 0)
 
         def rollback() -> dict[str, Any]:
             rb_actions: list[dict[str, Any]] = []
@@ -2737,6 +2870,7 @@ class EntryService:
                 "stage_state_saved": False, "rollback": rb,
                 "rollback_limitations": list(support_rollback_limitations),
                 "doc_token": doc, "support_token": support, "scene_token": scene,
+                "user_edit_access": user_edit_access,
             }
             raise EntryError(
                 "collaboration", code, hint, error_code=code,
@@ -2843,7 +2977,8 @@ class EntryService:
                 diagram_embed = _da.embed_image_file(
                     adapter, doc, diagram["png_path"],
                     flow_title=str(getattr(getattr(model, "process", None), "name", "") or ""),
-                    evidence_dir=work_dir / "diagram_embed")
+                    evidence_dir=work_dir / "diagram_embed",
+                    expected_sha256=str(diagram.get("png_sha256") or ""))
             except Exception as exc:  # noqa: BLE001
                 fail("STAGE2_DIAGRAM_EMBED_FAILED",
                      f"阶段2流程图更新嵌入失败（{type(exc).__name__}）；已尽力回滚",
@@ -2855,6 +2990,15 @@ class EntryService:
                 fail("STAGE2_DIAGRAM_EMBED_VERIFY_FAILED",
                      "阶段2流程图更新后回读校验未通过；已尽力回滚",
                      diagram_embed=diagram_embed)
+            _expected_png_sha = str(diagram.get("png_sha256") or "").strip().lower()
+            _embed_png_sha = str(((diagram_embed.get("png") or {}).get("sha256")) or "").strip().lower()
+            _download_png_sha = str(((diagram_embed.get("download") or {}).get("sha256")) or "").strip().lower()
+            if (not _expected_png_sha or _embed_png_sha != _expected_png_sha
+                    or _download_png_sha != _expected_png_sha):
+                fail("STAGE2_DIAGRAM_EMBED_HASH_MISMATCH",
+                     "阶段2嵌图证据与已审流程图哈希不一致；已尽力回滚",
+                     expected_png_sha256=_expected_png_sha, embed_png_sha256=_embed_png_sha,
+                     downloaded_png_sha256=_download_png_sha)
             # 6) final independent readback & preservation checks
             final_doc = read_doc_document(adapter, doc)
             ver_final = verify_doc_readback(doc_plan, final_doc)
@@ -2972,6 +3116,7 @@ class EntryService:
                 "applied": True, "delivered": False, "no_model_calls": True,
                 "stage_state_saved": True,
                 "doc_token": doc, "support_token": support, "scene_token": scene,
+                "user_edit_access": user_edit_access,
                 "owner_name": owner_name, "owner_source": owner_source,
                 "write_calls": forward_writes, "online_writes": forward_writes,
                 "doc_tables": {"ok": True, "status": doc_wr.status,
@@ -2998,6 +3143,7 @@ class EntryService:
                     if self.diagram_renderer is None else "injected_diagram_renderer",
                     "ready_for_embed": True, "png_sha256": diagram.get("png_sha256"),
                     "engine_version": diagram.get("engine_version"),
+                    "auto_policy": diagram.get("auto_policy"),
                     "embed_ok": bool(diagram_embed.get("ok")),
                     "embed_verdict": diagram_embed.get("verdict"),
                     "actions": embed_actions,
@@ -3377,10 +3523,13 @@ class EntryService:
         kcps = copy.deepcopy(enriched.get("kcps") or [])
         process_code = str(req.get("process_code") or req.get("workflow_id") or workflow_id or "FLOW")
         derived = _derive_activity_flow_graph(process_code, acts, roles=roles, kcps=kcps)
-        flow_nodes = copy.deepcopy(derived.get("nodes") or [])
-        flow_edges = copy.deepcopy(derived.get("edges") or [])
+        explicit = _activity_flow_graph_from_flowchart(
+            process_code, acts, draft_final.get("flowchart"), roles=roles, kcps=kcps)
+        selected = explicit if explicit is not None else derived
+        flow_nodes = copy.deepcopy(selected.get("nodes") or [])
+        flow_edges = copy.deepcopy(selected.get("edges") or [])
         derived_by_id = {str(n.get("node_id") or n.get("id") or ""): n for n in flow_nodes if isinstance(n, Mapping)}
-        flow_source = "deterministic_activity_order_io_binding"
+        flow_source = str(selected.get("derivation") or "deterministic_activity_order_io_binding")
         update = enriched.get("flowchart_update")
         if isinstance(update, Mapping) and update.get("flow_nodes"):
             updated_nodes: list[dict[str, Any]] = []
@@ -4919,13 +5068,26 @@ class EntryService:
             _diagram_png = str((mandatory_diagram or {}).get("png_path") or "")
         else:
             diagram_embed = {"ok": True, "skipped": True, "reason": "no_diagram_png_requested"}
-            _diagram_png = req.get("diagram_png")
+            _diagram_png = None
+            if req.get("diagram_png"):
+                # Caller-supplied images are never a way to bypass the owned
+                # renderer + presentation gate.  Reject explicitly before any
+                # embed attempt instead of feeding an empty expected hash into
+                # embed_image_file (which would look like an accidental mismatch).
+                diagram_embed = {
+                    "ok": False, "stage": "diagram_embed",
+                    "reason": "CALLER_SUPPLIED_DIAGRAM_NOT_ALLOWED",
+                    "error": "diagram_png is only accepted when supplied by the owned mandatory diagram pipeline",
+                }
+                needs_review.append({"scope": "diagram", "code": "CALLER_SUPPLIED_DIAGRAM_NOT_ALLOWED",
+                                     "message": "调用方自供图被禁止；流程图必须来自正式渲染与呈现门禁"})
         if _diagram_png and dd.ok and verify.get("ok") and doc_presentation.get("ok") and hasattr(getattr(adapter, "client", None), "api_data"):
             from .document_assets import embed_image_file
             try:
                 diagram_embed = embed_image_file(
                     adapter, doc, _diagram_png, flow_title=str(model_summary.get("process_name") or ""),
                     evidence_dir=work_state / "diagram_embed",
+                    expected_sha256=str((mandatory_diagram or {}).get("png_sha256") or ""),
                 )
             except Exception as exc:  # noqa: BLE001
                 diagram_embed = {"ok": False, "stage": "diagram_embed", "reason": type(exc).__name__, "error": str(exc)[:240]}
@@ -5143,18 +5305,18 @@ class EntryService:
             if not doc_qa.get("ok"):
                 out["needs_review"].append({
                     "scope": "doc_quality_evaluation", "code": "DOC_QA_COMMENT_NOT_OK",
-                    "message": "飞书文档质检评价未成功写入右侧评论或未通过回读",
+                    "message": "在线文档质检评价未成功写入右侧评论或未通过回读",
                     "detail": doc_qa.get("error") or doc_qa.get("reason")})
                 out["ok"] = False
                 out["status"] = "partial"
                 out["applied"] = False
                 out["reason"] = "APPLY_INCOMPLETE_OR_READBACK_MISMATCH"
                 out["error_code"] = "APPLY_INCOMPLETE_OR_READBACK_MISMATCH"
-                out["hint"] = "飞书文档质检评价未成功写入或回读未通过；查看 doc_qa_evaluation"
+                out["hint"] = "在线文档质检评价未成功写入或回读未通过；查看 doc_qa_evaluation"
                 static_full = build_static_evaluation(
                     stage=3, active_violations=[], deferred_count=0,
                     final_quality_pass=False,
-                    error="飞书文档质检评价未成功写入或回读未通过")
+                    error="在线文档质检评价未成功写入或回读未通过")
                 out.update(static_full)
                 out["qc_evaluation"].update({
                     "status": "apply_incomplete_needs_review",
@@ -5954,6 +6116,14 @@ class EntryService:
                 },
                 "confirmation_bound": True,
             }
+        release_binding: dict[str, Any] = {
+            "schema": _runtime_provenance.SCHEMA, "verified": False,
+            "reason": "runtime_release_binding_unavailable",
+        }
+        try:
+            release_binding = _runtime_provenance.installed_release_binding()
+        except _runtime_provenance.RuntimeProvenanceError as exc:
+            release_binding["reason"] = str(exc)
         record = {
             "schema": "flow.expert.finalize-audit/1.0",
             "job_id": job_id, "intent": "finalize",
@@ -5972,6 +6142,7 @@ class EntryService:
             "kb_record_id": result.get("kb_record_id"),
             "kb_path": result.get("kb_path"),
             "active_comments_after": result.get("active_comments_after"),
+            "release_binding": release_binding,
             "note": "真实封板：人工确认闸通过后执行 resolve active→0、FinalSnapshot 冻结、知识库从快照入库并回读校验；freeze 标记拦截普通刷新。",
         }
         if staged_record is not None:

@@ -372,6 +372,8 @@ class FlowSpecCompiler:
         hex_label_mode: str = "condition",
         jump_mode: str = "faithful",
         hex_target_policy: str = "allow_shared",
+        activity_label_policy: str = "with_code",
+        min_layer_hints: dict[str, int] | None = None,
     ) -> None:
         if wording_mode not in ("chart_terms", "preserve"):
             raise ValueError("wording_mode must be chart_terms|preserve")
@@ -383,11 +385,20 @@ class FlowSpecCompiler:
             raise ValueError("jump_mode must be faithful|bijection_capped")
         if hex_target_policy not in ("allow_shared", "one_per_target"):
             raise ValueError("hex_target_policy must be allow_shared|one_per_target")
+        if activity_label_policy not in ("with_code", "name_only"):
+            raise ValueError("activity_label_policy must be with_code|name_only")
+        hints: dict[str, int] = {}
+        for nid, layer in dict(min_layer_hints or {}).items():
+            if isinstance(layer, bool) or not isinstance(layer, int) or layer < 0:
+                raise ValueError("min_layer hint for %r must be a non-negative integer" % (nid,))
+            hints[str(nid)] = layer
         self.wording_mode = wording_mode
         self.condition_mode = condition_mode
         self.hex_label_mode = hex_label_mode
         self.jump_mode = jump_mode
         self.hex_target_policy = hex_target_policy
+        self.activity_label_policy = activity_label_policy
+        self.min_layer_hints = hints
 
     # ---------------------------------------------------------------- wording
     def _render_wording(self, text: str, rewrites: list[dict[str, str]]) -> str:
@@ -546,7 +557,9 @@ class FlowSpecCompiler:
             rewrites_local: list[dict[str, str]] = []
             if eng_type == "act":
                 code = raw_id
-                label = "%s %s" % (code, self._render_wording(n.get("name", ""), rewrites))
+                rendered_name = self._render_wording(n.get("name", ""), rewrites)
+                label = (rendered_name if self.activity_label_policy == "name_only"
+                         else "%s %s" % (code, rendered_name))
                 spec_id = raw_id
                 node = {"id": spec_id, "type": "act", "lane": lane_of[raw_id], "label": label}
                 kcp_refs = n.get("kcp")
@@ -577,8 +590,13 @@ class FlowSpecCompiler:
                     # pelint-flow A51 links a downstream hex to a term label
                     # "结束（scene）"; normalize the common "流程结束（scene）" form.
                     m = re.match(r"^(?:流程)?结束[（(](.+)[）)]$", label)
-                    if m:
-                        label = "结束（%s）" % m.group(1)
+                    inner = (m.group(1).strip() if m else label.strip())
+                    if inner in ("结束", "流程", "流程结束", "结束节点", "流程结束节点"):
+                        # A generic terminal has no scene qualifier.  Wrapping it
+                        # as 结束（结束） is redundant and hurts diagram readability.
+                        label = "结束"
+                    elif m:
+                        label = "结束（%s）" % inner
                     elif not label.startswith("开始"):
                         label = "结束（%s）" % (label or spec_id)
                 node = {"id": spec_id, "type": "term", "lane": lane_of[raw_id], "label": label}
@@ -651,9 +669,15 @@ class FlowSpecCompiler:
         end_scenes = []
         for sn in spec_nodes:
             if sn.get("type") == "term":
-                mm = re.match(r"^结束[（(](.+)[）)]$", str(sn.get("label", "")))
+                term_label = str(sn.get("label", ""))
+                mm = re.match(r"^结束[（(](.+)[）)]$", term_label)
                 if mm:
                     end_scenes.append(mm.group(1))
+                elif term_label == "结束":
+                    # A generic terminal is rendered as a bare "结束"; its
+                    # implicit scene shares that name. Keep it eligible as the
+                    # A51 left-alignment anchor for a downstream interface.
+                    end_scenes.append("结束")
         downstream_scene = end_scenes[0] if len(end_scenes) == 1 else (end_scenes[0] if end_scenes else None)
 
         for e in sem.edges:
@@ -832,6 +856,17 @@ class FlowSpecCompiler:
                 n["slot"] = len([x for x in spec_nodes[:idx]
                                  if x.get("type") == "ext" and x.get("band") == n.get("band")])
 
+        # --- opt-in layout hints (only raise a node's layer; never shrink) -----
+        applied_hints: list[dict[str, Any]] = []
+        if self.min_layer_hints:
+            by_id = {n.get("id"): n for n in spec_nodes}
+            for nid, layer in self.min_layer_hints.items():
+                node = by_id.get(nid)
+                if node is None:
+                    raise ValueError("min_layer hint references unknown spec node %r" % (nid,))
+                node["min_layer"] = max(int(node.get("min_layer", 0) or 0), layer)
+                applied_hints.append({"node": nid, "min_layer": node["min_layer"]})
+
         spec = {
             "l4": sem.name,
             "meta": {
@@ -847,6 +882,10 @@ class FlowSpecCompiler:
                     "hex_label_mode": self.hex_label_mode,
                     "jump_mode": self.jump_mode,
                     "hex_target_policy": self.hex_target_policy,
+                    **({"activity_label_policy": self.activity_label_policy}
+                       if self.activity_label_policy != "with_code" else {}),
+                    **({"min_layer_hints": dict(self.min_layer_hints)}
+                       if self.min_layer_hints else {}),
                 },
             },
             "lanes": lanes,
@@ -880,6 +919,8 @@ class FlowSpecCompiler:
             "warnings": warnings,
             "faithful": self.jump_mode == "faithful" and self.hex_target_policy == "allow_shared",
         }
+        if applied_hints:
+            manifest["layout_hints"] = applied_hints
         return CompileResult(spec=spec, manifest=manifest)
 
 

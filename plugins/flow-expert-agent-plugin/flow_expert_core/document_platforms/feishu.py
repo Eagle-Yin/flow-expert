@@ -218,6 +218,66 @@ class FeishuDocumentPlatform:
             return next(iter(humans)), "sole_human_verified_in_bot_chat"
         return "", "human_identity_unresolved"
 
+    def ensure_document_edit_access(self, adapter: Any, resource_type: str, token: str,
+                                    user_open_id: str) -> dict[str, Any]:
+        """Give the verified human read-write access and verify it by readback.
+
+        This is deliberately separate from ownership transfer: a generated
+        document must be editable from its first write, long before finalize.
+        An existing viewer is upgraded; a missing collaborator is added.
+        """
+        open_id = str(user_open_id or "").strip()
+        if not open_id:
+            return {"ok": False, "reason": "USER_AUTHORIZATION_REQUIRED",
+                    "readback_verified": False, "write_calls": 0}
+        # The delivery contract is full_access: edit alone is insufficient and
+        # is upgraded just like view. Owner itself already has full control.
+        editable = {"full_access"}
+        owner = adapter.doc_owner_status(token, open_id, resource_type=resource_type)
+        if owner.get("verified") and owner.get("owner_matches"):
+            return {"ok": True, "already_user_owned": True, "already_editable": True,
+                    "member_added": False, "member_updated": False, "write_calls": 0,
+                    "readback_verified": True, "effective_perm": "owner",
+                    "target_sha256": _digest(open_id)}
+
+        def _member() -> tuple[bool, str, str]:
+            members = adapter.doc_permission_members(token, resource_type=resource_type)
+            for m in members:
+                if str(m.get("member_type") or "openid") == "openid" and str(m.get("member_id") or "") == open_id:
+                    return True, str(m.get("perm") or ""), str(m.get("perm_type") or "")
+            return False, "", ""
+
+        present, perm_before, perm_type = _member()
+        added = updated = False
+        if present and perm_before in editable:
+            return {"ok": True, "already_user_owned": False, "already_editable": True,
+                    "member_added": False, "member_updated": False, "write_calls": 0,
+                    "readback_verified": True, "effective_perm": perm_before,
+                    "perm_type": perm_type, "target_sha256": _digest(open_id)}
+        if present:
+            updater = getattr(adapter, "update_doc_permission_member", None)
+            if not callable(updater):
+                return {"ok": False, "reason": "EDIT_PERMISSION_UPGRADE_UNSUPPORTED",
+                        "member_present": True, "previous_perm": perm_before,
+                        "readback_verified": False, "write_calls": 0,
+                        "target_sha256": _digest(open_id)}
+            update_kwargs: dict[str, Any] = {"resource_type": resource_type, "perm": "full_access"}
+            if perm_type in ("container", "single_page"):
+                update_kwargs["perm_type"] = perm_type
+            updater(token, open_id, **update_kwargs)
+            updated = True
+        else:
+            adapter.add_doc_permission_member(token, open_id, resource_type=resource_type, perm="full_access")
+            added = True
+        present_after, perm_after, perm_type_after = _member()
+        ok = bool(present_after and perm_after in editable)
+        return {"ok": ok, "already_user_owned": False, "already_editable": False,
+                "member_added": added, "member_updated": updated,
+                "write_calls": int(added or updated), "readback_verified": present_after,
+                "effective_perm": perm_after or None, "perm_type": perm_type_after or None,
+                "reason": None if ok else "EDIT_ACCESS_READBACK_FAILED",
+                "target_sha256": _digest(open_id)}
+
     def ensure_document_owner(self, adapter: Any, resource_type: str, token: str,
                               user_open_id: str) -> dict[str, Any]:
         """Ensure the OAuth-authenticated human owns this resource and read back."""

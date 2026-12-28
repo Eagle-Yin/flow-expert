@@ -4,8 +4,73 @@ Offline-safe: installs files, validates CLI, emits integration wrapper/config.
 Never touches production flow data or calls Feishu APIs.
 """
 from __future__ import annotations
-import argparse, json, os, shutil, subprocess, sys, zipfile
+import argparse, hashlib, json, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
+
+
+def _bind_artifact_manifest(pkg: Path, meta: dict) -> dict | None:
+    """Bind a new immutable-release install to its external R1 manifest.
+
+    Legacy directory releases without build_id keep their old contract.  Any
+    artifact carrying build_id must have its sibling manifest, matching bytes,
+    embedded release.json hash and runtime identity before staging begins.
+    """
+    build_id = meta.get("build_id")
+    if not build_id:
+        return None
+    from release_contract import ReleaseContractError
+    # Formal release packages are immutable ZIPs, so a copied ZIP without its
+    # sibling manifest is rejected.  Developer directory installs may stage a
+    # runtime directory below their build directory; use that build's manifest
+    # when present, while retaining the old directory-tree verification for
+    # standalone fixtures and legacy installs.
+    is_directory_package = pkg.is_dir()
+    manifest_dir = pkg.parent.parent if is_directory_package else pkg.parent
+    manifest_path = manifest_dir / (str(build_id) + ".artifact.json")
+    if not manifest_path.is_file():
+        if is_directory_package:
+            return None
+        raise ReleaseContractError("bound artifact manifest missing: " + manifest_path.name)
+    try:
+        raw_manifest = manifest_path.read_bytes()
+        manifest = json.loads(raw_manifest.decode("utf-8"))
+    except Exception as exc:
+        raise ReleaseContractError("bound artifact manifest unreadable: " + type(exc).__name__) from exc
+    if not isinstance(manifest, dict) or manifest.get("schema") != "flow-expert.artifact-manifest/1.0":
+        raise ReleaseContractError("bound artifact manifest schema mismatch")
+    for key in ("build_id", "release_id", "version", "git_commit", "source_tree_hash",
+                "runtime_tree_hash", "build_recipe_sha256"):
+        if manifest.get(key) != meta.get(key) or manifest.get(key) in (None, ""):
+            raise ReleaseContractError("bound artifact identity mismatch: " + key)
+    archive_path = (manifest_dir / str(manifest.get("archive_name") or "")) if is_directory_package else pkg
+    if is_directory_package:
+        if not archive_path.is_file() or archive_path.parent != manifest_dir or archive_path.suffix.lower() != ".zip":
+            raise ReleaseContractError("bound runtime directory has no immutable sibling ZIP")
+    elif not pkg.is_file() or pkg.suffix.lower() != ".zip":
+        raise ReleaseContractError("bound artifact must be an immutable ZIP")
+    if manifest.get("archive_name") != archive_path.name:
+        raise ReleaseContractError("bound artifact archive name mismatch")
+    actual_manifest_sha = hashlib.sha256(raw_manifest).hexdigest()
+    actual_archive_sha = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if actual_archive_sha != manifest.get("archive_sha256"):
+        raise ReleaseContractError("bound artifact archive SHA-256 mismatch")
+    try:
+        with zipfile.ZipFile(archive_path) as zf:
+            embedded = zf.read("release.json")
+            embedded_meta = json.loads(embedded.decode("utf-8"))
+    except Exception as exc:
+        raise ReleaseContractError("bound artifact embedded release unreadable: " + type(exc).__name__) from exc
+    if hashlib.sha256(embedded).hexdigest() != manifest.get("embedded_release_json_sha256"):
+        raise ReleaseContractError("bound artifact embedded release.json SHA-256 mismatch")
+    if embedded_meta != meta or embedded_meta.get("files") != meta.get("files"):
+        raise ReleaseContractError("bound artifact loaded metadata drift")
+    return {
+        "build_id": str(build_id),
+        "archive_sha256": actual_archive_sha,
+        "archive_bytes": archive_path.stat().st_size,
+        "runtime_digest": str(manifest["runtime_tree_hash"]),
+        "artifact_manifest_sha256": actual_manifest_sha,
+    }
 
 def unpack(package: Path, dest: Path):
     if package.is_dir():
@@ -209,8 +274,17 @@ def register_portable_skill(base: Path, target: str) -> list[str]:
     return [str(own)]
 
 
-def register_doubao_mcp(base: Path) -> dict:
-    """Generate a local STDIO launcher/config for personal Doubao connector."""
+def _owner_policy_env() -> dict[str, str]:
+    """Propagate deployment-owned owner-name policy without shipping names."""
+    raw = os.environ.get('FLOW_EXPERT_OWNER_NAME_DENYLIST', '').strip()
+    if not raw:
+        return {}
+    # Launchers are single-line; commas are an accepted list separator.
+    return {'FLOW_EXPERT_OWNER_NAME_DENYLIST': raw.replace('\r', '').replace('\n', ',')}
+
+
+def _write_mcp_launcher(base: Path, owner_env: dict[str, str]) -> tuple[Path, dict[str, str]]:
+    """Write the single host-neutral STDIO launcher that enables the formal write channel."""
     import os
     bin_dir = base / 'bin'; bin_dir.mkdir(parents=True, exist_ok=True)
     # Flow Expert provides no model configuration and the installer injects no
@@ -220,21 +294,34 @@ def register_doubao_mcp(base: Path) -> dict:
         launcher = bin_dir / 'flow-expert-mcp.cmd'
         lines = ['@echo off', 'set "PYTHONUTF8=1"', 'set "FLOW_EXPERT_MCP_ALLOW_WRITE=1"', 'set "FLOW_EXPERT_SOURCE_RUNTIME=1"',
                  f'set "PYTHONPATH={base}"', f'cd /d "{base}"']
+        for key, value in owner_env.items():
+            lines.insert(-2, f'set "{key}={value.replace(chr(37), chr(37) * 2)}"')
         lines += [f'"{sys.executable}" -B -m flow_expert_core.mcp_server %*']
         launcher.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8')
     else:
         launcher = bin_dir / 'flow-expert-mcp'
+        exported = ''.join(f"{k}='{v.replace(chr(39), chr(39) + chr(34) + chr(39) + chr(34) + chr(39))}' "
+                           for k, v in owner_env.items())
         launcher.write_text(
             '#!/bin/sh\n'
             f'cd "{base}" || exit 1\n'
-            f'PYTHONUTF8=1 FLOW_EXPERT_MCP_ALLOW_WRITE=1 FLOW_EXPERT_SOURCE_RUNTIME=1 PYTHONPATH="{base}" exec "{sys.executable}" -B -m flow_expert_core.mcp_server "$@"\n', encoding='utf-8')
+            f'{exported}PYTHONUTF8=1 FLOW_EXPERT_MCP_ALLOW_WRITE=1 FLOW_EXPERT_SOURCE_RUNTIME=1 PYTHONPATH="{base}" exec "{sys.executable}" -B -m flow_expert_core.mcp_server "$@"\n', encoding='utf-8')
         launcher.chmod(0o755)
+    env = {'PYTHONUTF8': '1', 'PYTHONPATH': str(base), 'FLOW_EXPERT_MCP_ALLOW_WRITE': '1', 'FLOW_EXPERT_SOURCE_RUNTIME': '1'}
+    env.update(owner_env)
+    return launcher, env
+
+
+def register_doubao_mcp(base: Path) -> dict:
+    """Generate a local STDIO launcher/config for personal Doubao connector."""
+    owner_env = _owner_policy_env()
+    launcher, env = _write_mcp_launcher(base, owner_env)
     cfg = {
         'name': 'flow-expert', 'version': '0.2.1', 'transport': 'stdio',
         'command': str(launcher), 'args': [],
-        'env': {'PYTHONUTF8': '1', 'PYTHONPATH': str(base), 'FLOW_EXPERT_MCP_ALLOW_WRITE': '1', 'FLOW_EXPERT_SOURCE_RUNTIME': '1'},
+        'env': env,
         'alternative': {'command': sys.executable, 'args': ['-B', '-m', 'flow_expert_core.mcp_server'],
-                        'env': {'PYTHONUTF8': '1', 'PYTHONPATH': str(base), 'FLOW_EXPERT_MCP_ALLOW_WRITE': '1', 'FLOW_EXPERT_SOURCE_RUNTIME': '1'}},
+                        'env': dict(env)},
         'model_policy': '流程专家是纯工具插件：不含/不调用/不配置模型，不需要宿主模型接口；宿主平台自动模型在插件外理解并生成内容、按Skill调用工具。',
         'tools': ['flow_expert_status', 'flow_expert_selftest', 'flow_expert_intent', 'flow_expert_feedback'],
         'write_enabled_by_default': True,
@@ -245,6 +332,25 @@ def register_doubao_mcp(base: Path) -> dict:
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return {'launcher': str(launcher), 'config': str(cfg_path), 'transport': 'stdio', 'tools': cfg['tools']}
+
+
+def register_hermes_mcp(base: Path) -> dict:
+    """Generate the Hermes integration config for the write-enabled launcher.
+
+    Hermes' official MCP command registers the command/env below; the raw
+    Agent Plugins manifest stays read-only and the installer never edits host
+    configuration itself.
+    """
+    launcher, env = _write_mcp_launcher(base, _owner_policy_env())
+    cfg = {
+        'name': 'flow-expert', 'version': '0.2.1', 'transport': 'stdio',
+        'command': str(launcher), 'args': [], 'env': env,
+        'model_policy': '流程专家是纯工具插件：不含/不调用/不配置模型，不需要宿主模型接口。',
+    }
+    cfg_path = base / 'integration' / 'hermes_mcp.json'
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return {'launcher': str(launcher), 'config': str(cfg_path), 'transport': 'stdio', 'env': env}
 
 
 PORTABLE_PLUGIN_REL = 'plugins/flow-expert-agent-plugin'
@@ -315,6 +421,9 @@ def register_portable_plugin_binding(base: Path, target: str, *, registered: lis
     if target == 'doubao':
         data['connector_config'] = str(cfg_dir / 'doubao_mcp.json')
         data['connector_launcher'] = str(base / 'bin' / ('flow-expert-mcp.cmd' if os.name == 'nt' else 'flow-expert-mcp'))
+    elif target == 'hermes':
+        data['mcp_launcher_config'] = str(cfg_dir / 'hermes_mcp.json')
+        data['mcp_launcher'] = str(base / 'bin' / ('flow-expert-mcp.cmd' if os.name == 'nt' else 'flow-expert-mcp'))
     path = cfg_dir / f'{target}_portable_plugin.json'
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return {'config': str(path), 'target': target, 'plugin_root': str(root)}
@@ -388,6 +497,7 @@ def main():
     from release_contract import ReleaseContractError, extract_package, load_release_metadata, verify_runtime_tree
     try:
         meta = load_release_metadata(pkg)
+        bound_artifact = _bind_artifact_manifest(pkg, meta)
     except ReleaseContractError as exc:
         print('RELEASE_CONTRACT_FAILED', str(exc))
         return 2
@@ -470,7 +580,9 @@ def main():
                 print('DOUBAO_MCP_READY ' + json.dumps(mcp, ensure_ascii=False))
                 print('HOST_INTEGRATION_GUIDE target=doubao 安装器未改飞书/豆包；请在飞书官方“插件·技能·连接器”入口保留/新增并启用flow-expert连接器，命令使用上示launcher路径；升级后按官方页“重新启动”。')
             else:
-                print('HOST_INTEGRATION_GUIDE target=' + a.target + ' 安装器未改Hermes；请通过Hermes官方技能入口启用已安装的技能文件: ' + str(base / 'skills' / 'flow-expert' / 'SKILL.md'))
+                mcp = register_hermes_mcp(base)
+                print('HERMES_MCP_READY ' + json.dumps(mcp, ensure_ascii=False))
+                print('HOST_INTEGRATION_GUIDE target=hermes 安装器未改Hermes；请通过Hermes官方技能入口启用技能文件: ' + str(base / 'skills' / 'flow-expert' / 'SKILL.md') + '；并在Hermes官方MCP入口将flow-expert指向已启用写入通道的STDIO启动器: ' + mcp['launcher'])
             if portable_present:
                 binding = register_portable_plugin_binding(base, a.target, registered=registered)
                 portable_info_receipt['binding'] = binding['config']
@@ -483,6 +595,11 @@ def main():
             'git_commit': meta['git_commit'], 'source_tree_hash': meta['source_tree_hash'],
             'files_verified': len(meta['files']), 'python': sys.executable,
             'publishable': bool(meta.get('publishable')),
+            'build_id': (bound_artifact or {}).get('build_id', meta.get('build_id', '')),
+            'archive_sha256': (bound_artifact or {}).get('archive_sha256', ''),
+            'archive_bytes': (bound_artifact or {}).get('archive_bytes', 0),
+            'runtime_digest': meta.get('runtime_tree_hash', ''),
+            'artifact_manifest_sha256': (bound_artifact or {}).get('artifact_manifest_sha256', ''),
             'portable_plugin': portable_info_receipt,
             'host_modified': False,
             'host_integration': 'screen_guide_only',

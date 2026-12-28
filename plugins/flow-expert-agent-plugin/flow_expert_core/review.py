@@ -16,9 +16,13 @@ and has no model-review port.  It provides:
 """
 from __future__ import annotations
 
+import json
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field as dc_field, replace
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from .model import FlowModel, canonical_json, sha256_hex
@@ -31,6 +35,33 @@ from .quality_standard import (
 from .rules import GuardReport, Violation
 
 RATING_ENUM: tuple[str, ...] = ("高", "中", "低")
+_CONFIRMATION_GUARD_POLICY = Path(__file__).resolve().with_name("policies") / "confirmation_identity.json"
+
+
+@lru_cache(maxsize=1)
+def _confirmation_model_families() -> frozenset[str]:
+    """Load the provider-neutral family-name lexicon from external policy data.
+
+    Missing or malformed policy data fails closed: finalization cannot accept a
+    confirmation when the guard's vocabulary is unavailable.
+    """
+    try:
+        data = json.loads(_CONFIRMATION_GUARD_POLICY.read_text(encoding="utf-8"))
+        if data.get("schema") != "flow-expert.confirmation-identity-guard/1.0":
+            raise ValueError("unexpected schema")
+        families = data.get("model_family_tokens")
+        if not isinstance(families, list) or not families:
+            raise ValueError("model_family_tokens must be a non-empty list")
+        cleaned = frozenset(
+            unicodedata.normalize("NFKC", str(token)).casefold().strip()
+            for token in families
+            if isinstance(token, str) and token.strip()
+        )
+        if not cleaned or not all(re.fullmatch(r"[a-z]+", token) for token in cleaned):
+            raise ValueError("model_family_tokens must contain plain ASCII family names")
+        return cleaned
+    except Exception as exc:
+        raise ReviewPlanError("confirmation_identity_guard_unavailable") from exc
 
 
 class ReviewError(ValueError):
@@ -521,7 +552,7 @@ def associate_rule_findings(
 # 3. LLM candidate layer + ReviewService
 # ===========================================================================
 
-# R-CONTENT-003 (ISS-028 / FS-041 / DSH-037): 7.2「制度支撑」子节固定留空，
+# R-CONTENT-003 (ISS-028 / FS-041): 7.2「制度支撑」子节固定留空，
 # 不校验、不提示、不索要、不编造、不进待澄清/advisory。这里做三层防护：
 # 1) 送模型的章节文本先剥离 7.2 子节；2) prompt 明示范围约束；3) 模型输出
 # 再经确定性过滤器去掉涉及 7.2/制度支撑的短句（仅剩此类内容时给规则化兜底）。
@@ -1235,8 +1266,14 @@ def _normalize_confirmation(confirmation: Any) -> tuple[dict[str, Any] | None, l
 
     role_raw = str(data.get("role") or "").strip()
     by = str(data.get("confirmed_by") or data.get("by") or "").strip()
-    actor_type = str(data.get("actor_type") or data.get("declared_by") or data.get("source") or "").strip().lower()
-    role_l = role_raw.lower()
+    # Match the same width/case normalization used by the owner-name guard.
+    # Keep the original human display name for evidence, but never inspect
+    # the raw spelling when deciding whether the actor is an AI identity.
+    role_guard = unicodedata.normalize("NFKC", role_raw).strip()
+    by_guard = unicodedata.normalize("NFKC", by).strip()
+    actor_raw = str(data.get("actor_type") or data.get("declared_by") or data.get("source") or "").strip()
+    actor_type = unicodedata.normalize("NFKC", actor_raw).strip().casefold()
+    role_l = role_guard.casefold()
     role_map = {
         "user": "user", "用户": "user",
         "business_owner": "business_owner", "business owner": "business_owner",
@@ -1247,9 +1284,66 @@ def _normalize_confirmation(confirmation: Any) -> tuple[dict[str, Any] | None, l
         "智能体", "大模型", "助手", "人工智能", "机器人", "流程专家", "自动确认",
     }
     ai_name_re = re.compile(
-        r"(?i)(?<![a-z])(?:ai|assistant|agent|bot|model|llm|gpt|deepseek|qwen|claude|chatgpt)(?![a-z])"
+        r"(?i)(?<![a-z])(?:ai|assistant|agent|bot|model|llm)(?![a-z])"
         r"|智能体|大模型|助手|机器人|人工智能|流程专家|自动确认"
     )
+
+    def _looks_like_versioned_model_id(value: str) -> bool:
+        """Recognize model-family and versioned model identifiers.
+
+        A bare model-family word is sufficient; its lexicon is external policy
+        data, not a platform dependency or model configuration.  No endpoint,
+        credential or model API is read.  Confirmation is a red line: ambiguous
+        handles fail closed rather than risk accepting an AI identity.
+
+        Human handles normally have no version/size tokens; four-digit groups
+        (for example ``alice-2024``) are treated as names, not model versions.
+        A lone short-v version suffix (``wang-v2``, ``alicev2``, ``李四v2``)
+        does not indicate a model.  An otherwise unknown unseparated English
+        handle ending in a non-v number (``user123``, ``Alice88``) remains
+        fail-closed because it is ambiguous; use a name with ``-`` or a
+        Chinese name when that is not desired.
+        """
+        normalized = unicodedata.normalize("NFKC", value or "")
+        model_families = _confirmation_model_families()
+        for token in re.findall(r"[A-Za-z0-9_.:/-]+", normalized):
+            parts = [p for p in re.split(r"[-_./:]", token) if p]
+            if not re.search(r"[A-Za-z]", token):
+                continue
+            if any(re.fullmatch(r"\d{4,}", p) for p in parts):
+                continue
+            lowered = [p.casefold() for p in parts]
+            first_family = re.sub(r"v?\d.*$", "", lowered[0])
+            if first_family in model_families:
+                return True
+            if re.fullmatch(r"v\d{1,2}", lowered[0]):
+                continue
+            if len(parts) == 1:
+                if re.search(r"[a-z]+v\d{1,2}$", lowered[0]):
+                    continue
+                # No delimiter: a single alphanumeric token is a model/version
+                # candidate (other than the documented vN handle suffix) unless
+                # its only digits are a year-like 4+ group.
+                digits = re.findall(r"\d+", token)
+                if digits and any(len(group) <= 3 for group in digits):
+                    return True
+                continue
+            digit_groups = re.findall(r"\d+", token)
+            # A mixed letter+digit version segment (``4o``, ``v4``, ``35b``)
+            # distinguishes a versioned identifier from plain names/numbers.
+            # A lone ``vN`` suffix is an ordinary human handle pattern and is
+            # not enough on its own (see wang-v2 below).
+            has_size_or_mix = any(
+                re.search(r"[A-Za-z]", p)
+                and re.search(r"\d", p)
+                and len(re.findall(r"\d", p)) <= 3
+                and not re.fullmatch(r"v\d+", p.casefold())
+                for p in parts
+            )
+            if len(digit_groups) >= 2 or (digit_groups and has_size_or_mix):
+                return True
+        return False
+
     ai_actor = actor_type in {
         "ai", "assistant", "agent", "model", "llm", "bot", "system",
         "智能体", "流程专家", "自动确认", "auto",
@@ -1257,10 +1351,12 @@ def _normalize_confirmation(confirmation: Any) -> tuple[dict[str, Any] | None, l
     ai_declared = (
         ai_actor
         or role_l in ai_roles
-        or bool(ai_name_re.search(role_raw))
-        or bool(by and ai_name_re.search(by))
+        or bool(ai_name_re.search(role_guard))
+        or bool(by_guard and ai_name_re.search(by_guard))
+        or _looks_like_versioned_model_id(role_raw)
+        or bool(by and _looks_like_versioned_model_id(by))
     )
-    canonical_role = role_map.get(role_l) or role_map.get(role_raw.lower())
+    canonical_role = role_map.get(role_l)
     blockers: list[str] = []
     if ai_declared:
         blockers.append("ai_cannot_finalize")

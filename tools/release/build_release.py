@@ -9,10 +9,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import platform
 import shutil
 import subprocess
 import sys
 import zipfile
+import zlib
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +30,16 @@ from deploy.release_contract import (
     verify_portable_plugin,
     verify_runtime_tree,
 )
+from tools.release.release_inheritance import (
+    InheritanceError,
+    check_inheritance,
+    load_manifest as _load_inheritance_manifest,
+    materialize_staging as _materialize_inheritance_staging,
+)
 
 DEFAULT_VERSION = "0.2.1"
+ARTIFACT_MANIFEST_SCHEMA = "flow-expert.artifact-manifest/1.0"
+ZIP_WRITE_SCHEME = "flow-expert-deterministic-zip/1"
 RUNTIME_DIRS = (
     "flow_expert_core",
     "vendor/pelint-flow",
@@ -157,8 +168,10 @@ def _git(repo: Path, *args: str) -> str:
 
 def source_identity(repo: Path) -> tuple[str, bool]:
     head = _git(repo, "rev-parse", "HEAD")
-    # Only runtime inputs decide whether a release is reproducible from HEAD.
-    status = _git(repo, "status", "--porcelain", "--", *RUNTIME_DIRS, *RUNTIME_FILES, PORTABLE_PLUGIN_ROOT)
+    # A publishable artifact must be reproducible from a clean commit: source
+    # inputs AND the build/ownership recipe are part of its identity.  A local
+    # --allow-dirty experiment may still build, but is never publishable.
+    status = _git(repo, "status", "--porcelain")
     return head, not bool(status.strip())
 
 
@@ -175,12 +188,49 @@ def _write_deterministic_zip(root: Path, archive: Path) -> None:
             z.writestr(zi, p.read_bytes(), compresslevel=9)
 
 
+def build_toolchain() -> dict[str, str]:
+    """Identity of deterministic build semantics, recorded outside the ZIP."""
+    return {
+        "python": platform.python_version(),
+        "zlib": str(zlib.ZLIB_VERSION),
+        "zip_write_scheme": ZIP_WRITE_SCHEME,
+    }
+
+
+def build_recipe_sha256(repo: Path) -> str:
+    """Hash builder + ownership manifest + toolchain so recipe changes make a new identity."""
+    here = Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    for label, path in (
+        ("tools/release/build_release.py", Path(__file__).resolve()),
+        ("tools/release/release_inheritance.py", here / "release_inheritance.py"),
+        ("tools/release/embedded_inheritance.json", repo / "tools/release/embedded_inheritance.json"),
+    ):
+        digest.update(label.encode("utf-8") + b"\0")
+        if path.is_file():
+            digest.update(_sha256_bytes(path.read_bytes()).encode("ascii"))
+        else:
+            digest.update(b"<absent>")
+        digest.update(b"\n")
+    digest.update(json.dumps(build_toolchain(), sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    return digest.hexdigest()
+
+
 def build_release(repo: Path, out_root: Path, *, version: str = DEFAULT_VERSION, allow_dirty: bool = False) -> dict[str, Any]:
     repo = repo.resolve()
     out_root = out_root.resolve()
     head, clean = source_identity(repo)
     if not clean and not allow_dirty:
         raise ReleaseBuildError("runtime inputs differ from git HEAD; commit or pass --allow-dirty for a non-publishable local build")
+    # R0: never consume a shipped mirror unless it was generated from the one
+    # canonical source and every mirror destination is registered.
+    try:
+        inventory = [p.relative_to(repo).as_posix() for p in _runtime_source_paths(repo)]
+        inheritance_issues = check_inheritance(repo, inventory)
+    except (InheritanceError, ValueError) as exc:
+        inheritance_issues = [str(exc)]
+    if inheritance_issues:
+        raise ReleaseBuildError("embedded inheritance verification failed: " + "; ".join(inheritance_issues[:12]))
     portable_root = repo / PORTABLE_PLUGIN_ROOT
     portable_info: dict[str, Any] | None = None
     if portable_root.is_dir():
@@ -190,16 +240,33 @@ def build_release(repo: Path, out_root: Path, *, version: str = DEFAULT_VERSION,
         portable_info = portable_plugin_manifest(portable_root)
     manifest, tree_hash = collect_runtime_manifest(repo)
     release_id = f"flow-expert-{version}-{head[:12]}" + ("" if clean else "-dirty")
-    release_dir = out_root / release_id
+    recipe_sha = build_recipe_sha256(repo)
+    # build_id binds source content + deterministic build recipe.  release_id is
+    # kept as the human/version label; two different recipes over the same
+    # commit are deliberately different immutable artifacts.
+    identity = hashlib.sha256(f"{release_id}\0{tree_hash}\0{recipe_sha}".encode("utf-8")).hexdigest()
+    build_id = f"{release_id}-b{identity[:12]}"
+    release_dir = out_root / build_id
     runtime_dir = release_dir / "runtime"
+    archive = out_root / f"{build_id}.zip"
+    artifact_manifest_path = out_root / f"{build_id}.artifact.json"
     if release_dir.exists():
-        shutil.rmtree(release_dir)
+        raise ReleaseBuildError(f"immutable release directory already exists: {release_dir}")
+    if archive.exists() or artifact_manifest_path.exists():
+        raise ReleaseBuildError(f"immutable artifact identity already exists: {build_id}")
     runtime_dir.mkdir(parents=True)
     for e in manifest:
         src = repo / e["path"]
         dst = runtime_dir / e["path"]
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dst)
+    # R0 staging: generate registered mirrors from staged canonical bytes.
+    # Checked-in mirror bytes were already verified identical above; this makes
+    # the build output a deterministic function of canonical inputs.
+    try:
+        _materialize_inheritance_staging(runtime_dir, inventory, load_manifest=_load_inheritance_manifest, repo=repo)
+    except InheritanceError as exc:
+        raise ReleaseBuildError(f"staging mirror generation failed: {exc}") from exc
     errors = verify_runtime_tree(runtime_dir, manifest)
     if errors:
         raise ReleaseBuildError("staged runtime verification failed: " + "; ".join(errors[:10]))
@@ -210,11 +277,15 @@ def build_release(repo: Path, out_root: Path, *, version: str = DEFAULT_VERSION,
     metadata: dict[str, Any] = {
         "schema": SCHEMA,
         "release_id": release_id,
+        "build_id": build_id,
         "version": version,
         "git_commit": head,
         "source_clean": clean,
+        "build_recipe_sha256": recipe_sha,
+        "build_toolchain": build_toolchain(),
         "publication_blockers": ([] if (repo / "LICENSE").is_file() else ["LICENSE missing at repository root"]),
         "source_tree_hash": tree_hash,
+        "runtime_tree_hash": tree_hash,
         "runtime_files_count": len(manifest),
         "runtime_bytes": sum(e["bytes"] for e in manifest),
         "platforms": ["windows", "macos"],
@@ -227,13 +298,122 @@ def build_release(repo: Path, out_root: Path, *, version: str = DEFAULT_VERSION,
     release_json = runtime_dir / "release.json"
     release_json.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     (release_dir / "release.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
-    archive = out_root / f"{release_id}.zip"
     _write_deterministic_zip(runtime_dir, archive)
+    archive_sha256 = _sha256_file(archive)
+    artifact_manifest: dict[str, Any] = {
+        "schema": ARTIFACT_MANIFEST_SCHEMA,
+        "build_id": build_id,
+        "release_id": release_id,
+        "version": version,
+        "git_commit": head,
+        "source_clean": clean,
+        "source_tree_hash": tree_hash,
+        "runtime_tree_hash": tree_hash,
+        "runtime_files_count": len(manifest),
+        "runtime_bytes": metadata["runtime_bytes"],
+        "portable_plugin_digest": (portable_info or {}).get("digest", ""),
+        "build_recipe_sha256": recipe_sha,
+        "build_toolchain": build_toolchain(),
+        "archive_name": archive.name,
+        "archive_bytes": archive.stat().st_size,
+        "archive_sha256": archive_sha256,
+        "embedded_release_json_sha256": _sha256_file(runtime_dir / "release.json"),
+        "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    artifact_manifest_path.write_text(
+        json.dumps(artifact_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    verification = verify_artifact_manifest(artifact_manifest_path)
+    if verification:
+        raise ReleaseBuildError("fresh artifact manifest verification failed: " + "; ".join(verification[:10]))
     metadata_out = dict(metadata)
     metadata_out["runtime_dir"] = str(runtime_dir)
     metadata_out["archive"] = str(archive)
-    metadata_out["archive_sha256"] = _sha256_file(archive)
+    metadata_out["archive_sha256"] = archive_sha256
+    metadata_out["artifact_manifest"] = str(artifact_manifest_path)
     return metadata_out
+
+
+def verify_artifact_manifest(manifest_path: Path, archive_path: Path | None = None) -> list[str]:
+    """R1 verifier: recompute archive, embedded and runtime hashes from bytes."""
+    issues: list[str] = []
+    manifest_path = manifest_path.resolve()
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [f"artifact_manifest_unreadable:{type(exc).__name__}"]
+    if not isinstance(data, dict) or data.get("schema") != ARTIFACT_MANIFEST_SCHEMA:
+        return ["artifact_manifest_schema_mismatch"]
+    archive_name = data.get("archive_name")
+    if not isinstance(archive_name, str) or Path(archive_name).name != archive_name or archive_name in ("", ".", ".."):
+        return ["artifact_manifest_invalid_archive_name"]
+    archive = (archive_path.resolve() if archive_path else manifest_path.parent / archive_name)
+    if not archive.is_file():
+        return [f"artifact_archive_missing:{archive_name}"]
+    actual_archive_bytes = archive.read_bytes()
+    if len(actual_archive_bytes) != data.get("archive_bytes"):
+        issues.append("archive_bytes_mismatch")
+    if _sha256_bytes(actual_archive_bytes) != data.get("archive_sha256"):
+        issues.append("archive_sha256_mismatch")
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            infos = zf.infolist()
+            names = [i.filename for i in infos]
+            if len(names) != len(set(names)):
+                issues.append("archive_duplicate_entries")
+            for name in names:
+                if name.startswith("/") or "\\" in name or ".." in name.split("/") or ":" in name:
+                    issues.append(f"archive_unsafe_entry:{name}")
+            if any(i.startswith(("archive_duplicate_entries", "archive_unsafe_entry:")) for i in issues):
+                return issues
+            entries = {name: zf.read(name) for name in names}
+    except Exception as exc:
+        return [f"artifact_archive_invalid:{type(exc).__name__}"]
+    if "release.json" not in entries:
+        return ["archive_embedded_release_json_missing"]
+    if _sha256_bytes(entries["release.json"]) != data.get("embedded_release_json_sha256"):
+        issues.append("embedded_release_json_sha256_mismatch")
+    try:
+        embedded = json.loads(entries["release.json"].decode("utf-8"))
+    except Exception as exc:
+        return issues + [f"embedded_release_json_invalid:{type(exc).__name__}"]
+    if not isinstance(embedded, dict):
+        return issues + ["embedded_release_json_not_object"]
+    for key in ("build_id", "release_id", "version", "git_commit", "source_clean", "source_tree_hash", "runtime_tree_hash", "build_recipe_sha256"):
+        if embedded.get(key) != data.get(key):
+            issues.append(f"identity_mismatch:{key}")
+    if embedded.get("schema") != SCHEMA:
+        issues.append("embedded_schema_mismatch")
+    runtime_entries = {name: raw for name, raw in entries.items() if name != "release.json"}
+    recorded = embedded.get("files")
+    if not isinstance(recorded, list):
+        return issues + ["embedded_runtime_manifest_missing"]
+    recorded_map = {e.get("path"): e for e in recorded if isinstance(e, dict) and isinstance(e.get("path"), str)}
+    if len(recorded_map) != len(recorded):
+        issues.append("embedded_runtime_manifest_duplicate_or_invalid")
+    if set(recorded_map) != set(runtime_entries):
+        for missing in sorted(set(recorded_map) - set(runtime_entries)):
+            issues.append(f"archive_runtime_file_missing:{missing}")
+        for extra in sorted(set(runtime_entries) - set(recorded_map)):
+            issues.append(f"archive_runtime_file_unregistered:{extra}")
+    digest = hashlib.sha256()
+    for rel in sorted(recorded_map):
+        expected = recorded_map[rel]
+        raw = runtime_entries.get(rel)
+        if raw is None:
+            continue
+        if len(raw) != expected.get("bytes"):
+            issues.append(f"runtime_file_bytes_mismatch:{rel}")
+        digest.update((rel + "\0" + _sha256_bytes(raw) + "\n").encode("utf-8"))
+        if _sha256_bytes(raw) != expected.get("sha256"):
+            issues.append(f"runtime_file_sha256_mismatch:{rel}")
+    if digest.hexdigest() != data.get("runtime_tree_hash"):
+        issues.append("runtime_tree_hash_recompute_mismatch")
+    if len(runtime_entries) != data.get("runtime_files_count"):
+        issues.append("runtime_files_count_mismatch")
+    if sum(len(v) for v in runtime_entries.values()) != data.get("runtime_bytes"):
+        issues.append("runtime_bytes_mismatch")
+    return issues
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -251,11 +431,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 2
     print(json.dumps({
-        "ok": True, "release_id": meta["release_id"], "publishable": meta["publishable"],
+        "ok": True, "release_id": meta["release_id"], "build_id": meta["build_id"],
+        "publishable": meta["publishable"],
         "publication_blockers": meta["publication_blockers"],
         "files": meta["runtime_files_count"], "bytes": meta["runtime_bytes"],
         "source_tree_hash": meta["source_tree_hash"], "runtime_dir": meta["runtime_dir"],
         "archive": meta["archive"], "archive_sha256": meta["archive_sha256"],
+        "artifact_manifest": meta["artifact_manifest"], "build_recipe_sha256": meta["build_recipe_sha256"],
     }, ensure_ascii=False))
     return 0
 

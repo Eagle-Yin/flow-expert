@@ -31,6 +31,10 @@ SOURCE_DIRS = (
     "tools/release",
 )
 SOURCE_FILES = (
+    # The reviewed public-release workflow is part of the product's
+    # production entry, not repository-only CI metadata. Omitting it makes a
+    # public mirror that cannot perform the attested release it documents.
+    ".github/workflows/release.yml",
     "README.md",
     "LICENSE",
     "tests/flow_expert_core/__init__.py",

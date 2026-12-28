@@ -115,8 +115,17 @@ def validate_manifest8(model: Any, spec: dict[str, Any], manifest: dict[str, Any
             "term_nodes": len(terms), "kcp_acts": spec_kcp}
 
 
-def compile_model8(model: Any, *, engine_dir: str | Path | None = None) -> EightCompileResult:
-    """Compile FlowModel -> faithful 8-activity FlowSpec + manifest (FlowSpecCompiler v0)."""
+def compile_model8(model: Any, *, engine_dir: str | Path | None = None,
+                   activity_label_policy: str = "with_code",
+                   min_layer_hints: dict[str, int] | None = None,
+                   condition_mode: str = "hex_all") -> EightCompileResult:
+    """Compile FlowModel -> faithful 8-activity FlowSpec + manifest (FlowSpecCompiler v0).
+
+    ``condition_mode`` is forwarded to FlowSpecCompiler.  The default keeps the
+    existing hex_all contract; explicit activity-only caller graphs opt into
+    branch_only at the renderer boundary so real branch outcomes are shown
+    without inventing a decision event for every labelled sequence edge.
+    """
     raw = _norm_model(model)
     raw2 = copy.deepcopy(raw)
     fedges = list(raw2.get("flow_edges") or [])
@@ -137,7 +146,14 @@ def compile_model8(model: Any, *, engine_dir: str | Path | None = None) -> Eight
     _round17 = True
     if dcalls:
         raw2["flow_edges"] = [e for e in fedges if e not in dcalls]
-    res: CompileResult = compile_flow(raw2)
+    res: CompileResult = compile_flow(
+        raw2,
+        **({"activity_label_policy": activity_label_policy}
+           if activity_label_policy != "with_code" else {}),
+        **({"min_layer_hints": dict(min_layer_hints)} if min_layer_hints else {}),
+        **({"condition_mode": condition_mode}
+           if condition_mode != "hex_all" else {}),
+    )
     spec = copy.deepcopy(res.spec)
     manifest = res.manifest
     if _round17:

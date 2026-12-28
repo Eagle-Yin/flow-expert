@@ -1,0 +1,13 @@
+{
+  "schema": "flow-expert.release-inheritance/1.0",
+  "generated_mirrors": [
+    {
+      "source": "flow_expert_core",
+      "mirror": "plugins/flow-expert-agent-plugin/flow_expert_core"
+    },
+    {
+      "source": "vendor/pelint-flow",
+      "mirror": "plugins/flow-expert-agent-plugin/vendor/pelint-flow"
+    }
+  ]
+}

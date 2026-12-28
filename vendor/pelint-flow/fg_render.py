@@ -10,7 +10,7 @@ import re
 from PIL import Image, ImageDraw, ImageFont
 
 from fg_common import *   # noqa: F401,F403  常量与绘制基元
-from fg_common import seg_pts, head, font, wrap_px
+from fg_common import seg_pts, head, font, wrap_px, wrap_px_balanced
 
 
 def _render_setup(nodes, pos, geo):
@@ -43,11 +43,11 @@ def _render_draw_lanes(im, d, K, F, S, W, H, LANE_H, LANE_X0, LANE_Y0, ROLEW, ge
                     fill=C["lane"] if i % 2 == 0 else C["lane_alt"], outline=C["grid"], width=2)
         d.rectangle([K(LANE_X0), K(y), K(LANE_X0 + ROLEW), K(y + LANE_H)],
                     fill=C["role_bg"], outline=C["grid"], width=2)
-        f = F(16, True)
+        f = F(24, True)
         ls = wrap_px(ln, f, (ROLEW - 24) * S)
-        ty = y + LANE_H / 2 - len(ls) * 20 / 2
+        ty = y + LANE_H / 2 - len(ls) * 28 / 2
         for k, t in enumerate(ls):
-            d.text((K(LANE_X0 + ROLEW / 2), K(ty + k * 20)), t, font=f, fill="#243044", anchor="mm")
+            d.text((K(LANE_X0 + ROLEW / 2), K(ty + k * 28)), t, font=f, fill="#243044", anchor="mm")
 
     # 文档装饰（KCP 用活动框红边框+浅红底色标识，不再挂倒三角，2026-12-08 定）
     for nid, n in nodes.items():
@@ -78,10 +78,12 @@ def _render_draw_iface(im, d, K, F, S, W, H, nodes, pos):
         d.rectangle([K(x), K(y), K(x + w), K(y + h)], fill=C["ext_f"], outline=C["ext_s"], width=2)
         d.line([K(x + 9), K(y), K(x + 9), K(y + h)], fill=C["ext_s"], width=2)
         d.line([K(x + w - 9), K(y), K(x + w - 9), K(y + h)], fill=C["ext_s"], width=2)
-        f = F(12)
-        ls = wrap_px(n["label"], f, (w - 12) * S)
+        # Keep text between the two inner rules: 9px rule inset + 5px ink gap
+        # on each side, shared with the layout height calculation and A10.
+        f = F(EXT_FSZ)
+        ls = wrap_px(n["label"], f, (w - EXT_INSET) * S)
         for k, t in enumerate(ls):
-            d.text((K(x + w / 2), K(y + h / 2 - (len(ls) - 1) * 7.5 + k * 15)),
+            d.text((K(x + w / 2), K(y + h / 2 - (len(ls) - 1) * EXT_LH / 2 + k * EXT_LH)),
                    t, font=f, fill="#4A5160", anchor="mm")
 
 
@@ -141,7 +143,7 @@ def _render_draw_nodes(im, d, K, F, S, W, H, HEXTIP, nodes, pos, groups=None):
             outline = C["kcp_s"] if is_kcp else C["act_s"]
             d.rounded_rectangle([K(x), K(y), K(x + w), K(y + h)], radius=K(8),
                                 fill=fill, outline=outline, width=3)
-            # 数字编号放框外左上角：下缘与框顶重合、与活动左对齐（兵哥 2026-12-08 定）
+            # 数字编号放框外左上角：下缘与框顶重合、与活动左对齐（业务评审 2026-12-08 定）
             _m = re.match(r"^(\d+)", nid)
             if _m and nid not in _group_members:
                 d.text((K(x), K(y)), _m.group(1), font=F(ACT_NUM_FSZ, True), fill="#16233D", anchor="ls")
@@ -154,11 +156,11 @@ def _render_draw_nodes(im, d, K, F, S, W, H, HEXTIP, nodes, pos, groups=None):
             d.line([K(x + HEXTIP), K(y), K(x + w - HEXTIP), K(y), K(x + w), K(y + h / 2),
                     K(x + w - HEXTIP), K(y + h), K(x + HEXTIP), K(y + h), K(x), K(y + h / 2),
                     K(x + HEXTIP), K(y)], fill=C["evt_s"], width=3, joint="curve")
-            f, col, lh, pad = F(13, True), "#0E4E2C", 17, 2 * HEXTIP + 4
+            f, col, lh, pad = F(24, True), "#0E4E2C", 29, 2 * HEXTIP + 4
         elif t == "term":
             d.rounded_rectangle([K(x), K(y), K(x + w), K(y + h)], radius=K(h / 2),
                                 fill=C["term_f"], outline=C["term_s"], width=3)
-            f, col, lh, pad = F(20, True), "#12235C", 24, 18
+            f, col, lh, pad = F(24, True), "#12235C", 29, 18
         elif t in ("gate", "and"):
             d.ellipse([K(x), K(y), K(x + w), K(y + h)], fill=C["gate_f"], outline=C["gate_s"], width=3)
             d.text((K(x + w / 2), K(y + h / 2)), n.get("gate") or n.get("op") or "AND", font=F(13, True),
@@ -180,7 +182,12 @@ def _render_draw_nodes(im, d, K, F, S, W, H, HEXTIP, nodes, pos, groups=None):
             continue
         # 框内文字：活动名称须去数字编号前缀（编号已画框外左上角，§21.1；名称列取 L5 活动说明去编号部分）
         _lab = re.sub(r"^\d+\s*", "", n["label"]) if t == "act" else n["label"]
-        lines = wrap_px(_lab, f, (w - pad) * S)
+        if t == "term":
+            # Stadium caps narrow the usable width on the first/last line.
+            # Use the exact line set selected by the shared capsule policy.
+            lines = term_box_layout(_lab)["lines"]
+        else:
+            lines = wrap_px_balanced(_lab, f, (w - pad) * S)
         for k, t2 in enumerate(lines):
             d.text((K(x + w / 2), K(y + h / 2 + (k - (len(lines) - 1) / 2.0) * lh)), t2,
                    font=f, fill=col, anchor="mm")

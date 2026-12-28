@@ -29,9 +29,9 @@ def build_doc_quality_comment(evaluation_text: str) -> tuple[str, str]:
     """
     body = " ".join(str(evaluation_text or "").split())
     if not body:
-        raise DocQualityCommentError("静态质检评价为空，拒绝写入飞书文档质检评价")
+        raise DocQualityCommentError("静态质检评价为空，拒绝写入在线文档质检评价")
     if _MACHINE_CODE_RE.search(body):
-        raise DocQualityCommentError("静态质检评价包含校验码或机器摘要，拒绝写入飞书文档质检评价")
+        raise DocQualityCommentError("静态质检评价包含校验码或机器摘要，拒绝写入在线文档质检评价")
     digest = hashlib.sha256((QA_MARKER + "\n" + body).encode("utf-8")).hexdigest()[:12]
     text = f"{QA_MARKER}\n{body}"
     return text, digest
@@ -84,7 +84,7 @@ def ensure_doc_quality_comment(
     so the document keeps exactly one active QA evaluation.
     """
     if gateway is None or not callable(getattr(gateway, "create_comment", None)):
-        raise DocQualityCommentError("评论网关不可用，不能写入飞书文档质检评价")
+        raise DocQualityCommentError("评论网关不可用，不能写入在线文档质检评价")
     if not callable(getattr(gateway, "list_comments", None)):
         raise DocQualityCommentError("评论网关缺少读取能力，无法回读验证质检评价")
     text, digest = build_doc_quality_comment(evaluation_text)
@@ -97,26 +97,26 @@ def ensure_doc_quality_comment(
         if any(_normalize_text(t) == expected_norm for t in _comment_texts(c)):
             mentioned = bool(mention and mention in _comment_mentions(c))
             if mention and not mentioned:
-                raise DocQualityCommentError("已有飞书文档质检评价评论未真实@当前用户")
+                raise DocQualityCommentError("已有在线文档质检评价评论未真实@当前用户")
             return {"ok": True, "created": False, "skipped": True, "reason": "same_content_exists",
                     "comment_id": _comment_id(c), "content_hash": digest,
                     "mention_open_id_sha256": hashlib.sha256(mention.encode("utf-8")).hexdigest()[:12] if mention else "",
                     "mention_verified": mentioned if mention else None, "readback_verified": True}
     if not mention:
-        raise DocQualityCommentError("无法解析当前真实用户，拒绝创建未@用户的飞书文档质检评价")
+        raise DocQualityCommentError("无法解析当前真实用户，拒绝创建未@用户的在线文档质检评价")
     new_id = str(gateway.create_comment(doc_token, text, mention_open_id=mention) or "").strip()
     if not new_id:
-        raise DocQualityCommentError("飞书文档质检评价创建未返回评论编号")
+        raise DocQualityCommentError("在线文档质检评价创建未返回评论编号")
     after = gateway.list_comments(doc_token)
     found = next((c for c in after if _comment_id(c) == new_id), None)
     if found is None:
-        raise DocQualityCommentError("飞书文档质检评价创建后回读不到评论")
+        raise DocQualityCommentError("在线文档质检评价创建后回读不到评论")
     if _comment_solved(found):
-        raise DocQualityCommentError("新建飞书文档质检评价评论回读为已解决状态")
+        raise DocQualityCommentError("新建在线文档质检评价评论回读为已解决状态")
     if not any(_normalize_text(t) == expected_norm for t in _comment_texts(found)):
-        raise DocQualityCommentError("飞书文档质检评价评论回读内容不一致")
+        raise DocQualityCommentError("在线文档质检评价评论回读内容不一致")
     if mention not in _comment_mentions(found):
-        raise DocQualityCommentError("飞书文档质检评价评论回读未保留真实@当前用户")
+        raise DocQualityCommentError("在线文档质检评价评论回读未保留真实@当前用户")
     resolved_old: list[str] = []
     resolver = getattr(gateway, "resolve_comment", None)
     if callable(resolver):
@@ -128,7 +128,7 @@ def ensure_doc_quality_comment(
                     resolved_old.append(cid)
                 except Exception as exc:  # noqa: BLE001
                     raise DocQualityCommentError(
-                        f"旧飞书文档质检评价评论未能解决({cid})：{exc}") from None
+                        f"旧在线文档质检评价评论未能解决({cid})：{exc}") from None
     return {"ok": True, "created": True, "skipped": False, "comment_id": new_id,
             "content_hash": digest,
             "mention_open_id_sha256": hashlib.sha256(mention.encode("utf-8")).hexdigest()[:12],

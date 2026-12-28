@@ -4,6 +4,7 @@
 核心是 Lay 类——layout() 原本是 464 行的单个函数，按阶段拆成 15 个方法，
 共享量收进实例属性。数值行为与原版逐字节一致，改动只发生在结构上。"""
 import json
+import math
 import re
 import subprocess
 import sys
@@ -11,8 +12,9 @@ import sys
 from PIL import ImageFont
 
 from fg_common import (
-    COLH, COLW, DOWN_H, DOWN_W, HEXH, HEXW, HEXTIP, LANE_H, LANE_X0, LANE_Y0,
-    MBW, PAD_R, PITCH, ROLEW, UP_H, UP_W, UP_X, X0, wrap_px, _topo_layer, font)
+    COLH, COLW, DOWN_H, DOWN_W, EXT_FSZ, EXT_INSET, EXT_LH, HEXH, HEXW, HEXTIP,
+    LANE_H, LANE_X0, LANE_Y0, MBW, PAD_R, PITCH, ROLEW, TERM_LH, UP_H, UP_W,
+    UP_X, X0, wrap_px, _topo_layer, font, term_box_layout)
 
 
 class Lay:
@@ -112,7 +114,7 @@ class Lay:
     def stage_gate_sem(self):
         """汇合符 gate 语义自动判定（异或符·表左不表右）。
 
-        兵哥 2026-12-08 线上实测第 1 条：多进多出需「异或符」表明流出规则，且符号只看
+        业务评审 2026-12-08 线上实测第 1 条：多进多出需「异或符」表明流出规则，且符号只看
         汇合（左侧入边）、不看分发（右侧出边）。机算：入边混入「场景事件六边形」（hex）
         即有一路互斥场景直接汇入（另一路经活动后再汇入），两条路径二选一，是「或」汇合，
         符号标 OR；入边全部是活动（act）才是并行「与」汇合，标 AND。此阶段在
@@ -129,7 +131,7 @@ class Lay:
     def stage_down_scene(self):
         """下游接口必经「触发/调用场景」六边形：非 hex 直连下游块的自动补场景 hex。
 
-        兵哥 2026-12-08 线上实测第 2 条：下游流程须先流向「触发/调用场景」事件标识，再流向
+        业务评审 2026-12-08 线上实测第 2 条：下游流程须先流向「触发/调用场景」事件标识，再流向
         下游块，而非从结束节点/并行汇合点直连下游块。通用机制：下游 ext（band=down）的入边
         来源非 hex 时，在「来源 → 下游块」之间补一个场景六边形（来源 → hex → 下游块），
         与「来源 → 结束节点」并列，等价于黄金样本「结束节点同源fan-out到场景 hex」的形态。
@@ -351,15 +353,12 @@ class Lay:
             elif t == "evt":
                 self.pos[nid] = dict(x=cx, y=cy - COLH / 2, w=COLW, h=COLH)
             elif t == "term":
-                if self.multi_jump:
-                    # E-ALT-4：忠实多跳转图里终止节点长标签按行数增高（保持中心线），
-                    # 避免 A10 文字溢出；旧样例/单跳转图仍为 124×56。
-                    _tw = 124
-                    _tl = wrap_px(str(n.get("label", "")), font(20, True), _tw - 18)
-                    _th = max(56, len(_tl) * 24 + 6)
-                    self.pos[nid] = dict(x=cx + 33, y=cy - _th / 2.0, w=_tw, h=_th)
-                else:
-                    self.pos[nid] = dict(x=cx + 33, y=cy - 28, w=124, h=56)
+                # 终止胶囊是圆头体育场形：按真实内接几何计算可容纳的宽高，
+                # 保持原列中心线；单行仍为 124×56，多行增高且不牺牲字号。
+                _box = term_box_layout(str(n.get("label", "")))
+                self.pos[nid] = dict(x=cx + (COLW - _box["w"]) / 2.0,
+                                     y=cy - _box["h"] / 2.0,
+                                     w=_box["w"], h=_box["h"])
             elif t in ("gate", "and"):
                 self.pos[nid] = dict(x=cx + (COLW - 56) / 2, y=cy - 28, w=56, h=56)
             elif t == "to":
@@ -486,7 +485,7 @@ class Lay:
 
     def stage_hex_3level(self):
         """同源六边形三级让位（V2.9）。"""
-        # 3a3) 同源六边形的三级让位（V2.9，兵哥 2026-11-19 定稿）：
+        # 3a3) 同源六边形的三级让位（V2.9，业务评审 2026-11-19 定稿）：
         #   ① 并列（同一 cy）→ ② 各对自己流入活动（A39）→ ③ 退守与流出活动同中心线；
         #   三者一律让位于"活动自身的左右上下对齐"。
         #   触发条件刻意收窄：兄弟的目标**全落在同一行 R**，且 R ≠ 流出活动所在行。
@@ -518,7 +517,7 @@ class Lay:
             _scy = _cy(_src)
             if abs(_R - _scy) <= 1.0:
                 continue                    # 目标行即流出活动行 → 并列天然成立
-            # V2.10（兵哥 2026-11-20）：让位判据由"目标列最靠右者留"改为"谁打断活动直连谁让位"。
+            # V2.10（业务评审 2026-11-20）：让位判据由"目标列最靠右者留"改为"谁打断活动直连谁让位"。
             #   六边形若落在同一行 R 上两个【直接相连】的活动之间，就把活动的左右对齐切断，必须退守；
             #   留下的应是横向区间不压任何 活动→活动 直连段的那一支（同等条件才取最靠右者）。
             _span = []
@@ -555,7 +554,7 @@ class Lay:
 
     def stage_hex_samecol(self):
         """同源兄弟六边形同列收口（V2.11，A44）。"""
-        # 3a4) 同源兄弟六边形「同列」收口（V2.11，兵哥 2026-11-20：两个六边形要上下左右对齐）：
+        # 3a4) 同源兄弟六边形「同列」收口（V2.11，业务评审 2026-11-20：两个六边形要上下左右对齐）：
         #   三级让位（3a3）只调 y，各六边形仍按自己目标的列落位，于是同源两支会分处两列、斜向错开
         #   （实测 EVT5：场景① 在 col16、场景② 在 col18，差 640px）。这是"上下"没对齐。
         #   规则：同源兄弟必须落在**同一列**——取其中"最靠左"的那列为准（离流出活动最近，
@@ -925,11 +924,11 @@ class Lay:
                 if bb == bid:
                     return _lane_i.get(self.nodes.get(h, {}).get("lane"), 0) >= len(self.lanes) / 2.0
             return False
-        # 下游三链纵向排列（兵哥 2026-11-18 第 5 条）：同一列左对齐、行距 96、
+        # 下游三链纵向排列（业务评审 2026-11-18 第 5 条）：同一列左对齐、行距 96、
         # 六边形与其右侧块同水平中心线；不再横向平铺拉开
         _corr = max([b2["x"] + b2["w"] for k2, b2 in self.pos.items()] + [self._lastcol_r]) + 70.0
         _topd, _botd = list(self.downs), []
-        # 下游场景六边形与其语义对应的结束节点「左对齐」（兵哥 2026-12-10 定）：
+        # 下游场景六边形与其语义对应的结束节点「左对齐」（业务评审 2026-12-10 定）：
         # 场景名 = 结束节点 label 括号内文字，二者左边同一条竖线。找不到对应结束节点时
         # 退回 _corr（原横向平铺），由 A51 报红兜底。
         _end_l = {}
@@ -943,7 +942,9 @@ class Lay:
         # 若把块 x 定为「各自六边形右缘 + 60」，多个下游的结束节点左缘不同会拉散块列。
         _hex_r = []
         _plain_ends = [(k2, v2) for k2, v2 in self.nodes.items()
-                       if v2.get("type") == "term" and re.match(r"^结束[（(].+[）)]", str(v2.get("label", "")))]
+                       if v2.get("type") == "term"
+                       and (re.match(r"^结束[（(].+[）)]", str(v2.get("label", "")))
+                            or str(v2.get("label", "")) == "结束")]
         for h, bid in _hexblk.items():
             if self.nodes.get(h, {}).get("shared_fanout"):
                 # A shared event hex shows the shared event text; its A51
@@ -968,16 +969,26 @@ class Lay:
             # stay one left-aligned column with a uniform row pitch (A38) while
             # being compacted just enough to keep every interface block above
             # the swimlane band top (A20) with text height preserved (A10).
-            _f12 = font(12)
+            _f12 = font(EXT_FSZ)
+            # Readable type makes a long external flow/event label wrap to many
+            # lines inside the old 186px column, which cannot stack four times
+            # above the lanes.  Size the shared column to its actual measured
+            # text instead of shrinking the font or spilling below the lanes.
+            _text_px = max([_f12.getlength(line) for n in self.downs
+                            for line in str(n.get("label", "")).split("\n")] or [0.0])
+            _blk_w = max(float(DOWN_W), float(2 * int(math.ceil((_text_px + EXT_INSET) / 2.0))))
             _needs = []
             for n in self.downs:
-                _lines = wrap_px(n.get("label", ""), _f12, DOWN_W - 12)
-                _needs.append(len(_lines) * 15 + 16.0)
+                _lines = wrap_px(n.get("label", ""), _f12, _blk_w - EXT_INSET)
+                _needs.append(len(_lines) * EXT_LH + 16.0)
             _need_max = max(_needs) if _needs else 60.0
             _N = len(self.downs)
             _top = 10.0
             _bottom = LANE_Y0 - 2.0
-            _gap_min = 6.0
+            # 4px still separates adjacent box borders while allowing a full
+            # readable 24px/29px text stack for four parallel blocks before
+            # the swimlane top. Text height is never reduced to make them fit.
+            _gap_min = 4.0
             _h = max(_need_max, 60.0)
             if _N * _h + (_N - 1) * _gap_min > _bottom - _top:
                 _h = (_bottom - _top - (_N - 1) * _gap_min) / float(_N)
@@ -990,7 +1001,7 @@ class Lay:
         for i2, n in enumerate(self.downs):
             if _down_geom is not None:
                 _y = round(_down_geom[0] + i2 * (_down_geom[1] + _down_geom[2]), 2)
-                self.pos[n["id"]] = dict(x=_blk_x, y=_y, w=DOWN_W, h=round(_down_geom[1], 2))
+                self.pos[n["id"]] = dict(x=_blk_x, y=_y, w=_blk_w, h=round(_down_geom[1], 2))
             else:
                 self.pos[n["id"]] = dict(x=_blk_x, y=20 + i2 * 96, w=DOWN_W, h=DOWN_H)
         for h, ts in _hex_targets.items():
@@ -1010,12 +1021,12 @@ class Lay:
             self.pos[h]["y"] = self.bp["y"] + (self.bp["h"] - HEXH) / 2.0
 
         self.ncols = max(self.layer.values()) + 1
-        _dright = (max([self.pos[n["id"]]["x"] + DOWN_W for n in self.downs] + [0]) + PAD_R)
+        _dright = (max([self.pos[n["id"]]["x"] + self.pos[n["id"]]["w"] for n in self.downs] + [0]) + PAD_R)
         self.W = max(X0 + (self.ncols - 1) * PITCH + COLW + PAD_R, _dright)
         self.H = LANE_Y0 + len(self.lanes) * LANE_H + (DOWN_H + 90 if _botd else 70)
         for n in (self.ups + self.downs):                     # 接口块随文字行数增高
-            f = font(12)
-            need = len(wrap_px(n["label"], f, n["w"] if "w" in n else UP_W - 12)) * 15 + 16
+            f = font(EXT_FSZ)
+            need = len(wrap_px(n["label"], f, self.pos[n["id"]]["w"] - EXT_INSET)) * EXT_LH + 16
             self.pos[n["id"]]["h"] = max(self.pos[n["id"]]["h"], need)
 
 
@@ -1023,7 +1034,7 @@ class Lay:
     def stage_recenter(self):
         """接口块增高后重新对中。"""
         # 9) 接口块增高后重新对中：六边形与所属块同水平中心线，开始与上游六边形同竖直中心线
-        #    不重算就会出现"块长高了、六边形还停在旧高度"的错位（兵哥 2026-11-18 第 2 条）
+        #    不重算就会出现"块长高了、六边形还停在旧高度"的错位（业务评审 2026-11-18 第 2 条）
         _pairs = []
         for e in self.ext_edges:                        # 上游是 块→六边形，下游是 六边形→块，两个方向都要对中
             if self.nodes.get(e["f"], {}).get("type") == "hex" and self.nodes.get(e["t"], {}).get("type") == "ext":
@@ -1740,6 +1751,57 @@ class Lay:
             cols.append({"x0": left, "x1": right, "members": list(c["members"])})
             cursor = right + GAP
 
+        # A51: a downstream interface hex is left-aligned with its matching
+        # end term. A bare generic "结束" term uses its own name as the
+        # implicit scene key (no parentheses are needed just for alignment).
+        # Shared-event fanout uses the same semantic anchor as A51: the normal
+        # end of its source activity, or the diagram's normal ends if absent.
+        for k, n in self.nodes.items():
+            if k not in new or _typ(k) != "hex":
+                continue
+            if n.get("iface") != "down" or n.get("downstream"):
+                continue
+            def _is_normal_end(t):
+                if t not in new or _typ(t) != "term":
+                    return False
+                tl = str(_node(t).get("label") or "")
+                return tl == "结束" or re.match(r"结束[（(](.+)[）)]", tl) is not None
+
+            anchor_x = None
+            if n.get("shared_fanout"):
+                srcs = [e.get("f") for e in self.edges if e.get("t") == k and not e.get("loop")]
+                cand = [t for t in old if _is_normal_end(t)
+                        and any(e.get("f") in srcs and e.get("t") == t for e in self.edges)]
+                if not cand:
+                    cand = [t for t in old if _is_normal_end(t)]
+                if cand:
+                    anchor_x = min(new[t]["x"] for t in cand)
+            else:
+                hex_label = str(n.get("label") or "")
+                for t in old:
+                    if not _is_normal_end(t):
+                        continue
+                    term_label = str(_node(t).get("label") or "")
+                    m = re.match(r"结束[（(](.+)[）)]", term_label)
+                    scene = m.group(1) if m else "结束"
+                    if scene == hex_label:
+                        # A51 uses the left-most matching end when more than
+                        # one normalized terminal has the same scene label.
+                        x = new[t]["x"]
+                        if anchor_x is None or x < anchor_x:
+                            anchor_x = x
+            if anchor_x is not None:
+                delta = anchor_x - new[k]["x"]
+                new[k]["x"] = anchor_x
+                # A56: keep each downstream block at the fixed gap from
+                # its scene hex; moving the hex alone opens that gap.
+                for e in self.ext_edges:
+                    b = e.get("t")
+                    if (e.get("f") == k and b in new
+                            and _typ(b) == "ext"
+                            and _node(b).get("band") == "down"):
+                        new[b]["x"] = round(new[b]["x"] + delta, 3)
+
         def _new_act_col_x(act):
             return new[act]["x"]
 
@@ -1998,7 +2060,7 @@ class Lay:
                 if _typ(t) == "term" and lab:
                     tl = str(_node(t).get("label") or "")
                     m = re.match(r"结束[（(](.+)[）)]", tl)
-                    if m and m.group(1) == lab:
+                    if (m and m.group(1) == lab) or (tl == "结束" and lab == "结束"):
                         return t
             return None
 
@@ -2184,6 +2246,62 @@ class Lay:
         else:
             self.stage_top_band_close_align()
         self.stage_uniform_layout_norms()
+        # Presentation geometry: keep upstream trigger hexagons right-edge aligned
+        # with their feeding activity after packing, including wider hex boxes.
+        for nid, n in self.nodes.items():
+            if n.get("type") == "hex" and n.get("band") == "up" and nid in self.pos:
+                tg = [e["t"] for e in self.edges if e["f"] == nid and e["t"] in self.pos
+                      and self.nodes.get(e["t"], {}).get("type") == "act"]
+                if not tg:
+                    continue
+                preds = [e["f"] for e in self.edges if e["t"] == tg[0] and e["f"] in self.pos
+                         and self.nodes.get(e["f"], {}).get("type") == "act"]
+                if preds:
+                    hb, pb = self.pos[nid], self.pos[preds[0]]
+                    hb["x"] = pb["x"] + pb["w"] - hb["w"]
+        # The start capsule shares the top band with upstream interface blocks.
+        # Only blocks that *horizontally overlap* it constrain its vertical
+        # position.  Moving it below every upstream block (even one on the far
+        # right of a long diagram) pushed it through the lane header.  Keep the
+        # lower edge strictly inside the top band and fail explicitly instead
+        # of emitting a diagram with the start capsule crossing a lane.
+        if "S" in self.pos:
+            sb = self.pos["S"]
+            _overlapping_up = [
+                b for k, b in self.pos.items()
+                if self.nodes.get(k, {}).get("type") == "ext"
+                and self.nodes.get(k, {}).get("band") == "up"
+                and sb["x"] < b["x"] + b["w"] and b["x"] < sb["x"] + sb["w"]
+            ]
+            if _overlapping_up:
+                sb["y"] = max(sb["y"], max(b["y"] + b["h"] for b in _overlapping_up) + 22.0)
+            if sb["y"] + sb["h"] > LANE_Y0 - 6.0:
+                raise SystemExit("START_CAPSULE_BAND_OVERFLOW: start capsule cannot fit above lanes")
+        # Multi-line activity names get a slightly taller box, centered on the
+        # column anchor.  Three lines of 24px type need 87px (box was 84px).
+        for nid, n in self.nodes.items():
+            if n.get("type") != "act" or nid not in self.pos:
+                continue
+            b = self.pos[nid]
+            lines = wrap_px(str(n.get("label", "")), font(24, True), COLW - 20)
+            need = max(float(COLH), len(lines) * 29.0)
+            if need > b["h"]:
+                b["y"] -= (need - b["h"]) / 2.0
+                b["h"] = need
+        # Condition hexagons use the same readable 24px type as the rest of the
+        # diagram.  Their wrapped text can need more than three lines; grow the
+        # box around its existing center (never move its anchor columns) so the
+        # text is drawn inside the polygon instead of spilling over its edges.
+        # Short labels keep the original 170x110 geometry.
+        for nid, n in self.nodes.items():
+            if n.get("type") != "hex" or nid not in self.pos:
+                continue
+            b = self.pos[nid]
+            lines = wrap_px(str(n.get("label", "")), font(24, True), HEXW - (2 * HEXTIP + 4))
+            need = max(HEXH, len(lines) * 29 + 1)
+            if need > b["h"]:
+                b["y"] -= (need - b["h"]) / 2.0
+                b["h"] = need
         geo = dict(w=self.W, h=self.H, ncols=self.ncols, lane_bottom=self.lane_bottom,
                    lanes=self.lanes, x0=X0, pitch=PITCH, colw=COLW,
                    lane_y0=LANE_Y0, lane_h=LANE_H)

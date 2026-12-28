@@ -6,10 +6,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
-from tools.release import build_release
+from tools.release import build_release, release_inheritance
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "deploy" / "install_flow_expert.py"
@@ -62,169 +63,6 @@ def _run_installer(pkg: Path, prefix: Path, hermes_home: Path):
         capture_output=True, text=True, encoding="utf-8", errors="replace", env=_install_env(hermes_home), timeout=60,
     )
     return cp
-
-
-class HostCompatibilityTests(unittest.TestCase):
-    @staticmethod
-    def _run_plugin_js(script, extra_env=None):
-        node = shutil.which("node")
-        if not node:
-            raise unittest.SkipTest("node is required to exercise the DSH plugin module")
-        env = dict(os.environ)
-        env["FE_PLUGIN_INDEX"] = str(ROOT / "plugins" / "dsh-flow-expert" / "index.js")
-        if extra_env:
-            env.update(extra_env)
-        return subprocess.run(
-            [node, "--input-type=module", "-e", script],
-            cwd=str(ROOT), env=env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=60,
-        )
-
-    def test_dsh_plugin_has_no_host_version_ceiling(self):
-        package = json.loads((ROOT / "plugins" / "dsh-flow-expert" / "package.json").read_text(encoding="utf-8"))
-        self.assertNotIn("engines", package)
-        self.assertEqual(package.get("dsh", {}).get("bundle", {}).get("patch"), "./cordis.patch.yml")
-
-    def test_dsh_plugin_registers_only_host_supported_schemas(self):
-        script = r"""
-import { pathToFileURL } from 'node:url'
-const mod = await import(pathToFileURL(process.env.FE_PLUGIN_INDEX).href)
-const tools = []
-const prompts = []
-const effects = []
-mod.apply({
-  effect(fn) { effects.push(typeof fn()) },
-  systemPrompt: { section(spec) { prompts.push(spec); return () => {} } },
-  tools: { register(tool) { tools.push(tool); return () => {} } },
-})
-const allowed = new Set(['type', 'description', 'default', 'title', 'enum', 'const',
-  'properties', 'required', 'additionalProperties', 'items', 'oneOf', 'examples',
-  'deprecated', 'readOnly', 'writeOnly'])
-const types = new Set(['array', 'object', 'string', 'integer', 'number', 'boolean', 'null'])
-function check(schema, at) {
-  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error(at + ' must be an object schema')
-  for (const key of Object.keys(schema)) {
-    if (!allowed.has(key)) throw new Error(at + '.' + key + ' is outside the DSH schema subset')
-  }
-  if (schema.type !== undefined && (typeof schema.type !== 'string' || !types.has(schema.type))) {
-    throw new Error(at + '.type must be a single supported type string')
-  }
-  for (const [name, child] of Object.entries(schema.properties || {})) check(child, at + '.properties.' + name)
-  if (schema.items !== undefined) check(schema.items, at + '.items')
-  for (const [i, branch] of (schema.oneOf || []).entries()) check(branch, at + '.oneOf[' + i + ']')
-}
-for (const tool of tools) {
-  check(tool.parameters, tool.name + '.parameters')
-  check(tool.output.schema, tool.name + '.output.schema')
-}
-const names = tools.map(t => t.name).sort()
-const expected = ['flow_expert_author_or_update', 'flow_expert_feedback', 'flow_expert_finalize',
-  'flow_expert_review', 'flow_expert_sync_collaboration']
-if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error('unexpected tool set: ' + names.join(','))
-if (prompts.length !== 1 || effects.some(kind => kind !== 'function')) throw new Error('unexpected plugin registration side effects')
-console.log(JSON.stringify({ ok: true, tools: names, promptSections: prompts.length }))
-"""
-        cp = self._run_plugin_js(script)
-        self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
-        result = json.loads(cp.stdout.strip().splitlines()[-1])
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["promptSections"], 1)
-        self.assertEqual(len(result["tools"]), 5)
-
-    @unittest.skipUnless(os.name == "nt", "Windows Python execution-alias behavior")
-    def test_dsh_plugin_uses_host_bundled_python_when_path_has_store_alias(self):
-        bundled = Path.home() / ".dsh" / "dsh-runtimes" / "dsh-primary-runtime" / "dependencies" / "python" / "python.exe"
-        if not bundled.is_file():
-            self.skipTest("bundled DSH Python runtime is not installed on this test host")
-        script = r"""
-import { pathToFileURL } from 'node:url'
-const mod = await import(pathToFileURL(process.env.FE_PLUGIN_INDEX).href)
-const tools = {}
-mod.apply({
-  effect(fn) { fn() },
-  systemPrompt: { section() { return () => {} } },
-  tools: { register(tool) { tools[tool.name] = tool; return () => {} } },
-})
-const result = await tools.flow_expert_feedback.execute({ action: 'list' }, { signal: null })
-if (!result || result.ok !== true || result.action !== 'list' || !Number.isInteger(result.total)) {
-  throw new Error('bundled Python did not execute feedback list: ' + JSON.stringify(result))
-}
-console.log(JSON.stringify({ ok: true, action: result.action, total: result.total }))
-"""
-        with tempfile.TemporaryDirectory(prefix="fe-no-runtime-") as td:
-            env = {"DSH_HOME": td}
-            for name in ("FLOW_EXPERT_PYTHON", "DSH_PYTHON"):
-                os.environ.pop(name, None)
-            cp = self._run_plugin_js(script, env)
-        self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
-        result = json.loads(cp.stdout.strip().splitlines()[-1])
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["action"], "list")
-
-    def test_portable_plugin_uses_agent_plugins_v1_contract(self):
-        from deploy.release_contract import PORTABLE_PLUGIN_ROOT, verify_portable_plugin
-
-        plugin_root = ROOT / PORTABLE_PLUGIN_ROOT
-        plugin = json.loads((plugin_root / "plugin.json").read_text(encoding="utf-8"))
-        mcp = json.loads((plugin_root / "mcp.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["$schema"], "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json")
-        self.assertEqual(mcp["$schema"], "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json")
-        self.assertNotIn("displayName", plugin)
-        self.assertEqual(verify_portable_plugin(plugin_root), [])
-
-    def test_portable_plugin_bundles_runtime_payload_identically(self):
-        from deploy.release_contract import PORTABLE_PLUGIN_ROOT, portable_plugin_files, sha256_file
-
-        plugin_root = ROOT / PORTABLE_PLUGIN_ROOT
-        expected = {
-            p.relative_to(ROOT).as_posix(): p
-            for p in build_release._runtime_source_paths(ROOT)
-            if p.relative_to(ROOT).parts[0] in ("flow_expert_core", "vendor")
-        }
-        actual = {
-            p.relative_to(plugin_root).as_posix(): p
-            for p in portable_plugin_files(plugin_root)
-            if p.relative_to(plugin_root).parts[0] in ("flow_expert_core", "vendor")
-        }
-        self.assertEqual(set(actual), set(expected))
-        for rel, source in expected.items():
-            self.assertEqual(sha256_file(actual[rel]), sha256_file(source), f"bundled payload drifted: {rel}")
-
-    def test_standalone_plugin_copy_starts_mcp_without_repo_root(self):
-        from deploy.release_contract import PORTABLE_PLUGIN_ROOT
-
-        with tempfile.TemporaryDirectory(prefix="fe-standalone-plugin-") as td:
-            standalone = Path(td) / "flow-expert"
-            shutil.copytree(ROOT / PORTABLE_PLUGIN_ROOT, standalone)
-            env = {k: v for k, v in os.environ.items() if k.upper() in ("SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP")}
-            env.update({
-                "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1",
-                "FLOW_EXPERT_STATE_DIR": str(Path(td) / "state"),
-            })
-            requests = [
-                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                    "protocolVersion": "2024-11-05", "capabilities": {},
-                    "clientInfo": {"name": "release-contract-test", "version": "0.1"}}},
-                {"jsonrpc": "2.0", "method": "notifications/initialized"},
-                {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-                {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                 "params": {"name": "flow_expert_status", "arguments": {"state_dir": str(Path(td) / "state")}}},
-            ]
-            proc = subprocess.run(
-                [sys.executable, "-B", "-X", "utf8", str(standalone / "server" / "flow_expert_mcp.py")],
-                cwd=str(standalone), env=env, input="\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n",
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=45,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stdout[-1000:] + proc.stderr[-1000:])
-            replies = {r["id"]: r for r in (json.loads(line) for line in proc.stdout.splitlines() if line.strip())}
-            self.assertEqual(replies[1]["result"]["serverInfo"], {"name": "flow-expert", "version": "0.2.1"})
-            self.assertEqual(
-                [t["name"] for t in replies[2]["result"]["tools"]],
-                ["flow_expert_status", "flow_expert_selftest", "flow_expert_intent", "flow_expert_feedback"],
-            )
-            status = json.loads(replies[3]["result"]["content"][0]["text"])
-            self.assertTrue(status["ok"], status)
-            self.assertEqual(status["version"], "0.2.1")
 
 
 class ReleaseBuildTests(unittest.TestCase):
@@ -448,6 +286,178 @@ class TransactionalInstallerTests(unittest.TestCase):
             self.assertEqual(rc, 2)
             self.assertEqual(json.loads((prefix / "install_receipt.json").read_text(encoding="utf-8"))["release_id"], old_release)
             self.assertFalse((prefix.parent / (prefix.name + ".staging-" + str(os.getpid()))).exists())
+
+
+def _make_inheritance_repo(root: Path) -> Path:
+    """Release-contract fixture with one generated mirror ownership rule."""
+    repo = _make_repo(root)
+    subprocess.run(["git", "-C", str(repo), "config", "core.autocrlf", "false"], check=True)
+    (repo / "tools" / "release").mkdir(parents=True, exist_ok=True)
+    (repo / "tools" / "release" / "embedded_inheritance.json").write_text(json.dumps({
+        "schema": release_inheritance.MANIFEST_SCHEMA,
+        "generated_mirrors": [{
+            "source": "flow_expert_core",
+            "mirror": "plugins/dsh-flow-expert/_mirror",
+        }],
+    }, indent=2) + "\n", encoding="utf-8", newline="\n")
+    mirror = repo / "plugins" / "dsh-flow-expert" / "_mirror"
+    for source in sorted((repo / "flow_expert_core").rglob("*")):
+        if not source.is_file():
+            continue
+        target = mirror / source.relative_to(repo / "flow_expert_core")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "register generated mirror"], check=True)
+    return repo
+
+
+def _rewrite_zip(source: Path, target: Path, mutate) -> None:
+    with zipfile.ZipFile(source) as zin:
+        entries = {name: zin.read(name) for name in zin.namelist()}
+    mutate(entries)
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zout:
+        for name, data in entries.items():
+            zout.writestr(name, data)
+
+
+class ReleaseInheritanceTests(unittest.TestCase):
+    def test_r0_detects_drift_missing_and_unregistered_copies_then_sync_repairs(self):
+        with tempfile.TemporaryDirectory(prefix="fe-inherit-r0-") as td:
+            repo = _make_inheritance_repo(Path(td) / "repo")
+            inventory = [p.relative_to(repo).as_posix() for p in build_release._runtime_source_paths(repo)]
+            self.assertEqual(release_inheritance.check_inheritance(repo, inventory), [])
+            mirror = repo / "plugins" / "dsh-flow-expert" / "_mirror"
+            (mirror / "cli.py").write_text("tampered\n", encoding="utf-8")
+            (mirror / "cli.py").exists()
+            (mirror / "__init__.py").unlink()
+            (mirror / "stale.py").write_text("stale\n", encoding="utf-8")
+            rogue = repo / "vendor" / "pelint-flow-legacy" / "flow_expert_core" / "rogue.py"
+            rogue.parent.mkdir(parents=True, exist_ok=True)
+            rogue.write_text("rogue\n", encoding="utf-8")
+            inventory = [p.relative_to(repo).as_posix() for p in build_release._runtime_source_paths(repo)]
+            issues = release_inheritance.check_inheritance(repo, inventory)
+            for expected in (
+                "mirror_drift:plugins/dsh-flow-expert/_mirror/cli.py",
+                "mirror_missing:plugins/dsh-flow-expert/_mirror/__init__.py",
+                "mirror_unregistered_file:plugins/dsh-flow-expert/_mirror/stale.py",
+                "unregistered_embedded_copy:vendor/pelint-flow-legacy/flow_expert_core/rogue.py",
+            ):
+                self.assertIn(expected, issues)
+            report = release_inheritance.sync_mirrors(repo, inventory)
+            self.assertIn("plugins/dsh-flow-expert/_mirror/cli.py", report["written"])
+            self.assertIn("plugins/dsh-flow-expert/_mirror/__init__.py", report["written"])
+            self.assertIn("plugins/dsh-flow-expert/_mirror/stale.py", report["removed"])
+            self.assertEqual((mirror / "cli.py").read_bytes(), (repo / "flow_expert_core" / "cli.py").read_bytes())
+            self.assertEqual(release_inheritance.check_inheritance(repo, inventory),
+                             ["unregistered_embedded_copy:vendor/pelint-flow-legacy/flow_expert_core/rogue.py"])
+            rogue.unlink()
+            inventory = [p.relative_to(repo).as_posix() for p in build_release._runtime_source_paths(repo)]
+            self.assertEqual(release_inheritance.check_inheritance(repo, inventory), [])
+
+    def test_r0_real_portable_runtime_without_manifest_fails_closed(self):
+        with tempfile.TemporaryDirectory(prefix="fe-inherit-missing-") as td:
+            repo = _make_repo(Path(td) / "repo")
+            for rel in ("flow_expert_core/entry_service.py",
+                        "plugins/flow-expert-agent-plugin/flow_expert_core/entry_service.py"):
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("STUB = True\n", encoding="utf-8")
+            with self.assertRaisesRegex(release_inheritance.InheritanceError, "ownership manifest missing"):
+                release_inheritance.load_manifest(repo)
+            issues = release_inheritance.check_inheritance(repo, ["flow_expert_core/entry_service.py"])
+            self.assertTrue(any("ownership manifest missing" in issue for issue in issues))
+
+    def test_r1_build_ids_bind_content_and_dirty_builder_is_never_publishable(self):
+        with tempfile.TemporaryDirectory(prefix="fe-inherit-r1-") as td:
+            repo = _make_inheritance_repo(Path(td) / "repo")
+            # Local --allow-dirty with an uncommitted recipe edit must be blocked
+            # from publication even when runtime sources are unchanged.
+            builder = repo / "tools" / "release" / "build_release.py"
+            builder.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / "tools" / "release" / "build_release.py", builder)
+            (repo / "tools" / "release" / "release_inheritance.py").write_bytes(
+                (ROOT / "tools" / "release" / "release_inheritance.py").read_bytes()
+            )
+            dirty = build_release.build_release(repo, Path(td) / "dirty-out", allow_dirty=True)
+            self.assertFalse(dirty["publishable"])
+            self.assertTrue(dirty["release_id"].endswith("-dirty"))
+            build_release.verify_artifact_manifest(Path(dirty["artifact_manifest"]))
+            # Make a clean commit, then two local builds must be identical.
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "builder"], check=True)
+            m1 = build_release.build_release(repo, Path(td) / "out1")
+            m2 = build_release.build_release(repo, Path(td) / "out2")
+            self.assertTrue(m1["publishable"] is False)  # still missing LICENSE in fixture
+            self.assertEqual(m1["build_id"], m2["build_id"])
+            self.assertEqual(m1["archive_sha256"], m2["archive_sha256"])
+            self.assertEqual(Path(m1["archive"]).read_bytes(), Path(m2["archive"]).read_bytes())
+            self.assertEqual(build_release.verify_artifact_manifest(Path(m1["artifact_manifest"])), [])
+            with zipfile.ZipFile(m1["archive"]) as zf:
+                names = set(zf.namelist())
+            self.assertIn("plugins/dsh-flow-expert/_mirror/cli.py", names)
+            self.assertIn("plugins/dsh-flow-expert/_mirror/__init__.py", names)
+            # R1 immutability: same identity cannot be overwritten in-place.
+            with self.assertRaisesRegex(build_release.ReleaseBuildError, "immutable release directory already exists"):
+                build_release.build_release(repo, Path(td) / "out1")
+            # A one-byte ZIP content change must be detected by recomputing
+            # every recorded runtime hash, not by trusting the manifest.
+            changed_copy = Path(td) / "changed-cli.zip"
+            def mutate_cli(entries):
+                entries["flow_expert_core/cli.py"] += b"# mutate artifact copy\n"
+            _rewrite_zip(Path(m1["archive"]), changed_copy, mutate_cli)
+            issues = build_release.verify_artifact_manifest(Path(m1["artifact_manifest"]), changed_copy)
+            self.assertIn("runtime_file_sha256_mismatch:flow_expert_core/cli.py", issues)
+            self.assertIn("runtime_tree_hash_recompute_mismatch", issues)
+            # Changing the recipe changes build_id even with identical runtime bytes.
+            manifest = repo / "tools" / "release" / "embedded_inheritance.json"
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["generated_mirrors"][0]["mirror"] = "plugins/dsh-flow-expert/_mirror"
+            data["note"] = "recipe change"
+            manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+            subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "recipe change"], check=True)
+            m3 = build_release.build_release(repo, Path(td) / "out3")
+            self.assertNotEqual(m1["build_id"], m3["build_id"])
+            self.assertEqual(m1["source_tree_hash"], m3["source_tree_hash"])
+            self.assertNotEqual(m1["archive_sha256"], m3["archive_sha256"])
+            # Old evidence cannot validate the new artifact or vice versa.
+            old_vs_new = build_release.verify_artifact_manifest(Path(m1["artifact_manifest"]), Path(m3["archive"]))
+            self.assertTrue(old_vs_new)
+            self.assertTrue(any("archive_bytes_mismatch" in s or "archive_sha256_mismatch" in s for s in old_vs_new))
+            self.assertIn("identity_mismatch:build_id", old_vs_new)
+
+    def test_r1_verifier_detects_tampered_or_incomplete_archives(self):
+        with tempfile.TemporaryDirectory(prefix="fe-inherit-tamper-") as td:
+            repo = _make_inheritance_repo(Path(td) / "repo")
+            built = build_release.build_release(repo, Path(td) / "out")
+            archive = Path(built["archive"])
+            manifest = Path(built["artifact_manifest"])
+            work = Path(td) / "tamper"
+            work.mkdir()
+            appended = work / "appended.zip"
+            appended.write_bytes(archive.read_bytes() + b"tamper")
+            issues = build_release.verify_artifact_manifest(manifest, appended)
+            self.assertIn("archive_bytes_mismatch", issues)
+            self.assertIn("archive_sha256_mismatch", issues)
+            extra = work / "extra.zip"
+            _rewrite_zip(archive, extra, lambda e: e.__setitem__("injected.txt", b"unregistered"))
+            issues = build_release.verify_artifact_manifest(manifest, extra)
+            self.assertIn("archive_sha256_mismatch", issues)
+            self.assertIn("archive_runtime_file_unregistered:injected.txt", issues)
+            missing = work / "missing.zip"
+            _rewrite_zip(archive, missing, lambda e: e.pop("flow_expert_core/cli.py"))
+            issues = build_release.verify_artifact_manifest(manifest, missing)
+            self.assertIn("archive_runtime_file_missing:flow_expert_core/cli.py", issues)
+            changed = work / "changed.zip"
+            def mutate_embedded(entries):
+                embedded = json.loads(entries["release.json"].decode("utf-8"))
+                embedded["git_commit"] = "0" * 40
+                entries["release.json"] = json.dumps(embedded).encode("utf-8")
+            _rewrite_zip(archive, changed, mutate_embedded)
+            issues = build_release.verify_artifact_manifest(manifest, changed)
+            self.assertIn("embedded_release_json_sha256_mismatch", issues)
+            self.assertIn("identity_mismatch:git_commit", issues)
 
 
 if __name__ == "__main__":

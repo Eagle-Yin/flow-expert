@@ -682,13 +682,13 @@
     "entry_sha256": "0b09f4c58866027df3ec24a5e78ff4cdfa9924592bc1360b675de0397fcac9b7",
     "version": "3.2.0",
     "version_source": "vendor/pelint-flow/VERSION",
-    "engine_sha256": "6085f2cf7894d371490f9bff55fb9fcf487521d83835b7ab3055d2b710c99fd4",
+    "engine_sha256": "156f22f4c426b83d5cc6fbe7a4c7cba0191d6d1ddd6c1061e329e344a7b620ef",
     "engine_sha256_method": "StandardSuite目录哈希：排序相对路径逐文件sha256，按\"rel:sha256\"以换行连接后再sha256（忽略__pycache__/.pyc）",
     "rule_text_owner": "vendor/pelint-flow（唯一规则正文/算法来源；本注册表只登记索引/版本/hash引用，不复制规则正文或算法）",
     "catalog_files": [
       {
         "path": "vendor/pelint-flow/fa_checks_a.py",
-        "sha256": "09dd3608305b4c1ae292e8ef946da67613b3490d21d76516dd77928f20e847ea",
+        "sha256": "29642aa937c8898d7e7b230c5421e1c555fe97d3b4d6f30f109df1a0e1e1324c",
         "rule_ids": [
           "A01",
           "A02",
@@ -753,7 +753,7 @@
       },
       {
         "path": "vendor/pelint-flow/fa_checks_b.py",
-        "sha256": "8d8185027d5a4831321f6a6c1194fc7c03f5cd4b650d4425373c9330a2357c8a",
+        "sha256": "b6cce85a7309146a75707d0df825578affc54678c8f8ddfcfe59d02a892b9f6d",
         "rule_ids": [
           "A34",
           "A35",
@@ -802,7 +802,7 @@
       },
       {
         "path": "vendor/pelint-flow/fa_checks_c.py",
-        "sha256": "55fbb2f4cf0d7bb23553c315bea80dc9f085fbf94bb3b5b66153cd3720739cbb",
+        "sha256": "8be15fd742eceb9d2d74d6a07c7c95fa2ec53ebd42ce5394ce0658bb35d0a9e2",
         "rule_ids": [
           "A10",
           "A30",

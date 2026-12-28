@@ -124,7 +124,7 @@ def _render_draw_nodes(im, d, K, F, S, W, H, HEXTIP, nodes, pos):
             outline = C["kcp_s"] if is_kcp else C["act_s"]
             d.rounded_rectangle([K(x), K(y), K(x + w), K(y + h)], radius=K(8),
                                 fill=fill, outline=outline, width=3)
-            # 数字编号放框外左上角：下缘与框顶重合、与活动左对齐（兵哥 2026-12-08 定）
+            # 数字编号放框外左上角：下缘与框顶重合、与活动左对齐（业务评审 2026-12-08 定）
             _m = re.match(r"^(\d+)", nid)
             if _m:
                 d.text((K(x), K(y)), _m.group(1), font=F(ACT_NUM_FSZ, True), fill="#16233D", anchor="ls")

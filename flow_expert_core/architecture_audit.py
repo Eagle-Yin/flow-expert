@@ -71,7 +71,6 @@ PLATFORM_ADAPTER_MODULES = frozenset({
     "feishu_online",
     "online_review",
     "document_assets",
-    "feedback",
     "document_platforms",
     "document_platforms.feishu",
     "document_platforms.onboarding",
@@ -85,64 +84,82 @@ PLATFORM_ADAPTER_MODULES = frozenset({
     "write_executor",
 })
 OPEN_PLATFORM_POLICY_REL = Path(CORE_DIRNAME) / "policies" / "open_platform_audit.json"
+OPEN_PLATFORM_REQUIRED_LISTS = ("business_patterns", "model_patterns", "platform_patterns",
+                                "host_path_patterns", "forbidden_terms", "fixed_count_literals")
+# Two host-bound shells are the explicit boundary for one provider.  They are
+# still scanned for business/model leakage; only their own provider/path names
+# are allowed.  Other plugin entry shells are scanned in all four categories.
+HOST_BOUND_ENTRY_FILES = frozenset({
+    "plugins/dsh-flow-expert/index.js",
+    "plugins/dsh-flow-expert/package.json",
+    "plugins/flow-expert-agent-plugin/plugin.json",
+    "plugins/flow-expert-agent-plugin/com.doubao/cli.json",
+})
 
 
 def load_open_platform_policy(root: str | os.PathLike[str] | None = None) -> dict[str, Any]:
     """Load the external open-platform audit policy (data, not code literals).
 
-    The policy lives beside the other runtime policy JSON assets so business
-    term lists are never embedded in runtime Python source.  When ``root`` is a
-    minimal test fixture without the asset, fall back to the policy shipped next
-    to this module; a missing policy yields empty pattern lists (fail closed is
-    provided by callers/tests passing an explicit policy).
+    The policy is mandatory reviewed data.  A supplied root must contain it;
+    only the no-root call reads the policy shipped beside this module.  Missing,
+    malformed or empty lists fail closed rather than silently disabling scans.
     """
-    candidates: list[Path] = []
-    if root is not None:
-        candidates.append(Path(root) / OPEN_PLATFORM_POLICY_REL)
-    candidates.append(Path(__file__).resolve().parent / "policies" / "open_platform_audit.json")
-    for path in candidates:
-        try:
-            if path.is_file():
-                data = json.loads(path.read_text(encoding="utf-8-sig"))
-                if isinstance(data, dict):
-                    return data
-        except Exception:  # noqa: BLE001
-            continue
-    return {
-        "schema": "flow-expert.open-platform-audit/1.0",
-        "business_patterns": [], "model_patterns": [],
-        "platform_patterns": [], "host_path_patterns": [],
-    }
+    path = ((Path(root) / OPEN_PLATFORM_POLICY_REL) if root is not None
+            else (Path(__file__).resolve().parent / "policies" / "open_platform_audit.json"))
+    if not path.is_file():
+        raise ValueError("ARCHITECTURE_AUDIT_POLICY_MISSING")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"ARCHITECTURE_AUDIT_POLICY_INVALID:{type(exc).__name__}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("ARCHITECTURE_AUDIT_POLICY_INVALID:object_required")
+    for key in OPEN_PLATFORM_REQUIRED_LISTS:
+        values = data.get(key)
+        if (not isinstance(values, list) or not values
+                or any(not isinstance(x, str) or not x.strip() for x in values)):
+            raise ValueError(f"ARCHITECTURE_AUDIT_POLICY_EMPTY:{key}")
+    for key in ("business_patterns", "model_patterns", "platform_patterns", "host_path_patterns"):
+        for pat in data[key]:
+            try:
+                re.compile(pat, re.I)
+            except re.error as exc:
+                raise ValueError(f"ARCHITECTURE_AUDIT_POLICY_INVALID_REGEX:{key}:{pat}") from exc
+    return data
 
 # ---------------------------------------------------------------------------
 # 1) hardcode scan (same policy as verifier) + negative control
 # ---------------------------------------------------------------------------
 
 def load_scan_policy(root: str | os.PathLike[str]) -> dict[str, Any]:
-    """Load FORBIDDEN_TERMS / FIXED_COUNT_LITERALS from the verifier via AST."""
+    """Load the reviewed hardcode policy as data; missing/empty policy fails closed.
+
+    Earlier versions AST-read a historical verifier that no longer exists,
+    silently producing empty term lists and a false green.  The audited
+    open-platform policy JSON is now the single source for both scans.
+    """
     root = Path(root)
-    p = root / "flow_expert_poc" / "static.py"
-    terms: list[str] = []
-    fixed: set[str] = set()
-    if p.is_file():
-        tree = ast.parse(p.read_text(encoding="utf-8"))
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                name = node.targets[0].id
-                try:
-                    val = ast.literal_eval(node.value)
-                except Exception:  # noqa: BLE001
-                    continue
-                if name == "FORBIDDEN_TERMS" and isinstance(val, (list, tuple)):
-                    terms = [str(x) for x in val]
-                elif name == "FIXED_COUNT_LITERALS" and isinstance(val, (set, list, tuple)):
-                    fixed = {str(x) for x in val}
-    return {
-        "source": "flow_expert_poc/static.py",
-        "source_sha256": sha256_bytes(p.read_bytes()) if p.is_file() else None,
-        "forbidden_terms": terms,
-        "fixed_count_literals": sorted(fixed, key=lambda x: int(x) if x.isdigit() else 0),
-    }
+    candidates = [root / OPEN_PLATFORM_POLICY_REL]
+    for p in candidates:
+        if not p.is_file():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"ARCHITECTURE_AUDIT_POLICY_INVALID:{type(exc).__name__}") from exc
+        terms = data.get("forbidden_terms") if isinstance(data, dict) else None
+        fixed_raw = data.get("fixed_count_literals") if isinstance(data, dict) else None
+        if (not isinstance(terms, list) or not terms or any(not isinstance(x, str) or not x.strip() for x in terms)
+                or not isinstance(fixed_raw, (list, set)) or not fixed_raw):
+            raise ValueError("ARCHITECTURE_AUDIT_POLICY_EMPTY:forbidden_terms and fixed_count_literals are required")
+        fixed = {str(x) for x in fixed_raw}
+        return {
+            "source": str(OPEN_PLATFORM_POLICY_REL).replace("\\", "/"),
+            "source_sha256": sha256_bytes(p.read_bytes()),
+            "forbidden_terms": terms,
+            "fixed_count_literals": sorted(fixed, key=lambda x: int(x) if x.isdigit() else 0),
+        }
+    raise ValueError("ARCHITECTURE_AUDIT_POLICY_MISSING")
 
 
 def _scan_python_text(text: str, policy: Mapping[str, Any], file_label: str = "") -> list[dict[str, Any]]:
@@ -187,7 +204,12 @@ def _scan_python_text(text: str, policy: Mapping[str, Any], file_label: str = ""
 
 
 def scan_generic_code(root: str | os.PathLike[str], *, policy: Mapping[str, Any] | None = None,
-                      extra_dirs: Iterable[str] = ("vendor/pelint-flow",)) -> dict[str, Any]:
+                      extra_dirs: Iterable[str] = (
+                          "vendor/pelint-flow",
+                          "vendor/pelint-flow-legacy",
+                          "plugins/flow-expert-agent-plugin/vendor/pelint-flow",
+                          "plugins/flow-expert-agent-plugin/vendor/pelint-flow-legacy",
+                      )) -> dict[str, Any]:
     """Scan generic core modules (+ inherited engine) for case-specific literals.
 
     Excluded by construction: tests / fixtures / research evidence / seed data /
@@ -197,13 +219,19 @@ def scan_generic_code(root: str | os.PathLike[str], *, policy: Mapping[str, Any]
     pol = dict(policy or load_scan_policy(root))
     scopes: dict[str, Any] = {}
     all_hits: list[dict[str, Any]] = []
-    for label, rel in (("core", CORE_DIRNAME), *[(Path(d).name, d) for d in extra_dirs]):
+    def _scope_label(rel: str) -> str:
+        parts = Path(rel).parts
+        if "flow-expert-agent-plugin" in parts:
+            return "plugin/" + str(Path(rel).relative_to("plugins/flow-expert-agent-plugin")).replace("\\", "/")
+        return str(Path(rel)).replace("\\", "/")
+
+    for label, rel in (("core", CORE_DIRNAME), *[(_scope_label(str(d)), str(d)) for d in extra_dirs]):
         base = root / rel
-        # The scanner itself carries the policy pattern data; never scan the
-        # governance module as product code (self-exclusion like any checker).
+        # No source file is self-excluded: policy words live in JSON data, so
+        # the governance module itself is scanned like any other core module.
         files = sorted(
             p for p in base.glob("*.py")
-            if "__pycache__" not in p.parts and not (label == "core" and p.name == "architecture_audit.py")
+            if "__pycache__" not in p.parts
         ) if base.is_dir() else []
         hits: list[dict[str, Any]] = []
         for f in files:
@@ -214,7 +242,9 @@ def scan_generic_code(root: str | os.PathLike[str], *, policy: Mapping[str, Any]
                          "hit_count": len(hits), "hits": hits}
         all_hits.extend(hits)
     return {
-        "ok": scopes["core"]["hit_count"] == 0,
+        # Every shipped scope is part of the verdict.  A zero-hit core must
+        # never hide personal/business literals in a bundled or legacy engine.
+        "ok": len(all_hits) == 0,
         "policy": {"source": pol.get("source"), "source_sha256": pol.get("source_sha256"),
                    "forbidden_terms": pol.get("forbidden_terms"), "fixed_count_literals": pol.get("fixed_count_literals")},
         "scopes": scopes, "hit_count": len(all_hits), "hits": all_hits,
@@ -226,9 +256,15 @@ def scan_generic_code(root: str | os.PathLike[str], *, policy: Mapping[str, Any]
 
 def hardcode_negative_control(root: str | os.PathLike[str]) -> dict[str, Any]:
     """Probe in a temp dir: sample with flow words/role/code/fixed count must hit."""
-    pol = load_scan_policy(root)
-    terms = pol.get("forbidden_terms") or ["PLACEHOLDER_TERM"]
-    fixed = (pol.get("fixed_count_literals") or ["7"])[-1]
+    try:
+        pol = load_scan_policy(root)
+        terms = pol.get("forbidden_terms") or []
+        fixed_items = pol.get("fixed_count_literals") or []
+        if not terms or not fixed_items:
+            raise ValueError("ARCHITECTURE_AUDIT_POLICY_EMPTY")
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(exc).__name__}:{exc}", "probe_hits": [], "kinds": [], "clean_hits": 0}
+    fixed = fixed_items[-1]
     code_a = '"' + "0" + "0" + "1" + '"'
     code_b = '"' + "0" + "0" + "2" + '"'
     sample = (
@@ -805,10 +841,10 @@ def audit_open_platform(root: str | os.PathLike[str], *,
             text = path.read_text(encoding="utf-8")
         except Exception:  # noqa: BLE001
             continue
-        # Plugin files are host-side shells; business/model bindings belong only
-        # in data/config.  Platform/host path strings in help text are reported
-        # as documentation debt in the audit conclusion rather than code loads.
-        violations.extend(_open_platform_hits(text, pol, rel, ("business", "model")))
+        categories = ("business", "model")
+        if rel not in HOST_BOUND_ENTRY_FILES:
+            categories = ("business", "model", "platform", "host_path")
+        violations.extend(_open_platform_hits(text, pol, rel, categories))
     return {
         "ok": not violations,
         "schema": "flow-expert.open-platform-audit.result/1.0",
@@ -817,6 +853,7 @@ def audit_open_platform(root: str | os.PathLike[str], *,
         "violations": violations,
         "platform_checked_modules": sorted(platform_checked),
         "allowed_platform_adapter_modules": sorted(set(inventory["platform_adapter_modules"]) & PLATFORM_ADAPTER_MODULES),
+        "host_bound_entry_files": sorted(HOST_BOUND_ENTRY_FILES & set(inventory["plugin_entry_files"])),
         "inventory": inventory,
         "note": "feishu/online document provider code is allowed only in the adapter boundary; "
                 "orchestration/kernel modules must stay provider-neutral.",

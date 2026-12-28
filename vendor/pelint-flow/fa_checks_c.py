@@ -5,6 +5,10 @@
 """
 
 from fa_common import F, hex_ids, need_offset, flow_columns
+from fg_common import (
+    EXT_FSZ, EXT_INSET, EXT_LH, TERM_FSZ, TERM_LH, capsule_inner_width,
+    term_box_layout,
+)
 
 
 
@@ -111,21 +115,37 @@ def check_text(ctx):
             continue
         b, t = pos[k], v.get("type")
         if t == "act":
-            f, pad, lh = F(22, True), 20, 27
+            f, pad, lh = F(24, True), 20, 29
         elif t == "hex":
-            f, pad, lh = F(13, True), 50, 17
+            f, pad, lh = F(24, True), 48, 29
         elif t == "from" and b["h"] < 40:
             # E-ALT-4：多来源跳入圆按活动高度缩小，字号/内边距与 fg_render 同口径
             fs = max(8, int(round(b["h"] * 0.42)))
             f, pad, lh = F(fs, True), max(1, int(round(fs * 0.25))), fs + 3
-        elif t in ("term", "to", "from"):
-            f, pad, lh = F(20 if t == "term" else 15, True), 18, 24
+        elif t == "term":
+            # Match the lines actually drawn by the shared stadium policy, then
+            # verify the *actual* box from routes_all.json.  Width matters here:
+            # a stadium's rounded caps remove width near its top/bottom ink band.
+            f, lh = F(TERM_FSZ, True), TERM_LH
+            ls = term_box_layout(str(v.get("label", "")))["lines"]
+            avail = capsule_inner_width(b["w"], b["h"], len(ls))
+            widths = [f.getlength(line) for line in ls]
+            if (len(ls) * lh > b["h"] + 1
+                    or any(wd + 3.0 > avail for wd in widths)):
+                ovf.append((k, "stadium", len(ls), max(widths or [0.0]), round(avail, 2), b["h"]))
+            continue
+        elif t in ("to", "from"):
+            f, pad, lh = F(15, True), 18, 24
         elif t == "ext":
-            f, pad, lh = F(12), 12, 15
+            # Two inner rules are drawn at 9px from each edge; leave 5px more
+            # on both sides for glyph ink.  Anything measured against the old
+            # 12px total pad crossed the inner rules (and sometimes the border).
+            f, pad, lh = F(EXT_FSZ), EXT_INSET, EXT_LH
         else:
             continue
         ls = wrap(v.get("label", ""), f, b["w"] - pad)
-        if len(ls) * lh > b["h"] + 1:
+        if (len(ls) * lh > b["h"] + 1
+                or (t == "ext" and any(f.getlength(line) > b["w"] - pad + 1 for line in ls))):
             ovf.append((k, len(ls), len(ls) * lh, b["h"]))
     rec("A10 文字溢出", not ovf, "溢出 %d %s" % (len(ovf), ovf[:4]))
 

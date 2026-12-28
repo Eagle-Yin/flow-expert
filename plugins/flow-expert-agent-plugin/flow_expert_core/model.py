@@ -115,6 +115,95 @@ def derive_activity_flow_graph(process_code: str, activities: list[dict[str, Any
             "derivation": "deterministic_activity_order_io_binding"}
 
 
+def activity_flow_graph_from_flowchart(process_code: str, activities: list[dict[str, Any]],
+                                      flowchart: Any, *,
+                                      roles: list[dict[str, Any]] | None = None,
+                                      kcps: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """Project an explicit caller-authored activity flowchart into FlowModel form.
+
+    A stage-1 draft may supply ``flowchart.nodes`` / ``flowchart.edges`` (or the
+    equivalent ``flow_nodes`` / ``flow_edges``).  Those edges are part of the
+    caller's confirmed process semantics: never replace them by numbering-order
+    or I/O-name heuristics.  Missing/empty explicit nodes return ``None`` so the
+    legacy derivation can remain the documented fallback; a present graph that
+    cannot be resolved fails closed instead of silently losing topology.
+    """
+    if not isinstance(flowchart, dict):
+        return None
+    raw_nodes = flowchart.get("flow_nodes")
+    if raw_nodes is None:
+        raw_nodes = flowchart.get("nodes")
+    if not isinstance(raw_nodes, list) or not raw_nodes:
+        return None
+    raw_edges = flowchart.get("flow_edges")
+    if raw_edges is None:
+        raw_edges = flowchart.get("edges")
+    if raw_edges is None:
+        raw_edges = []
+    if not isinstance(raw_edges, list):
+        raise FlowGraphDerivationError("显式流程图 edges 必须是数组", code="G4_FLOW_EXPLICIT_EDGES_INVALID")
+    acts = {str(a.get("code")): a for a in (activities or [])
+            if isinstance(a, dict) and a.get("code")}
+    by_id = {str(a.get("id")): a for a in acts.values() if a.get("id")}
+    role_by_id = {r.get("id"): r.get("name") for r in (roles or []) if isinstance(r, dict)}
+    kcp_by_act: dict[str, list[dict[str, Any]]] = {}
+    for k in (kcps or []):
+        if isinstance(k, dict):
+            kcp_by_act.setdefault(str(k.get("activity_ref") or ""), []).append(k)
+    alias_to_code: dict[str, str] = {}
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in raw_nodes:
+        if not isinstance(raw, dict):
+            raise FlowGraphDerivationError("显式流程图节点必须是对象", code="G4_FLOW_EXPLICIT_NODE_INVALID")
+        raw_id = str(raw.get("id") or "").strip()
+        raw_nid = str(raw.get("node_id") or "").strip()
+        raw_code = str(raw.get("code") or "").strip()
+        aref = str(raw.get("activity_ref") or "").strip()
+        act = (by_id.get(aref) or acts.get(raw_code) or acts.get(raw_nid) or acts.get(raw_id)
+               or by_id.get(raw_nid) or by_id.get(raw_id))
+        if act is None:
+            raise FlowGraphDerivationError(
+                "显式流程图节点未匹配到活动：%s" % (raw_code or raw_nid or raw_id or "<empty>"),
+                code="G4_FLOW_EXPLICIT_NODE_UNKNOWN")
+        code = str(act["code"])
+        if code in seen:
+            raise FlowGraphDerivationError("显式流程图节点重复：%s" % code,
+                                           code="G4_FLOW_EXPLICIT_NODE_DUPLICATE")
+        seen.add(code)
+        role_name = next((role_by_id.get(rid, "") for rid in (act.get("role_refs") or [])
+                          if role_by_id.get(rid)), "") or str(act.get("role_text") or "")
+        ks = kcp_by_act.get(str(act.get("id") or ""), [])
+        kref = str(ks[0].get("id") or ks[0].get("code") or "") if ks else ""
+        nodes.append({"id": code, "node_id": code, "kind": "activity",
+                      "name": str(act.get("name") or raw.get("name") or ""),
+                      "role_text": role_name, "activity_ref": act.get("id", ""),
+                      "kcp_ref": kref, "kcp_flag": bool(kref)})
+        for alias in (raw_id, raw_nid, raw_code, aref, code, str(act.get("id") or "")):
+            if alias:
+                alias_to_code[alias] = code
+    edges: list[dict[str, Any]] = []
+    for idx, raw in enumerate(raw_edges, start=1):
+        if not isinstance(raw, dict):
+            raise FlowGraphDerivationError("显式流程图边必须是对象", code="G4_FLOW_EXPLICIT_EDGE_INVALID")
+        src = str(raw.get("source_node_id") or raw.get("from") or raw.get("source") or "").strip()
+        tgt = str(raw.get("target_node_id") or raw.get("to") or raw.get("target") or "").strip()
+        if not src or not tgt or src not in alias_to_code or tgt not in alias_to_code:
+            raise FlowGraphDerivationError("显式流程图边端点未匹配到节点：%s->%s" % (src, tgt),
+                                           code="G4_FLOW_EXPLICIT_EDGE_UNKNOWN")
+        condition = str(raw.get("condition") or raw.get("label") or "").strip()
+        label = str(raw.get("label") or condition).strip()
+        code = str(raw.get("code") or "E%03d" % idx)
+        edge = {"id": str(raw.get("id") or stable_id(process_code, "flow_edge", code)),
+                "code": code, "source_node_id": alias_to_code[src],
+                "target_node_id": alias_to_code[tgt],
+                "kind": str(raw.get("kind") or "sequence").strip() or "sequence",
+                "condition": condition, "label": label}
+        edges.append(edge)
+    return {"schema": "flow.expert.staged-flow-graph/1.0", "nodes": nodes, "edges": edges,
+            "derivation": "caller_explicit_flowchart"}
+
+
 def sha256_hex(data: bytes | str) -> str:
     if isinstance(data, str):
         data = data.encode("utf-8")

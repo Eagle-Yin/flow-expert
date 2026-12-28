@@ -2,7 +2,7 @@
   "schema": "flow-expert.standards-index/2.0",
   "name": "流程专家标准库",
   "version": 2,
-  "updated_at": "2026-12-23",
+  "updated_at": "2026-12-28T02:05:23+08:00",
   "hash_algorithm": "sha256",
   "note": "唯一标准资产清单/锁：entries登记standards目录内全部受管文本资产（原规范原文/模版/业务定义/rubric/规则注册表/模板契约/兼容占位），带version+sha256+chars+bytes；external_assets登记只读模板xlsx与vendor/pelint-flow引擎。加载时由quality_standard.verify_standards_index fail-closed校验；私有URL/文档ID不随开源分发，由部署环境外部配置。",
   "entries": [
@@ -69,9 +69,9 @@
       "source_docx": "<external-private-document-id-not-bundled>",
       "bytes": 62867,
       "chars": 44476,
-      "sha256": "8159f443778b9e738b67d4dcc14692c45190b11727f0d2804f68ed4ead4fa033",
+      "sha256": "bf0447eac9b9c6dab1b8f04e58dacf6a98fc6ec9c684785821140a5f7c64f2b9",
       "role": "唯一机读规则注册表：原18条Q-*原义保留 + canonical_rules规范/结构规则 + rubric机器配置 + scope_overrides（7.2固定留空）+ citation_corrections + diagram_rule_index（只引用vendor/pelint-flow实际规则+版本/hash）；2026-12-22追加flow_design_principles（A规则/新单源checker绑定与gap）",
-      "updated_at": "2026-12-23"
+      "updated_at": "2026-12-27"
     },
     {
       "id": "template-contract",
@@ -127,8 +127,8 @@
       "kind": "engine",
       "path": "vendor/pelint-flow",
       "version": "3.2.0",
-      "sha256": "6085f2cf7894d371490f9bff55fb9fcf487521d83835b7ab3055d2b710c99fd4",
-      "bytes": 422731,
+      "sha256": "156f22f4c426b83d5cc6fbe7a4c7cba0191d6d1ddd6c1061e329e344a7b620ef",
+      "bytes": 435255,
       "file_count": 21,
       "role": "流程图生成/审图唯一引擎；规则正文与算法保留在vendor内部，不在规范库复制"
     }

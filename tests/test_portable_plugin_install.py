@@ -304,8 +304,11 @@ def _assert_installed_package_matches_source(
         testcase.assertIn(release_rel, by_release_path, f"release.json files missing {release_rel}")
         testcase.assertEqual(by_release_path[release_rel]["sha256"], sha)
         testcase.assertEqual(by_release_path[release_rel]["bytes"], len(source_bytes))
-        if forbidden_install_path and Path(rel).suffix.lower() != ".xlsx":
-            text = installed_bytes.decode("utf-8")
+        if forbidden_install_path:
+            try:
+                text = installed_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                continue  # binary template assets contain no install-path text
             testcase.assertNotIn(forbidden_install_path, text, f"{rel} must stay install-prefix independent")
     testcase.assertEqual(rc.verify_portable_plugin(installed_root, portable_meta), [])
     testcase.assertEqual(rc.portable_plugin_manifest(installed_root)["digest"], portable_meta["digest"])
@@ -583,10 +586,19 @@ class PortablePluginInstallTests(unittest.TestCase):
             self.assertIn("PORTABLE_PLUGIN_BINDING", cp.stdout)
             self.assertIn("INSTALL_OK", cp.stdout)
             self.assertNotIn("DOUBAO_MCP_READY", cp.stdout)
+            self.assertIn("HERMES_MCP_READY", cp.stdout)
             self.assertNotIn("DSH_PROFILE_ACTIVATION", cp.stdout)
             _assert_sentinels_unchanged(self, sentinels)
             self.assertFalse((prefix / "integration" / "doubao_mcp.json").exists())
             self.assertFalse((prefix / "integration" / "dsh_portable_plugin.json").exists())
+            hermes_launcher = prefix / "bin" / ("flow-expert-mcp.cmd" if os.name == "nt" else "flow-expert-mcp")
+            self.assertTrue(hermes_launcher.is_file())
+            hermes_mcp = json.loads((prefix / "integration" / "hermes_mcp.json").read_text(encoding="utf-8"))
+            self.assertEqual(hermes_mcp["command"], str(hermes_launcher))
+            self.assertEqual(hermes_mcp["args"], [])
+            self.assertEqual(hermes_mcp["env"]["FLOW_EXPERT_MCP_ALLOW_WRITE"], "1")
+            self.assertEqual(hermes_mcp["env"]["PYTHONPATH"], str(prefix))
+            _assert_no_model_config_keys(self, hermes_mcp, "hermes_mcp.json", allow_boundary_policy=True)
 
             installed_root = prefix / rc.PORTABLE_PLUGIN_ROOT
             _assert_installed_package_matches_source(
@@ -622,6 +634,8 @@ class PortablePluginInstallTests(unittest.TestCase):
             binding = _assert_portable_binding(self, prefix, "hermes", registered=registered)
             self.assertEqual(binding["standard_skill"], str(installed_root / "skills" / "flow-expert" / "SKILL.md"))
             self.assertEqual(binding["mcp_config"], str(installed_root / "mcp.json"))
+            self.assertEqual(binding["mcp_launcher"], str(hermes_launcher))
+            self.assertEqual(binding["mcp_launcher_config"], str(prefix / "integration" / "hermes_mcp.json"))
             thin = (prefix / "skills" / "flow-expert" / "SKILL.md").read_text(encoding="utf-8")
             for required in ("纯工具边界", "不需要宿主向插件暴露模型接口", "宿主平台自动提供的 Agent 主模型"):
                 self.assertIn(required, thin)

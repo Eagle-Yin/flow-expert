@@ -162,7 +162,7 @@ def call_tool(name: str, args: dict) -> tuple[bool, str]:
         write = bool(args.get("allow_write"))
         if write and os.environ.get("FLOW_EXPERT_MCP_ALLOW_WRITE") != "1":
             return False, json.dumps({"ok": False, "stage": "mcp", "reason": "MCP_WRITE_NOT_ENABLED",
-                                      "hint": "当前是未经安装包装器启动的原始MCP进程，默认只读。请由安装器重新生成并启用flow-expert-mcp本地启动器；不要要求豆包聊天用户寻找不存在的界面开关。"}, ensure_ascii=False)
+                                      "hint": "当前是未经安装包装器启动的原始MCP进程，默认只读。请由运维安装器重新生成并启用flow-expert-mcp本地启动器；不要要求最终用户寻找不存在的界面开关。"}, ensure_ascii=False)
         a = ["intent", intent, "--request-json", json.dumps(request, ensure_ascii=False)]
         if write:
             a.append("--allow-write")

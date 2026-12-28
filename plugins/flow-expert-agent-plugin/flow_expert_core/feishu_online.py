@@ -1311,11 +1311,36 @@ class FeishuOnlineAdapter:
 
     def doc_permission_members(self, doc_token: str, *,
                                resource_type: str = "docx") -> list[dict[str, Any]]:
-        data = self.client.api_data(
-            "GET", f"/drive/v1/permissions/{_q(doc_token)}/members",
-            params={"type": resource_type}, what="list document permission members",
+        items: list[dict[str, Any]] = []
+        page_token = ""
+        for _ in range(80):
+            params: dict[str, Any] = {"type": resource_type, "page_size": 100}
+            if page_token:
+                params["page_token"] = page_token
+            data = self.client.api_data(
+                "GET", f"/drive/v1/permissions/{_q(doc_token)}/members",
+                params=params, what="list document permission members",
+            )
+            page_items = data.get("items") or []
+            if not isinstance(page_items, list):
+                raise FeishuOnlineError(
+                    "permission members items is not a list", stage="protocol", reason="invalid_response",
+                    hint="核对协作者列表接口响应结构",
+                )
+            items.extend(dict(it) for it in page_items if isinstance(it, Mapping))
+            if not data.get("has_more"):
+                return items
+            page_token = str(data.get("page_token") or "")
+            if not page_token:
+                raise FeishuOnlineError(
+                    "permission members pagination has_more=true without page_token", stage="protocol",
+                    reason="pagination_token_missing",
+                    hint="协作者列表分页不完整：拒绝静默截断，请检查接口响应后重试",
+                )
+        raise FeishuOnlineError(
+            "permission members pagination exceeded 80 pages", stage="protocol", reason="pagination_limit",
+            hint="协作者列表分页超过安全上限，拒绝不完整回读",
         )
-        return [dict(it) for it in (data.get("items") or []) if isinstance(it, Mapping)]
 
     def add_doc_permission_member(self, doc_token: str, member_id: str, *,
                                   member_type: str = "openid", resource_type: str = "docx",
@@ -1329,6 +1354,28 @@ class FeishuOnlineAdapter:
             "POST", f"/drive/v1/permissions/{_q(doc_token)}/members",
             params={"type": resource_type, "need_notification": "false"},
             body={"member_type": mt, "member_id": mid, "perm": perm}, what="grant document collaboration",
+        )
+        return {"ok": True, "response_keys": sorted(data.keys())}
+
+    def update_doc_permission_member(self, doc_token: str, member_id: str, *,
+                                     member_type: str = "openid", resource_type: str = "docx",
+                                     perm: str = "full_access",
+                                     perm_type: str = "") -> dict[str, Any]:
+        """Change an existing collaborator's permission (never adds/removes owner)."""
+        mid = str(member_id or "").strip()
+        mt = str(member_type or "openid").strip()
+        if not mid or mt not in ("openid", "userid", "unionid", "email"):
+            raise FeishuOnlineError("valid member_id and member_type required",
+                                    stage="argument", reason="owner_member_required")
+        body: dict[str, Any] = {"member_type": mt, "perm": perm}
+        # Preserve a wiki single-page grant instead of widening it to the whole
+        # container. The Drive API defaults this field to container when omitted.
+        if perm_type in ("container", "single_page"):
+            body["perm_type"] = perm_type
+        data = self.client.api_data(
+            "PUT", f"/drive/v1/permissions/{_q(doc_token)}/members/{_q(mid)}",
+            params={"type": resource_type, "need_notification": "false"},
+            body=body, what="upgrade document collaboration",
         )
         return {"ok": True, "response_keys": sorted(data.keys())}
 
@@ -1391,7 +1438,8 @@ _WRITE_METHODS = (
     "create_root_image_block", "delete_root_children", "upload_image",
     "replace_image_block", "replace_doc_image", "copy_file",
     "set_column_width", "set_cell_style", "update_sheet_properties", "delete_dimension",
-    "transfer_doc_owner", "add_doc_permission_member", "set_cell_range_format",
+    "transfer_doc_owner", "add_doc_permission_member", "update_doc_permission_member",
+    "set_cell_range_format",
 )
 
 

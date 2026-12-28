@@ -1,0 +1,9 @@
+{
+  "schema": "flow-expert.confirmation-identity-guard/1.0",
+  "description": "通用 AI 模型家族词表，仅用于拒绝 AI/自动身份冒充真实用户确认；不含模型端点、凭据、业务或部署配置。词表缺失或损坏时确认门禁失败关闭。",
+  "model_family_tokens": [
+    "gpt", "chatgpt", "claude", "deepseek", "qwen", "gemini", "llama",
+    "mistral", "mixtral", "grok", "openai", "anthropic", "copilot",
+    "perplexity", "doubao", "ernie", "kimi", "glm"
+  ]
+}

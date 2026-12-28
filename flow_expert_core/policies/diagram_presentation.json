@@ -1,0 +1,55 @@
+{
+  "schema": "flow.expert.diagram-original-integrity-policy/2.0",
+  "policy_id": "original-artifact-integrity/2026-12-28",
+  "enforcement": "artifact_integrity_only",
+  "statement": "The required deliverable is the complete single original PNG produced by the approved flowchart renderer from the caller's model. Integrity checks cover the real PNG, registered native render scale, nonblank content and absence of edge-touching ink. Document-fit type estimates and aspect ratio below are advisory engineering metrics only and never reject, rewrite, split, crop, redraw or substitute the original.",
+  "reference_viewport_px": 1920,
+  "logical_font_px": {
+    "body": 24,
+    "terminal": 24,
+    "role": 24,
+    "secondary": 24,
+    "annotation": 11,
+    "gate": 13,
+    "jump": 11,
+    "document": 10
+  },
+  "min_effective_font_px": {
+    "body": 12.0,
+    "terminal": 12.0,
+    "role": 12.0,
+    "secondary": 12.0,
+    "annotation": 12.0,
+    "gate": 12.0,
+    "jump": 12.0,
+    "document": 12.0
+  },
+  "expected_render_scale": 2.0,
+  "fallback_render_scale": 2.0,
+  "text_classes_by_node_type": {
+    "act": "body",
+    "term": "terminal",
+    "role": "role",
+    "evt": "secondary",
+    "hex": "secondary",
+    "gate": "gate",
+    "and": "gate",
+    "to": "jump",
+    "from": "jump",
+    "ext": "secondary"
+  },
+  "max_aspect_ratio": 6.0,
+  "max_content_edge_margin_px": 0,
+  "remediation": {
+    "prefer": [
+      "deliver the complete single original PNG produced by the approved renderer from the caller's model",
+      "repair actual artifact integrity defects in the renderer or model and regenerate a complete original; never edit, shrink, crop, split or composite the delivered bitmap"
+    ],
+    "forbid": [
+      "using online document display width or projected font size as a reason to reject or change the required original diagram",
+      "changing the activity label policy automatically to satisfy a document-fit metric",
+      "splitting, cropping, resizing, redrawing, stitching or substituting multiple views or composites for the original",
+      "weakening PNG, renderer-scale, clipping, branch-fidelity, hash or full-rule integrity checks"
+    ]
+  }
+}

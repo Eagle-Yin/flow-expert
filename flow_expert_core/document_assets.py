@@ -327,15 +327,45 @@ def embed_image(flow: str, png_path: str | Path, *, dry_run: bool = False,
 
 
 def embed_image_file(adapter: FeishuOnlineAdapter, doc_token: str, png_path: str | Path, *,
-                     flow_title: str = "", evidence_dir: str | Path | None = None) -> dict[str, Any]:
+                     flow_title: str = "", evidence_dir: str | Path | None = None,
+                     expected_sha256: str | Path | None = None) -> dict[str, Any]:
     """Generic product entry for embedding a generated diagram PNG into a document's 3.2 slot.
 
     Unlike the legacy ``embed_image(flow, ...)`` PoC helper, this takes an explicit
     adapter/doc token and never requires a flow key or hardcoded token mapping.
     """
     png = Path(png_path)
+    # Bind hash, dimensions and uploaded bytes to ONE immutable read.  Reading
+    # the path a second time for png_info() leaves a TOCTOU window in which a
+    # swapped file could pass the expected-hash check while other bytes are
+    # uploaded/recorded as evidence.
     blob = png.read_bytes()
-    info = ds.png_info(png)
+    info: dict[str, Any] = {
+        "file": png.name, "bytes": len(blob), "sha256": ds.sha256_bytes(blob),
+    }
+    try:
+        import warnings
+        from PIL import Image
+        old_max_pixels = getattr(Image, "MAX_IMAGE_PIXELS", None)
+        try:
+            Image.MAX_IMAGE_PIXELS = None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with Image.open(io.BytesIO(blob)) as im:
+                    info["width"], info["height"] = int(im.size[0]), int(im.size[1])
+                    info["format"] = im.format
+                    info["mode"] = im.mode
+        finally:
+            Image.MAX_IMAGE_PIXELS = old_max_pixels
+    except Exception as exc:  # noqa: BLE001
+        info["image_error"] = f"{type(exc).__name__}: {exc}"
+    # The embedding step must present the exact artifact that passed the
+    # renderer/presentation gate.  Check before any document mutation; a file
+    # swapped between review and embed is a hard refusal, not a readback warning.
+    if expected_sha256 is not None and str(info["sha256"]).lower() != str(expected_sha256).strip().lower():
+        raise ValueError(
+            "DIAGRAM_PNG_SHA256_MISMATCH:expected=%s,actual=%s" % (expected_sha256, info["sha256"])
+        )
     ev_dir = Path(evidence_dir) if evidence_dir else (_default_embed_dir() / "generic")
     ev_dir.mkdir(parents=True, exist_ok=True)
     if flow_title:
@@ -406,7 +436,7 @@ def embed_image_file(adapter: FeishuOnlineAdapter, doc_token: str, png_path: str
     result["verdict"]["ok"] = all(result["verdict"].values())
     result["ok"] = result["verdict"]["ok"]
     ds.write_json(ev_dir / "result.json", result)
-    shutil.copyfile(png, ev_dir / png.name)
+    (ev_dir / png.name).write_bytes(blob)
     return result
 
 

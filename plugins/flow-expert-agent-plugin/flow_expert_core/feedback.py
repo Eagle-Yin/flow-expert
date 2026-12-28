@@ -23,11 +23,11 @@ PROBLEM_HINTS = (
     "希望", "建议", "需要", "应该", "请", "优化", "改进", "重复", "错位", "重叠",
 )
 CATEGORY_HINTS = {
-    "安装部署": ("安装", "部署", "启动", "插件", "profile", "DSH", "豆包", "Hermes", "zip"),
+    "安装部署": ("安装", "部署", "启动", "插件", "profile", "运行环境", "客户端", "压缩包"),
     "图表": ("图", "连线", "箭头", "泳道", "对齐", "重叠", "截断", "A17", "A36"),
     "文档": ("文档", "章节", "表格", "批注", "回复", "BI", "L5", "L6", "KCP", "规则"),
-    "导出": ("导出", "xlsx", "Excel", "行高", "边框", "换行", "宽度"),
-    "测试": ("测试", "用例", "PoC", "manual", "UAT", "验收"),
+    "导出": ("导出", "xlsx", "电子表格", "工作簿", "行高", "边框", "换行", "宽度"),
+    "测试": ("测试", "用例", "实测", "manual", "验收"),
     "权限": ("权限", "授权", "token", "凭据", "登录"),
     "性能": ("慢", "卡", "超时", "耗时", "性能"),
     "交互": ("交互", "按钮", "界面", "提示", "引导", "新会话", "重启"),
@@ -276,18 +276,10 @@ def sync_issues_to_feishu(*, doc: str, allow_write: bool = False, env_file: str 
                 "doc_token": token[:6] + "…", "markdown_preview": md[:1200],
                 "hint": "确认预览后加 --allow-write 才会写入指定问题搜集文档"}
     if adapter is None:
-        from .feishu_online import FeishuOnlineAdapter, config_from_env, load_env_file
-        override = os.environ.get("FLOW_EXPERT_ENV_FILE") or (
-            str(Path(os.environ["FLOW_EXPERT_HOME"]).expanduser() / ".env") if os.environ.get("FLOW_EXPERT_HOME") else "")
-        candidates = [Path(env_file)] if env_file else [
-            *([Path(override)] if override else []),
-            Path.home() / ".flow-expert" / ".env",
-        ]
-        found = next((p for p in candidates if p.is_file()), None)
-        if found is None:
-            return {"ok": False, "action": "sync", "reason": "ENV_FILE_NOT_FOUND",
-                    "hint": "提供 --env-file 或配置对应文档平台凭据"}
-        adapter = FeishuOnlineAdapter(config_from_env(load_env_file(found)))
+        # Provider selection and credentials belong to the host adapter shell,
+        # not to this generic feedback formatter/ledger service.
+        return {"ok": False, "action": "sync", "reason": "DOCUMENT_ADAPTER_REQUIRED",
+                "hint": "由宿主适配层注入文档适配器；本服务不选择外部服务提供方、不读取凭据"}
     meta = adapter.get_doc_meta(token)
     raw_before = adapter.get_doc_raw_content(token) or ""
     items = adapter.list_doc_blocks(token)

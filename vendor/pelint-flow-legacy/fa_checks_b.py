@@ -49,7 +49,7 @@ def check_up(ctx):
                         lo = max(min(p1[0], q1[0]), min(p2[0], q2[0]))
                         hi = min(max(p1[0], q1[0]), max(p2[0], q2[0]))
                         # 同一源六边形的兄弟分支在源右缘附近的短横段属"同源流出"，
-                        # 允许重叠（兵哥 2026-11-18 原则）；只在两条线同源时才豁免
+                        # 允许重叠（业务评审 2026-11-18 原则）；只在两条线同源时才豁免
                         _same_src = k1.split("->")[0] == k2.split("->")[0]
                         if hi - lo > 1.0 and not _same_src                                 and abs(p1[1] - (geo["lane_y0"] - 24)) > 1e-6:
                             a34.append((k1, k2, "水平重叠%.0f" % (hi - lo)))
@@ -106,7 +106,7 @@ def check_struct(ctx):
         ctx["rec"], ctx["W"], ctx["H"])
     lane_bottom = ctx["lane_bottom"]
 
-    # A37 开始节点入度为 0（兵哥 2026-11-18 第 1 条）：上游只能经场景事件流入活动
+    # A37 开始节点入度为 0（业务评审 2026-11-18 第 1 条）：上游只能经场景事件流入活动
     a37 = []
     for k, v in nodes.items():
         if v.get("type") != "term" or "开始" not in str(v.get("label", "")):
@@ -165,7 +165,7 @@ def check_center(ctx):
         d = abs((pos[k]["y"] + pos[k]["h"] / 2.0) - (pos[_outs[0]]["y"] + pos[_outs[0]]["h"] / 2.0))
         if d <= 1.0:
             continue
-        # 退守（兵哥 2026-11-18 第 4 条）：目标与来源不同行时，允许改为与**流出活动**同中心线
+        # 退守（业务评审 2026-11-18 第 4 条）：目标与来源不同行时，允许改为与**流出活动**同中心线
         _ps = [e["f"] for e in edges if e["t"] == k and not e.get("loop") and e["f"] in pos]
         _ok_src = any(abs((pos[k]["y"] + pos[k]["h"] / 2.0)
                           - (pos[_p]["y"] + pos[_p]["h"] / 2.0)) <= 1.0 for _p in _ps)
@@ -182,7 +182,7 @@ def check_align_par(ctx):
         ctx["rec"], ctx["W"], ctx["H"])
     lane_bottom = ctx["lane_bottom"]
 
-    # A41 同源场景事件"并列优先"（兵哥 2026-11-19 三级让位第 1 级）：
+    # A41 同源场景事件"并列优先"（业务评审 2026-11-19 三级让位第 1 级）：
     #   兄弟六边形的目标**全落在流出活动那一行**时，并列与对目标同时成立、没有任何冲突，
     #   此时必须全部并列（同一 cy = 流出活动 cy）。目标不在该行时交给 A42 判退守，本条不表态。
     _b41 = hex_by_src(nodes, edges, pos)
@@ -223,7 +223,7 @@ def check_align_rows(ctx):
     lane_bottom = ctx["lane_bottom"]
     _direct = direct_pairs(nodes, edges, pos)
 
-    # A42 同源场景事件落位（兵哥 2026-11-20 修订 V2.10）：
+    # A42 同源场景事件落位（业务评审 2026-11-20 修订 V2.10）：
     #   ① 每个兄弟六边形只许落在两条线上——"它流入的活动行"或"它流出活动行"；落在第三行＝凭空造行。
     #   ② 留在目标行 R 上的兄弟，不得切断 R 行上任何 活动→活动 直连段（那是"活动的左右对齐"，
     #      优先级高于并列与对目标）；切断了就必须退回流出活动行。
@@ -270,7 +270,7 @@ def check_align_col(ctx):
         ctx["rec"], ctx["W"], ctx["H"])
     lane_bottom = ctx["lane_bottom"]
 
-    # A44 同源兄弟六边形必须同列（兵哥 2026-11-20：「两个六边形要上下左右对齐」）
+    # A44 同源兄弟六边形必须同列（业务评审 2026-11-20：「两个六边形要上下左右对齐」）
     #    A39 只管 cy（左右对齐），A41/A42/A43 只管行（落哪条线、有没有切断直连），
     #    没有任何一条管 x（上下对齐）。结果是同源两支各按自己目标的列落位，斜向错开——
     #    实测 EVT5：场景① 在 col16、场景② 在 col18，x 差 640px，视觉上完全不成对。
@@ -316,7 +316,7 @@ def check_and_or(ctx):
     geo, nodes, edges, routes, pos, rec, W, H = (
         ctx["geo"], ctx["nodes"], ctx["edges"], ctx["routes"], ctx["pos"],
         ctx["rec"], ctx["W"], ctx["H"])
-    # A45 表左不表右（兵哥 2026-12-08 定）：AND/OR 只表示"多个活动/场景汇合通过"，入度必须≥2；
+    # A45 表左不表右（业务评审 2026-12-08 定）：AND/OR 只表示"多个活动/场景汇合通过"，入度必须≥2；
     #     "AND 后并行触发 N 个活动"直接并行流出即可，无需再添符号——入度<2 的就是多余分发符。
     a45 = []
     for k, v in nodes.items():
@@ -329,7 +329,7 @@ def check_and_or(ctx):
 
 
 def check_multi_role(ctx):
-    """A46-A47：多角色协同副本/主责机算校验（兵哥 2026-12-08 第 5 条）。
+    """A46-A47：多角色协同副本/主责机算校验（业务评审 2026-12-08 第 5 条）。
 
     同一活动多泳道副本（auto:true、id 带 # 后缀）与主份（无 # 后缀）由 groups 框成
     虚线框；主责语义 = 实线连主份（线流入/流出主份的泳道即主责泳道），副本只由
@@ -366,7 +366,7 @@ def check_multi_role(ctx):
 def check_gate_sem(ctx):
     """A48：汇合符 gate 类型须与入边语义一致（异或符·表左不表右）。
 
-    兵哥 2026-12-08 线上实测第 1 条：多进多出需「异或符」表明流出规则，且异或符
+    业务评审 2026-12-08 线上实测第 1 条：多进多出需「异或符」表明流出规则，且异或符
     「表左不表右」——符号只看汇合（左侧入边），不看分发（右侧出边，并行直接流出）。
 
     机算判据：一个 AND/OR 汇合符，其入边里混入了「场景事件六边形」（hex），说明
@@ -394,7 +394,7 @@ def check_gate_sem(ctx):
 def check_down_event(ctx):
     """A49：下游接口必经「触发/调用场景」事件六边形。
 
-    兵哥 2026-12-08 线上实测第 2 条：下游流程须先流向「触发/调用场景」事件标识，
+    业务评审 2026-12-08 线上实测第 2 条：下游流程须先流向「触发/调用场景」事件标识，
     再流向下游流程（如调动流「调动生效」→ 场景六边形 → 「异动办理服务」），
     而非从结束节点/并行汇合点直接连向下游块。
 
@@ -418,7 +418,7 @@ def check_down_event(ctx):
 def check_down_route(ctx):
     """A50：下游场景入线竖直段必须连续（不得绕顶绕远）。
 
-    兵哥 2026-12-10 定：流出节点（活动/并行汇合点）流向「下游场景事件」六边形的线，
+    业务评审 2026-12-10 定：流出节点（活动/并行汇合点）流向「下游场景事件」六边形的线，
     正确走法是「右出合并一段 → 向上直行到六边形高度 → 折右进左缘」，竖直方向只许
     一段连续上升（或下降，或同高零段）。旧走线器曾「升到顶部走廊 → 横移 → 再升」，
     把竖直上升拆成两段、中间夹一段横移，多绕一道弯。判据：竖直段数量必须 ≤ 1。
@@ -445,7 +445,7 @@ def check_down_route(ctx):
 def check_down_align(ctx):
     """A51：下游场景六边形与其语义对应的结束节点「左对齐」。
 
-    兵哥 2026-12-10 定：结束节点标识与下游流程的触发/调用场景标识二者左对齐
+    业务评审 2026-12-10 定：结束节点标识与下游流程的触发/调用场景标识二者左对齐
     （左边同一条竖线）。场景名 = 结束节点 label 括号内文字（与 stage_down_scene 推导
     同源），故用「hex.label == 结束节点括号内文字」建立对应，校验二者左缘 x 差 ≤ 1px。
     找不到对应结束节点时，布局会退回 _corr（非左对齐），A49 只查「下游入边来源是 hex」
@@ -457,9 +457,10 @@ def check_down_align(ctx):
     for k, v in nodes.items():
         if v.get("type") != "term":
             continue
-        m = re.match(r"结束[（(](.+)[）)]", v.get("label", ""))
-        if m and k in pos:
-            end_left[m.group(1)] = pos[k]["x"]
+        term_label = v.get("label", "")
+        m = re.match(r"结束[（(](.+)[）)]", term_label)
+        if (m or term_label == "结束") and k in pos:
+            end_left[m.group(1) if m else "结束"] = pos[k]["x"]
     bad51 = []
     for k, v in nodes.items():
         if v.get("type") != "hex" or v.get("band") != "down" or k not in pos:

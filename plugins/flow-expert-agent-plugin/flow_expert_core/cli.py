@@ -491,9 +491,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                     result = {"ok": False, "action": "sync", "reason": "DOC_REQUIRED",
                               "hint": "提供 --doc <在线文档URL/token> 或设置 FLOW_EXPERT_FEEDBACK_DOC"}
                 else:
+                    adapter = None
+                    if args.allow_write:
+                        from .document_platforms import create_online_adapter, default_credentials_file
+                        found = Path(args.env_file).expanduser() if args.env_file else default_credentials_file()
+                        if found is None or not found.is_file():
+                            result = {"ok": False, "action": "sync", "reason": "ENV_FILE_NOT_FOUND",
+                                      "hint": "提供 --env-file 或配置对应文档平台凭据"}
+                            _emit(result)
+                            return 1
+                        adapter, _config = create_online_adapter(env_file=found)
                     result = fb.sync_issues_to_document(doc=doc, allow_write=args.allow_write,
                                                         env_file=args.env_file, ledger=args.ledger,
-                                                        only_new=not args.all)
+                                                        only_new=not args.all, adapter=adapter)
         except Exception as exc:  # noqa: BLE001
             result = {"ok": False, "stage": "feedback", "reason": type(exc).__name__.upper(),
                       "hint": "检查反馈文本/台账路径/在线文档URL与凭据", "message": str(exc)[:300]}

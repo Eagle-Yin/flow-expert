@@ -65,7 +65,7 @@ TAB_L6 = "2、L6清单"
 TAB_BR = "3、业务规则"
 SUPPORT_TABS = (TAB_FILE_INFO, TAB_BI, TAB_L6, TAB_BR)
 
-# Excel column widths (character units) measured from the real template asset
+# Spreadsheet column widths (character units) measured from the real template asset
 # ``流程支撑文件.xlsx`` (assets/流程支撑文件.xlsx).  Used when no template path is
 # provided; ``load_template_baseline`` re-measures the xlsx when available.
 DEFAULT_TEMPLATE_BASELINE: dict[str, Any] = {
@@ -82,7 +82,7 @@ DEFAULT_TEMPLATE_BASELINE: dict[str, Any] = {
     },
 }
 
-# Excel width (characters) -> Feishu online pixel size.  Measured against the
+# Spreadsheet width (characters) -> online document pixel size.  Measured against the
 # real online template copy (r2520 get_sheet_structure) for every template
 # column: Feishu imports xlsx widths as round(chars * 8.869 + 5.3).  The old
 # 7.5 factor under-sized every rewritten column (e.g. BR C=116px while the
@@ -102,7 +102,7 @@ def xlsx_width_to_px(width: float) -> int:
 
 
 def col_letter(n: int) -> str:
-    """1-based column number -> Excel letters."""
+    """1-based column number -> spreadsheet column letters."""
     if n < 1:
         raise ValueError("column number must be >= 1")
     out = ""
@@ -1365,32 +1365,22 @@ def _finish_tab(tab_plan: dict[str, Any], *, actual_merges: list[list[int]],
     tab_plan["_actual_merges"] = sorted(actual_merges)
 
 
-_OWNER_NAME_PLACEHOLDERS = frozenset({
-    "用户", "当前用户", "用户本人", "流程专家", "流程助手", "助手", "ai助手",
-    "智能助手", "助手ai", "ai", "系统", "系统管理员", "机器人", "机器人账号",
-    "eagle's agent", "eagle’s agent", "eagles agent", "兵哥", "测试用户", "测试",
-    "测试人员", "示例用户", "示例", "demo", "test", "tester", "unknown", "none",
-    "null", "n/a", "na", "-", "—", "待确认", "待补充", "占位",
-})
-
-
 def validate_owner_name(owner_name: Any) -> str:
     """Return the real owner display name or raise ``OWNER_NAME_REQUIRED``.
 
-    File-info personalisation must carry the current user's authenticated
-    display name (or an explicitly supplied real operator name).  Empty values
-    and generic role/placeholder labels are rejected; the product must never
-    silently fall back to ``用户`` or another canned label.
+    Uses the same generic placeholder + deployment-configurable policy as the
+    entry service.  No table/entry-specific copy of the reserved names lives
+    here, and real names containing ordinary words are not rejected by an
+    over-broad substring rule.
     """
-    raw = unicodedata.normalize("NFKC", str(owner_name if owner_name is not None else "")).strip()
-    collapsed = re.sub(r"\s+", " ", raw).strip()
-    key = collapsed.casefold()
-    if not collapsed or key in _OWNER_NAME_PLACEHOLDERS:
+    from .owner_policy import clean_owner_name, is_valid_owner_name
+    cleaned = clean_owner_name(owner_name) if isinstance(owner_name, str) else ""
+    if not is_valid_owner_name(owner_name):
         raise ValueError(
-            "OWNER_NAME_REQUIRED: 文件说明拟制/修订责任人必须显式提供当前用户的真实飞书账号显示名，"
+            "OWNER_NAME_REQUIRED: 文件说明拟制/修订责任人必须显式提供当前用户的真实在线文档账号显示名，"
             f"不能为空或占位/角色词：{owner_name!r}"
         )
-    return collapsed
+    return cleaned
 
 
 def _plan_file_info(tab_plan: dict[str, Any], ctx: dict[str, Any], baseline: Mapping[str, Any],
