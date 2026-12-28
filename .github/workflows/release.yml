@@ -46,9 +46,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$REVIEWED_TAG^{commit}")"
           OUT="$RUNNER_TEMP/release-dist"
-          python tools/release/build_release.py --repo "$GITHUB_WORKSPACE" --out "$OUT" --version "$REVIEWED_VERSION" > "$RUNNER_TEMP/build.json"
+          python tools/release/build_release.py --repo "$GITHUB_WORKSPACE" --out "$OUT" --version "$REVIEWED_VERSION" | tee "$RUNNER_TEMP/build.json"
           python - <<'PY'
-          import hashlib, json, os
+          import hashlib, json, os, subprocess
           from pathlib import Path
           result = json.loads((Path(os.environ["RUNNER_TEMP"]) / "build.json").read_text(encoding="utf-8"))
           assert result.get("ok") is True and result.get("publishable") is True, result
@@ -61,7 +61,7 @@ jobs:
               stream.write("## Candidate awaiting protected publication approval\n\n")
               stream.write(f"- build_id: `{result['build_id']}`\n")
               stream.write(f"- archive_sha256: `{digest}`\n")
-              stream.write(f"- git_commit: `{result['git_commit']}`\n")
+              stream.write(f"- git_commit: `{subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()}`\n")
               stream.write(f"- asset: `{archive.name}`\n")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
               stream.write(f"archive={archive}\ndigest={digest}\n")

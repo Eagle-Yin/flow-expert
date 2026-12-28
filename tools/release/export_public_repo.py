@@ -31,6 +31,9 @@ SOURCE_DIRS = (
     "tools/release",
 )
 SOURCE_FILES = (
+    # Line-ending policy must ship with the exported repository: without it a
+    # fresh Windows checkout rewrites the reviewed release workflow to CRLF.
+    ".gitattributes",
     # The reviewed public-release workflow is part of the product's
     # production entry, not repository-only CI metadata. Omitting it makes a
     # public mirror that cannot perform the attested release it documents.

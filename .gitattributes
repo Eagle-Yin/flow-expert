@@ -1,0 +1,22 @@
+# Pin canonical text assets to LF so their SHA-256 is identical on Windows/macOS/Linux.
+.github/workflows/** text eol=lf
+LICENSE text eol=lf
+README.md text eol=lf
+flow_expert_core/standards/** text eol=lf
+flow_expert_core/**/*.json text eol=lf
+vendor/pelint-flow/** text eol=lf
+vendor/pelint-flow-legacy/** text eol=lf
+plugins/flow-expert-agent-plugin/** text eol=lf
+test_assets/*.json text eol=lf
+tests/** text eol=lf
+tools/** text eol=lf
+deploy/** text eol=lf
+plugins/** text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+test_assets/live_evidence/** -text
+test_assets/materials/** -text
+test_assets/materials/MANIFEST.json text eol=lf
+test_assets/live_verifications.jsonl text eol=lf
+test_assets/problem_ledgers/** text eol=lf
