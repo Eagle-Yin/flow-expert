@@ -18,6 +18,8 @@ param(
 $PinnedVersion = ""
 $PinnedTag = ""
 $PinnedSha256 = ""
+$PinnedArtifactManifestName = ""
+$PinnedArtifactManifestSha256 = ""
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 $env:PYTHONUTF8 = "1"
@@ -69,6 +71,12 @@ if ($PinnedVersion) {
     $Version = $PinnedVersion
     $Tag = $PinnedTag
     $ExpectedSha256 = $PinnedSha256
+}
+if ($PinnedArtifactManifestName -or $PinnedArtifactManifestSha256) {
+  if ($PinnedArtifactManifestName -notmatch '^flow-expert-[0-9A-Za-z._-]+\.artifact\.json$' -or
+      $PinnedArtifactManifestSha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "固定制品清单身份无效，拒绝安装。"
+  }
 }
 if (-not $Version) { $Version = "latest" }
 
@@ -284,6 +292,26 @@ try {
         $actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -ne $sha) { throw "SHA256不匹配：expected=$sha actual=$actual" }
         Write-Host "[校验] SHA256通过：$actual"
+        if ($PinnedArtifactManifestName) {
+            # R3: onboard validates this sibling against the ZIP bytes,
+            # embedded release.json and runtime identity.  Fetch it from the
+            # approved Release and pin its digest; never accept only an
+            # API-supplied digest as the expected value.
+            $manifestAsset = $release.assets | Where-Object { $_.name -eq $PinnedArtifactManifestName } | Select-Object -First 1
+            if (-not $manifestAsset) { throw "释放资产缺少固定制品清单：$PinnedArtifactManifestName，拒绝安装。" }
+            if ($manifestAsset.digest -and $manifestAsset.digest.ToLowerInvariant().StartsWith("sha256:")) {
+                if ($manifestAsset.digest.Substring(7).ToLowerInvariant() -ne $PinnedArtifactManifestSha256) {
+                    throw "GitHub清单digest与已审核固定SHA256不一致，拒绝安装。"
+                }
+            }
+            $manifestPath = Join-Path $TempRoot $PinnedArtifactManifestName
+            Invoke-DownloadWithRetry $manifestAsset.browser_download_url $manifestPath
+            $actualManifest = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualManifest -ne $PinnedArtifactManifestSha256) {
+                throw "制品清单SHA256不匹配：expected=$PinnedArtifactManifestSha256 actual=$actualManifest"
+            }
+            Write-Host "[校验] 制品清单SHA256通过：$actualManifest"
+        }
     }
     $ExtractDir = Join-Path ([IO.Path]::GetTempPath()) ("flow-expert-extract-" + [guid]::NewGuid().ToString("N"))
     Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force

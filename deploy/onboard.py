@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -82,8 +83,18 @@ def _fetch_json(url: str) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _download_github_release(repo: str, version: str, expected_sha: str) -> tuple[Path, Path]:
-    """Download and verify the release zip from GitHub; caller cleans temp dir."""
+def _download_github_release(repo: str, version: str, expected_sha: str,
+                             expected_manifest_sha: str = "") -> tuple[Path, Path]:
+    """Download the release zip and its sibling R1 manifest into one temp dir.
+
+    Immutable releases must be installed from the same public bundle that was
+    built and published.  Downloading only the ZIP leaves the installer without
+    its bound manifest.  The manifest name/digest come from the Release asset
+    metadata (or an explicit caller pin); ambiguity or a missing digest fails
+    closed.  Legacy releases without a manifest are still left to the
+    installer's own contract check, which rejects any artifact carrying a
+    build_id.
+    """
     api_base = os.environ.get("FLOW_EXPERT_GITHUB_API_BASE", "https://api.github.com").rstrip("/")
     if not version or version == "latest":
         release_url = f"{api_base}/repos/{repo}/releases/latest"
@@ -120,21 +131,44 @@ def _download_github_release(repo: str, version: str, expected_sha: str) -> tupl
                         break
     if not sha:
         raise RuntimeError("GitHub Release 缺少可校验的 SHA256（资产digest或SHA256SUMS.txt）")
+    manifests = [x for x in assets if isinstance(x.get("name"), str)
+                 and re.fullmatch(r"flow-expert-[0-9A-Za-z._-]+\.artifact\.json", x["name"])]
+    if len(manifests) > 1:
+        raise RuntimeError("GitHub Release 包含多个 artifact.json，无法确定绑定清单")
+    manifest_asset = manifests[0] if manifests else None
+    pinned_manifest_sha = expected_manifest_sha.strip().lower()
+    if pinned_manifest_sha and manifest_asset is None:
+        raise RuntimeError("GitHub Release 缺少绑定的 artifact.json 清单")
+    manifest_sha = pinned_manifest_sha
+    if manifest_asset is not None and not manifest_sha:
+        digest = str(manifest_asset.get("digest") or "").lower()
+        if digest.startswith("sha256:"):
+            manifest_sha = digest.split(":", 1)[1].strip().lower()
+        if not manifest_sha:
+            raise RuntimeError("GitHub Release 的 artifact.json 缺少可校验的 digest")
     temp_dir = Path(tempfile.mkdtemp(prefix="flow-expert-onboard-"))
     dest = temp_dir / asset_name
-    try:
-        req = urllib.request.Request(download_url, headers={"User-Agent": "flow-expert-onboard"})
+
+    def _download(url: str, target: Path, expected_digest: str) -> None:
+        req = urllib.request.Request(url, headers={"User-Agent": "flow-expert-onboard"})
         h = hashlib.sha256()
-        with urllib.request.urlopen(req, timeout=120) as resp, dest.open("wb") as out:
+        with urllib.request.urlopen(req, timeout=120) as resp, target.open("wb") as out:
             while True:
                 chunk = resp.read(1024 * 1024)
                 if not chunk:
                     break
                 out.write(chunk)
                 h.update(chunk)
-        actual = h.hexdigest().lower()
-        if actual != sha:
-            raise RuntimeError(f"SHA256 mismatch: expected {sha} actual {actual}")
+        actual_digest = h.hexdigest().lower()
+        if actual_digest != expected_digest:
+            raise RuntimeError(f"SHA256 mismatch: expected {expected_digest} actual {actual_digest}")
+
+    try:
+        _download(download_url, dest, sha)
+        if manifest_asset is not None:
+            manifest_name = str(manifest_asset["name"])
+            manifest_url = str(manifest_asset["browser_download_url"])
+            _download(manifest_url, temp_dir / manifest_name, manifest_sha)
     except Exception:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
@@ -308,10 +342,12 @@ def main(argv: list[str] | None = None) -> int:
         description="Flow Expert one-command guided onboarding (no model configuration; models are provided by the host platform)"
     )
     ap.add_argument("--target", choices=("dsh", "hermes", "doubao"), default="doubao")
-    ap.add_argument("--package", help="本地 release zip；省略时从 GitHub Release 自动下载并校验")
+    ap.add_argument("--package", help="本地 release zip（需与绑定的 artifact.json 同目录）；省略时从 GitHub Release 同时下载并校验 ZIP 与清单")
     ap.add_argument("--github-repo", default=os.environ.get("FLOW_EXPERT_GITHUB_REPO", "Eagle-Yin/flow-expert"))
     ap.add_argument("--github-version", default=os.environ.get("FLOW_EXPERT_VERSION", "latest"))
     ap.add_argument("--github-sha256", default=os.environ.get("FLOW_EXPERT_SHA256", ""))
+    ap.add_argument("--github-manifest-sha256", default=os.environ.get("FLOW_EXPERT_ARTIFACT_MANIFEST_SHA256", ""),
+                    help="可选的 artifact.json 固定 SHA-256；省略时使用 GitHub Release 资产 digest")
     ap.add_argument("--no-wait", action="store_true", help="print the human guide without pausing (CI/demo)")
     a = ap.parse_args(argv)
     os.environ.setdefault("PYTHONUTF8", "1")
@@ -325,15 +361,18 @@ def main(argv: list[str] | None = None) -> int:
         if not pkg.is_file() and not is_runtime_dir:
             print(f"找不到发行包（需要release zip或含release.json的已部署runtime目录）：{pkg}")
             return 2
-    else:
-        print(f"  包来源：GitHub Release repo={a.github_repo} version={a.github_version}（下载后校验SHA256）")
+    # Check dependencies before any network download so a missing Pillow cannot
+    # leave a downloaded ZIP/manifest in a temporary directory with no installer.
+    if not _check_pillow():
+        return 3
+    if not a.package:
+        print(f"  包来源：GitHub Release repo={a.github_repo} version={a.github_version}（同时下载并校验 ZIP 与绑定清单 SHA256）")
         try:
-            pkg, download_dir = _download_github_release(a.github_repo, a.github_version, a.github_sha256)
+            pkg, download_dir = _download_github_release(
+                a.github_repo, a.github_version, a.github_sha256, a.github_manifest_sha256)
         except Exception as exc:  # noqa: BLE001
             print(f"GITHUB_RELEASE_FAILED {type(exc).__name__}: {exc}")
             return 2
-    if not _check_pillow():
-        return 3
     prefix = Path(os.environ.get("FLOW_EXPERT_PREFIX") or (Path.home() / ".flow-expert" / a.target))
     has_local_prefix = (prefix / "release.json").is_file()
     if a.target == "doubao" and has_local_prefix:

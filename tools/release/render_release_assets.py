@@ -45,7 +45,8 @@ def render(archive: Path, out: Path, *, version: str, repo: str, tag: str, diges
         release_path = next((name for name in names if name.endswith("release.json")), None)
         if release_path is None:
             raise ValueError("archive release.json missing")
-        release = json.loads(package.read(release_path).decode("utf-8"))
+        release_bytes = package.read(release_path)
+        release = json.loads(release_bytes.decode("utf-8"))
         prefix = release_path.rsplit("release.json", 1)[0]
         asset_paths = {name[len(prefix):] for name in names if not name.endswith("/") and name != release_path}
         if asset_paths != {entry["path"] for entry in release["files"]} or release.get("version") != version:
@@ -54,25 +55,60 @@ def render(archive: Path, out: Path, *, version: str, repo: str, tag: str, diges
             raise ValueError("archive is not publishable: " + repr(release.get("publication_blockers")))
         bootstrap = package.read(prefix + "deploy/bootstrap.sh").decode("utf-8")
         windows = package.read(prefix + "deploy/install.ps1").decode("utf-8-sig")
+    # R3 bind input: the installer verifies this external R1 manifest before
+    # staging.  It cannot be embedded in the ZIP (it contains the ZIP digest).
+    # Stage the exact builder bytes as a public release asset and pin its
+    # digest into both installers; otherwise a published canonical ZIP passes
+    # SHA-256 download verification but is rejected by onboard as unbound.
+    manifest_path = archive.with_name(f"{release['build_id']}.artifact.json")
+    if not manifest_path.is_file():
+        raise ValueError("artifact manifest missing beside built archive")
+    manifest_bytes = manifest_path.read_bytes()
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("artifact manifest unreadable") from exc
+    if not isinstance(manifest, dict) or manifest.get("schema") != "flow-expert.artifact-manifest/1.0":
+        raise ValueError("artifact manifest schema mismatch")
+    for key in ("build_id", "release_id", "version", "git_commit", "source_tree_hash",
+                "runtime_tree_hash", "build_recipe_sha256"):
+        if manifest.get(key) != release.get(key) or manifest.get(key) in (None, ""):
+            raise ValueError(f"artifact manifest identity mismatch: {key}")
+    if (manifest.get("archive_name") != archive.name
+            or manifest.get("archive_bytes") != archive.stat().st_size
+            or manifest.get("archive_sha256") != digest
+            or manifest.get("embedded_release_json_sha256") != hashlib.sha256(release_bytes).hexdigest()
+            or manifest.get("source_clean") is not True):
+        raise ValueError("artifact manifest archive binding mismatch")
+    manifest_name = manifest_path.name
+    manifest_digest = hashlib.sha256(manifest_bytes).hexdigest()
     asset_name = f"flow-expert-{version}.zip"
     base_url = f"https://github.com/{repo}/releases/download/{tag}"
     bootstrap = bootstrap.replace("VERSION=${FLOW_EXPERT_VERSION:-0.2.1}", f"VERSION=${{FLOW_EXPERT_VERSION:-{version}}}", 1)
     bootstrap = bootstrap.replace("SHA256=${FLOW_EXPERT_SHA256:-}", f"SHA256=${{FLOW_EXPERT_SHA256:-{digest}}}", 1)
+    bootstrap = bootstrap.replace("ARTIFACT_MANIFEST_NAME=${FLOW_EXPERT_ARTIFACT_MANIFEST_NAME:-}",
+                                  f"ARTIFACT_MANIFEST_NAME=${{FLOW_EXPERT_ARTIFACT_MANIFEST_NAME:-{manifest_name}}}", 1)
+    bootstrap = bootstrap.replace("ARTIFACT_MANIFEST_SHA256=${FLOW_EXPERT_ARTIFACT_MANIFEST_SHA256:-}",
+                                  f"ARTIFACT_MANIFEST_SHA256=${{FLOW_EXPERT_ARTIFACT_MANIFEST_SHA256:-{manifest_digest}}}", 1)
     old_url = 'URL=${FLOW_EXPERT_PACKAGE_URL:-"https://github.com/Eagle-Yin/flow-expert/releases/download/v${VERSION}/${ASSET}"}'
     bootstrap = bootstrap.replace(old_url, f'URL=${{FLOW_EXPERT_PACKAGE_URL:-"{base_url}/{asset_name}"}}', 1)
-    if digest not in bootstrap or base_url not in bootstrap:
+    if digest not in bootstrap or base_url not in bootstrap or manifest_name not in bootstrap or manifest_digest not in bootstrap:
         raise ValueError("bootstrap digest/URL pinning failed")
     windows = windows.replace('[string]$Repo = "Eagle-Yin/flow-expert"', f'[string]$Repo = "{repo}"', 1)
     windows = windows.replace('$PinnedVersion = ""', f'$PinnedVersion = "{version}"', 1)
     windows = windows.replace('$PinnedTag = ""', f'$PinnedTag = "{tag}"', 1)
     windows = windows.replace('$PinnedSha256 = ""', f'$PinnedSha256 = "{digest}"', 1)
+    windows = windows.replace('$PinnedArtifactManifestName = ""', f'$PinnedArtifactManifestName = "{manifest_name}"', 1)
+    windows = windows.replace('$PinnedArtifactManifestSha256 = ""', f'$PinnedArtifactManifestSha256 = "{manifest_digest}"', 1)
     pins = (f'[string]$Repo = "{repo}"', f'$PinnedVersion = "{version}"',
-            f'$PinnedTag = "{tag}"', f'$PinnedSha256 = "{digest}"')
+            f'$PinnedTag = "{tag}"', f'$PinnedSha256 = "{digest}"',
+            f'$PinnedArtifactManifestName = "{manifest_name}"', f'$PinnedArtifactManifestSha256 = "{manifest_digest}"')
     if any(pin not in windows for pin in pins):
         raise ValueError("Windows installer repository/version/tag/digest pinning failed")
     out.mkdir(parents=True, exist_ok=True)
     (out / "bootstrap.sh").write_text(bootstrap, encoding="utf-8", newline="\n")
     (out / "install.ps1").write_bytes(b"\xef\xbb\xbf" + windows.replace("\r\n", "\n").encode("utf-8"))
+    (out / manifest_name).write_bytes(manifest_bytes)
     (out / "SHA256SUMS.txt").write_text(f"{digest}  {asset_name}\n", encoding="utf-8")
     (out / "release-notes.md").write_text("\n".join([
         f"# 流程专家 Flow Expert {tag}", "",
@@ -83,6 +119,8 @@ def render(archive: Path, out: Path, *, version: str, repo: str, tag: str, diges
     return {"schema": "flow-expert.github-native-release-assets/1.0", "asset": asset_name,
             "sha256": digest, "size": archive.stat().st_size, "repo": repo, "tag": tag,
             "version": version, "windows_installer_pinned": True,
+            "artifact_manifest": manifest_name, "artifact_manifest_sha256": manifest_digest,
+            "build_id": manifest["build_id"], "artifact_sha256": digest,
             "publication_authorized": False, "native_attestation_required": True,
             "github_environment": "public-release"}
 
@@ -112,6 +150,15 @@ def stage_archive(archive: Path, out: Path, receipt: dict, expected_digest: str)
     sums_path = out / "SHA256SUMS.txt"
     if not sums_path.is_file() or sums_path.read_text(encoding="utf-8") != f"{digest}  {canonical}\n":
         raise ValueError("staged archive name/digest differs from SHA256SUMS.txt")
+    manifest_name = receipt.get("artifact_manifest")
+    manifest_digest = receipt.get("artifact_manifest_sha256")
+    if (not isinstance(manifest_name, str)
+            or not re.fullmatch(r"flow-expert-[0-9A-Za-z._-]+\.artifact\.json", manifest_name)
+            or not isinstance(manifest_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_digest)):
+        raise ValueError("rendering receipt has invalid artifact manifest identity")
+    manifest_path = out / manifest_name
+    if not manifest_path.is_file() or sha256(manifest_path) != manifest_digest:
+        raise ValueError("staged artifact manifest missing or digest mismatch")
     staged = out / canonical
     staged.write_bytes(archive.read_bytes())
     if sha256(staged) != digest:
