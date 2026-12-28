@@ -48,7 +48,15 @@ def _bind_artifact_manifest(pkg: Path, meta: dict) -> dict | None:
             raise ReleaseContractError("bound runtime directory has no immutable sibling ZIP")
     elif not pkg.is_file() or pkg.suffix.lower() != ".zip":
         raise ReleaseContractError("bound artifact must be an immutable ZIP")
-    if manifest.get("archive_name") != archive_path.name:
+    # The builder records its immutable build-id filename in the R1 manifest.
+    # Public releases stage the same bytes under the installer's canonical
+    # flow-expert-VERSION.zip name (receipt + SHA256SUMS advertise it).  Accept
+    # that explicit alias for a ZIP only; the SHA-256, embedded release.json
+    # and complete runtime identity are still verified below and unchanged.
+    accepted_names = {str(manifest.get("archive_name") or "")}
+    if not is_directory_package:
+        accepted_names.add("flow-expert-" + str(meta.get("version") or "") + ".zip")
+    if archive_path.name not in accepted_names or not manifest.get("archive_name"):
         raise ReleaseContractError("bound artifact archive name mismatch")
     actual_manifest_sha = hashlib.sha256(raw_manifest).hexdigest()
     actual_archive_sha = hashlib.sha256(archive_path.read_bytes()).hexdigest()

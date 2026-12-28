@@ -12,6 +12,8 @@ VERSION=${FLOW_EXPERT_VERSION:-0.2.1}
 TARGET=${FLOW_EXPERT_TARGET:-}
 ASSET="flow-expert-${VERSION}.zip"
 SHA256=${FLOW_EXPERT_SHA256:-}
+ARTIFACT_MANIFEST_NAME=${FLOW_EXPERT_ARTIFACT_MANIFEST_NAME:-}
+ARTIFACT_MANIFEST_SHA256=${FLOW_EXPERT_ARTIFACT_MANIFEST_SHA256:-}
 URL=${FLOW_EXPERT_PACKAGE_URL:-"https://github.com/Eagle-Yin/flow-expert/releases/download/v${VERSION}/${ASSET}"}
 REPO=${FLOW_EXPERT_GITHUB_REPO:-Eagle-Yin/flow-expert}
 OS_NAME=${FLOW_EXPERT_OS_NAME:-$(uname -s 2>/dev/null || echo unknown)}
@@ -184,6 +186,25 @@ download_file "$URL" "$ZIP" || { echo "[下载] 安装包下载失败：$URL" >&
 ACTUAL=$("$RUNPY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$ZIP")
 if [ "$ACTUAL" != "$SHA256" ]; then echo "SHA256 mismatch: expected $SHA256 actual $ACTUAL" >&2; exit 2; fi
 echo "[校验] SHA256通过：$ACTUAL"
+# R3 bind input: onboard requires the external R1 manifest next to the ZIP.
+# Published installers pin both identity and digest; missing/tampered assets
+# fail closed before the onboarding installer can stage any runtime changes.
+if [ -n "$ARTIFACT_MANIFEST_NAME" ] || [ -n "$ARTIFACT_MANIFEST_SHA256" ]; then
+  case "$ARTIFACT_MANIFEST_NAME" in
+    flow-expert-*.artifact.json) ;;
+    *) echo "固定制品清单名称无效，拒绝安装" >&2; exit 2 ;;
+  esac
+  case "$ARTIFACT_MANIFEST_SHA256" in
+    *[!0-9a-f]*|"") echo "固定制品清单SHA256无效，拒绝安装" >&2; exit 2 ;;
+  esac
+  [ "${#ARTIFACT_MANIFEST_SHA256}" -eq 64 ] || { echo "固定制品清单SHA256长度无效，拒绝安装" >&2; exit 2; }
+  MANIFEST="$TMP/$ARTIFACT_MANIFEST_NAME"
+  MANIFEST_URL="${URL%/*}/$ARTIFACT_MANIFEST_NAME"
+  download_file "$MANIFEST_URL" "$MANIFEST" || { echo "制品清单下载失败：$MANIFEST_URL" >&2; exit 2; }
+  ACTUAL_MANIFEST=$("$RUNPY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$MANIFEST")
+  if [ "$ACTUAL_MANIFEST" != "$ARTIFACT_MANIFEST_SHA256" ]; then echo "manifest SHA256 mismatch: expected $ARTIFACT_MANIFEST_SHA256 actual $ACTUAL_MANIFEST" >&2; exit 2; fi
+  echo "[校验] 制品清单SHA256通过：$ACTUAL_MANIFEST"
+fi
 "$RUNPY" -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ZIP" "$TMP/pkg"
 if [ ! -f "$TMP/pkg/deploy/onboard.py" ]; then
   echo "发行包缺少deploy/onboard.py，拒绝绕过统一引导入口" >&2

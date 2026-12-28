@@ -91,7 +91,9 @@ jobs:
       - name: Native GitHub provenance attestation for the exact archive
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: ${{ runner.temp }}/release-assets/${{ steps.render.outputs.asset_name }}
+          subject-path: |
+            ${{ runner.temp }}/release-assets/${{ steps.render.outputs.asset_name }}
+            ${{ runner.temp }}/release-assets/*.artifact.json
       - uses: actions/upload-artifact@v4
         with:
           name: release-candidate
@@ -120,11 +122,17 @@ jobs:
         run: |
           set -euo pipefail
           test -f "release-assets/$ASSET_NAME"
+          test "$(find release-assets -maxdepth 1 -name '*.artifact.json' -type f | wc -l)" = "1"
           python - "$ASSET_NAME" "$EXPECTED_DIGEST" <<'PY'
-          import json, sys
+          import hashlib, json, sys
+          from pathlib import Path
           response = json.loads(open("release-assets/release-assets-receipt.json", encoding="utf-8").read())
           assert response["asset"] == sys.argv[1], response
           assert response["sha256"] == sys.argv[2].lower(), response
+          manifest = response["artifact_manifest"]
+          manifest_path = Path("release-assets") / manifest
+          assert manifest_path.is_file(), manifest
+          assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == response["artifact_manifest_sha256"], manifest
           PY
           test "$(sha256sum "release-assets/$ASSET_NAME" | awk '{print $1}')" = "$EXPECTED_DIGEST"
-          gh release create "$REVIEWED_TAG" "release-assets/$ASSET_NAME" release-assets/bootstrap.sh release-assets/install.ps1 release-assets/SHA256SUMS.txt release-assets/release-assets-receipt.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "流程专家 Flow Expert $REVIEWED_TAG" --notes-file release-assets/release-notes.md
+          gh release create "$REVIEWED_TAG" "release-assets/$ASSET_NAME" release-assets/*.artifact.json release-assets/bootstrap.sh release-assets/install.ps1 release-assets/SHA256SUMS.txt release-assets/release-assets-receipt.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "流程专家 Flow Expert $REVIEWED_TAG" --notes-file release-assets/release-notes.md
